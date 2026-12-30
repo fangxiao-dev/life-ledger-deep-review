@@ -8,7 +8,7 @@ html:not([data-styles="app"]) body { margin: 0; background: var(--paper); color:
 .preview-page h1, .preview-page h2, .preview-page p { margin: 0; }
 .preview-page h1 { font-size: 24px; }
 .preview-page h2 { margin-top: var(--space-4); font-size: 13px; color: var(--muted); }
-.preview-badge { position: fixed; z-index: 200; top: var(--space-2); right: var(--space-2); pointer-events: none; padding: var(--space-1) var(--space-2); border-radius: 999px; background: var(--amber); color: var(--ink); font-size: 12px; }
+.preview-badge { position: fixed; z-index: 200; top: var(--space-2); right: var(--space-2); pointer-events: none; padding: var(--space-1) var(--space-2); border-radius: 999px; background: var(--amber); color: var(--paper); font-size: 12px; }
 .preview-wrap { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .preview-page > .kit-add, .preview-page > .kit-pill { align-self: flex-start; }
 .preview-amount { display: block; min-height: 56px; margin-bottom: var(--space-2); text-align: center; font-size: 40px; font-weight: 700; overflow-wrap: anywhere; }

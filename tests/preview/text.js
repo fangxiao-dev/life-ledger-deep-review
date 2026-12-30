@@ -40,6 +40,8 @@ export const pending = [
   "--outline → --line",
   "--fab-bg gradient → --amber; --fab-fg → --paper (--ink turns light in the dark theme)",
   "contrast of the + icon: light 3.7:1 (below the 4.5:1 of the design spec), dark 9.9:1",
+  "confirm key check: --paper instead of the approved amber",
+  "confirm key label: differs from the approved green",
   "--coral #C85A3F → --coral (#b86b3d)",
   "--shadow-bubble / --shadow-key / sheet / FAB shadows → --desk-shadow (body[data-active-view] only)",
   "radius 18 / 21 / 28 px → --radius-2xl (14px)",

@@ -114,11 +114,40 @@ test("R18: without a bridge, or with a failing one, actions still work", { skip 
       if (kind === "throws") window.__preview.setHaptics(() => { throw new Error("no"); });
       if (kind === "rejects") window.__preview.setHaptics(() => Promise.reject(new Error("no")));
     }, bridge);
-    await runTriggers(page, () => {});
+    // "+" must really open its panel: the following "capture close" step would pass without one.
+    let opened = 0;
+    await runTriggers(page, async name => {
+      if (name !== "capture") return;
+      await sheetOf(page).waitFor({ timeout: 5000 });
+      opened += 1;
+    });
+    assert.equal(opened, 1, `${bridge}: "+" opened the panel`);
     assert.equal(await page.locator("[data-kit=tab][aria-current=page] .kit-tab-label").textContent(), text.zh.nav[1], bridge);
     assert.equal(await page.locator(".preview-page > .preview-amount").textContent(), "", `${bridge}: the save key still cleared the amount`);
     assert.deepEqual(problems, [], bridge);
     await page.close();
   }));
 });
+
+  test("undo brings back a row that has played its exit, finished or not", { skip }, async () => {
+    for (const reducedMotion of ["no-preference", "reduce"]) {
+      const { page, problems } = await open({ reducedMotion });
+      for (const wait of [true, false]) {
+        const found = await page.evaluate(async finish => {
+          const row = document.querySelector("[data-motion=sample]");
+          const done = list => Promise.all(list.map(controls => controls.finished));
+          const look = () => ["clipPath", "opacity", "transform"].map(key => getComputedStyle(row)[key]);
+          const leaving = window.__preview.runMotion(row, "list", "exit");
+          if (finish) await done(leaving);
+          await done(window.__preview.runMotion(row, "list", "undo"));
+          // Motion writes the last frame inline on the finish event, one frame after the promise.
+          await new Promise(resolve => setTimeout(resolve, 300));
+          return { look: look(), inline: row.getAttribute("style") || "" };
+        }, wait);
+        assert.deepEqual(found, { look: ["none", "1", "none"], inline: "" }, `${reducedMotion}, exit finished: ${wait}`);
+      }
+      assert.deepEqual(problems, []);
+      await page.close();
+    }
+  });
 });

@@ -52,9 +52,19 @@ const TOWARDS = new Set(["behind", "exit", "skip"]);
 const REST = { transform: "none", opacity: 1 };
 export const easeOf = easing => (easing === "linear" ? easing : easing.match(/[\d.]+/g).map(Number));
 
+// What last moved each element away, so that bringing it back (enter, undo) can take all of it back.
+const departures = new WeakMap();
+
 export function animate(element, name, phase = "enter") {
   if (!element) return [];
   const towards = TOWARDS.has(phase);
+  // An entrance does not animate every property an exit changed (a clipped row would stay invisible).
+  if (!towards) departures.get(element)?.forEach(({ controls, properties }) => {
+    controls.cancel();
+    properties.forEach(key => { element.style[key] = ""; });
+  });
+  const departed = [];
+  departures.set(element, departed);
   let tracks = MOTION[name][phase];
   // Reduced motion: nothing travels. Content fades in or out; the page behind just stays.
   if (motionTravelDisabled()) tracks = phase === "behind" ? [] : [track(REDUCED_MS, "linear", { opacity: 0 })];
@@ -63,8 +73,9 @@ export function animate(element, name, phase = "enter") {
     const properties = Object.keys(frames[0]);
     const keyframes = Object.fromEntries(properties.map(key => [key, sequence.map(frame => frame[key])]));
     const controls = play(element, keyframes, { duration: duration / 1000, ease: easeOf(easing) });
+    if (towards) departed.push({ controls, properties });
     // Motion leaves the last frame inline; an element that arrived at its own style must not keep it.
-    if (!towards) controls.then(() => properties.forEach(key => { element.style[key] = ""; }));
+    else controls.then(() => properties.forEach(key => { element.style[key] = ""; }));
     return controls;
   });
 }
