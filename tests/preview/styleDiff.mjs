@@ -11,7 +11,15 @@ const PROPS = [
 ];
 const ROOTS = "[data-kit], .kit-scrim, .kit-handle, .kit-action";
 
-const settle = page => page.evaluate(() => Promise.all(document.getAnimations().map(animation => animation.finished.catch(() => {}))));
+// An overlay can be in the DOM before its entrance has begun, when there is no animation yet to wait for: wait until
+// it has arrived (opaque up to the root, panel at rest) and nothing is still running. Times out if it never does.
+const settle = page => page.waitForFunction(() => [...document.querySelectorAll(".kit-scrim, .kit-sheet, .kit-confirm")].every(node => {
+  for (let element = node; element; element = element.parentElement) {
+    const style = getComputedStyle(element);
+    if (style.opacity !== "1" || (element !== document.body && style.transform !== "none")) return false;
+  }
+  return true;
+}) && document.getAnimations().every(animation => animation.playState === "finished"), null, { timeout: 10000 });
 
 // One entry per element: "<state> <root index>/<descendant index> <class>" -> computed values.
 async function read(page, state, locator) {

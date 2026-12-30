@@ -9,7 +9,6 @@ import { openSettingsDialog } from "../profile-settings.js";
 import { languageText } from "../i18n.js";
 import { useDay } from "../views/TodayTop.jsx";
 import { ANDROID_TABS } from "../phone-tabs.js";
-import { DemoNotice } from "../shell/DemoNotice.jsx";
 
 const stroke = children => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{children}</svg>;
 const TABS = {
@@ -28,9 +27,18 @@ function addEntry() {
 const useShell = () => useSyncExternalStore(shell.subscribe, shell.getSnapshot);
 const tabLabel = (view, lang) => TABS[view].label[{ zh: 0, de: 2 }[lang] ?? 1];
 
+// Text only, no way to clear from here: the records mixed with the sample may be the user's own, so clearing goes
+// through Settings, after a backup. The names in quotes are the Settings buttons.
 export function AndroidDemoNotice() {
-  const s = useShell();
-  return s.demo ? <DemoNotice s={s} /> : null;
+  if (!useShell().demo) return null;
+  return (
+    <aside className="demo-workspace-notice" id="demoWorkspaceNotice" aria-live="polite">
+      <p>{languageText(
+        "这台设备里混有虚构的示例数据。要清空，请先用设置里的“导入与导出”备份，再点“清除本机数据，从空白开始”。",
+        "Fictional sample data is mixed into the records on this device. To clear it, first back up with “Import & export” in Settings, then choose “Clear this device and start fresh” there.",
+        "Auf diesem Gerät sind fiktive Beispieldaten untergemischt. Zum Löschen zuerst in den Einstellungen über „Import & Export“ sichern, dann dort „Gerät leeren und neu beginnen“ wählen.")}</p>
+    </aside>
+  );
 }
 
 export function AndroidTopBar() {

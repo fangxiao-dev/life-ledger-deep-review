@@ -41,25 +41,53 @@ test("R23 + R25: no sample entry anywhere, and only the known font request leave
   assert.equal(await page.evaluate(k => LifeLedgerStateStore.getItem(k), key), record);
 }));
 
-test("a device still holding the sample is told so and can clear it", { skip }, () => onAndroid(async (page, { errors }) => {
-  const notice = page.locator("#demoWorkspaceNotice");
-  assert.equal(await notice.count(), 0);
-  // Written into since seeding, so start-up keeps it (ui/demo.js drops only an untouched sample).
-  await page.evaluate(async () => {
-    const state = LifeLedgerDemoWorkspace.buildDemoWorkspace({ now: new Date(), lang: "zh", seedHabits: [] });
-    state.meta.updatedAt = Date.parse(state.meta.demo.seededAt) + 86_400_000;
-    LifeLedgerStateStore.setItem("life-ledger-v1", JSON.stringify(state));
-    await LifeLedgerStateStore.flush();
-  });
-  await page.reload();
-  await page.waitForFunction(() => window.LifeLedgerUI && window.LifeLedgerTodayWidgets);
-  await notice.waitFor();
-  page.on("dialog", dialog => dialog.accept());
-  await page.locator("#clearDemoWorkspace").click();
-  await notice.waitFor({ state: "detached" });
-  assert.equal(await page.evaluate(() => Boolean(LifeLedgerData.read().meta?.demo?.active)), false);
-  assert.deepEqual(errors, []);
-}));
+const NOTICE = {
+  zh: "这台设备里混有虚构的示例数据。要清空，请先用设置里的“导入与导出”备份，再点“清除本机数据，从空白开始”。",
+  en: "Fictional sample data is mixed into the records on this device. To clear it, first back up with “Import & export” in Settings, then choose “Clear this device and start fresh” there.",
+  de: "Auf diesem Gerät sind fiktive Beispieldaten untergemischt. Zum Löschen zuerst in den Einstellungen über „Import & Export“ sichern, dann dort „Gerät leeren und neu beginnen“ wählen.",
+};
+// The stored record without the time it was saved.
+const record = page => page.evaluate(async () => {
+  await LifeLedgerStateStore.flush();
+  const data = JSON.parse(LifeLedgerStateStore.getItem("life-ledger-v1"));
+  delete data.meta.updatedAt;
+  return data;
+});
+
+for (const [lang, text] of Object.entries(NOTICE)) {
+  test(`${lang}: a device still holding the sample is told so, with nothing to tap`, { skip }, () => onAndroid(async (page, { errors }) => {
+    const notice = page.locator("#demoWorkspaceNotice");
+    assert.equal(await notice.count(), 0);
+    // A record of the user's own, written a day after seeding, so start-up keeps it all (ui/demo.js).
+    await page.evaluate(async l => {
+      const state = LifeLedgerDemoWorkspace.buildDemoWorkspace({ now: new Date(), lang: l, seedHabits: [] });
+      state.logs["2020-01-01"] = { completed: [], note: "占位自己写的" };
+      state.meta.updatedAt = Date.parse(state.meta.demo.seededAt) + 86_400_000;
+      LifeLedgerStateStore.setItem("life-ledger-v1", JSON.stringify(state));
+      await LifeLedgerStateStore.flush();
+    }, lang);
+    await page.reload();
+    await page.waitForFunction(() => window.LifeLedgerUI && window.LifeLedgerTodayWidgets);
+    await notice.waitFor();
+    assert.equal(await notice.locator("button, a, input, [role=button], [role=link]").count(), 0);
+    assert.equal(await notice.innerText(), text);
+    assert.equal(await notice.getAttribute("aria-live"), "polite");
+    const before = await record(page);
+    for (const view of TABS) {
+      await openTab(page, view);
+      await page.waitForTimeout(400);
+    }
+    assert.deepEqual(await record(page), before);
+    assert.equal(before.logs["2020-01-01"].note, "占位自己写的");
+    // The buttons the text names are the ones Settings shows.
+    await page.click(".ll-android-gear");
+    for (const id of ["#settingsBackupLabel", "#settingsClearLabel"]) {
+      await page.locator(id).waitFor();
+      assert.ok(text.includes((await page.locator(id).innerText()).trim()), `${id} in the notice`);
+    }
+    assert.deepEqual(errors, []);
+  }, { lang }));
+}
 
 for (const [width, height] of [[915, 412], [800, 1000]]) {
   test(`S17: ${width}x${height} pages use the full width and nothing floats over the tab bar`, { skip }, () => onAndroid(async (page, { errors }) => {
