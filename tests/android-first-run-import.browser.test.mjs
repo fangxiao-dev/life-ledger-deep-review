@@ -5,6 +5,7 @@ import { fixtures } from "../scripts/android-fixtures.mjs";
 import { createBackup, importedPayload } from "../core/backup.js";
 import { BACKUP_SCHEMA_VERSION } from "../core/config.js";
 import { onFirstRun, skip, welcome, appReady, disk, record } from "./helpers/first-run-page.mjs";
+import { oldStarterBackup, OLD_IDS } from "./helpers/starter-backup.mjs";
 
 let files;
 before(async () => {
@@ -124,6 +125,65 @@ test("R3: killed while the settings were applied: an existing user with the reco
   assert.equal(await page.locator("main.welcome").count(), 0);
   assert.equal((await record(page)).habits.length, 3);
 }, { expectErrors: true }));
+
+const habitIds = page => page.evaluate(() => window.LifeLedgerData.read().habits.map(habit => habit.id));
+
+test("R3: old starter habits in a backup stay as they are, also after a restart", { skip }, () => onFirstRun(async page => {
+  await toScreen2(page);
+  const backup = oldStarterBackup();
+  await pick(page, backup.name, backup.buffer);
+  await confirm(page);
+  await appReady(page);
+  await page.reload();
+  await appReady(page);
+  assert.deepEqual(await habitIds(page), OLD_IDS);
+  assert.equal((await record(page)).meta.starterPackVersion, 2);
+}));
+
+// A clear that was cut off before its reload (the 2001002 release marks it "wipe"): it must be finished before the
+// first record, not after it, where it would take the imported records and photos along.
+test("R3: a cut-off clear is finished before the import, not after it", { skip }, () => onFirstRun(async page => {
+  await toScreen2(page);
+  await pick(page, "full.llmedia", files["j12-full.llmedia"]);
+  await confirm(page);
+  await appReady(page);
+  await page.reload();
+  await appReady(page);
+  assert.deepEqual(await counts(page), [3, 5, 2]);
+  assert.notEqual(await page.evaluate(() => localStorage.getItem("life-ledger-local-edition")), "wipe");
+}, { init: () => {
+  if (sessionStorage.getItem("marked")) return;
+  sessionStorage.setItem("marked", "1");
+  localStorage.setItem("life-ledger-local-edition", "wipe");
+} }));
+
+test("R3: starting empty after a failed import drops the photos that import wrote, and only those", { skip }, () => onFirstRun(async page => {
+  await toScreen2(page);
+  await pick(page, "full.llmedia", files["j12-full.llmedia"]);
+  await page.evaluate(() => sessionStorage.setItem("fail", "1"));
+  await confirm(page);
+  await notice(page, "没能存到这台手机上");
+  assert.equal(await photos(page), 3);
+  await button(page, "开始使用").click();
+  await appReady(page);
+  assert.equal(await photos(page), 1, "the photo from before stays");
+}, { expectErrors: true, seed: () => new Promise((resolve, reject) => {
+  const open = indexedDB.open("life-ledger-photos", 1);
+  open.onupgradeneeded = () => open.result.createObjectStore("photos", { keyPath: "id" }).createIndex("date", "date");
+  open.onsuccess = () => {
+    const tx = open.result.transaction("photos", "readwrite");
+    tx.objectStore("photos").put({ id: "before", backupId: "before", date: "2026-01-01", bytes: new ArrayBuffer(4), type: "image/jpeg", width: 1, height: 1, createdAt: 1 });
+    tx.oncomplete = () => { open.result.close(); resolve(); };
+    tx.onerror = () => reject(tx.error);
+  };
+}) }));
+
+test("spec 5: in the app without the file bridge, import says it is unavailable", { skip }, () => onFirstRun(async page => {
+  await toScreen2(page);
+  await button(page, "导入备份").click();
+  await notice(page, "暂时无法导入");
+  assert.equal(await disk(page), null);
+}, { init: () => { window.__TAURI__ = { core: { invoke: async () => null } }; } }));
 
 test("R27: the schema stays 4; a new user's first entry is exported and read back", { skip }, () => onFirstRun(async page => {
   assert.equal(BACKUP_SCHEMA_VERSION, 4);

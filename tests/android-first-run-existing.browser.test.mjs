@@ -19,6 +19,14 @@ for (const [name, raw] of Object.entries(BROKEN)) {
   }, { record: raw }));
 }
 
+// Never migrated, records still in localStorage (the first upgrade from the 2001002 release): spec 2.2 says stop.
+test("R2: the store does not open although localStorage holds records: reload, no write", { skip }, () => onFirstRun(async page => {
+  await page.getByRole("button", { name: "重新打开" }).waitFor();
+  assert.equal(await page.evaluate(() => Boolean(window.LifeLedgerData)), false);
+  assert.equal(await writes(page), "");
+  assert.equal(await page.evaluate(() => localStorage.getItem("life-ledger-v1")), '{"habits":[],"logs":{}}');
+}, { expectErrors: true, record: '{"habits":[],"logs":{}}', init: () => { IDBFactory.prototype.open = () => { throw new Error("blocked"); }; } }));
+
 for (const migrated of [false, true]) {
   test(`R2: the store does not open (${migrated ? "after" : "before"} the move to IndexedDB): reload, no write`, { skip }, () => onFirstRun(async page => {
     await page.getByRole("button", { name: "重新打开" }).waitFor();
@@ -46,18 +54,25 @@ const OLD = JSON.stringify({
   focusSettings: { preset: "classic", focusMinutes: 25, breakMinutes: 5, defaultTopic: "", sound: true, notify: true, wakeLock: true, customTopics: ["条目 1", "条目 2"] },
   meta: { updatedAt: 1765100000000, starterPackVersion: 2 },
 });
-const media = page => page.evaluate(() => new Promise((resolve, reject) => {
+// The splash media as public/android-face.js of 1c4034e stores it: keyPath "id", the file as bytes.
+const seedMedia = async () => {
+  const db = await new Promise(resolve => {
+    const open = indexedDB.open("life-ledger-splash-media", 1);
+    open.onupgradeneeded = () => open.result.createObjectStore("media", { keyPath: "id" });
+    open.onsuccess = () => resolve(open.result);
+  });
+  const tx = db.transaction("media", "readwrite");
+  for (const [id, kind, contentType] of [["splash-img-1", "image", "image/jpeg"], ["splash-aud-1", "audio", "audio/mpeg"]]) {
+    tx.objectStore("media").put({ id, kind, name: "条目", contentType, bytes: new Uint8Array([1, 2, 3, id.length]).buffer, width: 0, height: 0, createdAt: 1 });
+  }
+  await new Promise(resolve => { tx.oncomplete = resolve; });
+  db.close();
+};
+const media = page => page.evaluate(() => new Promise(resolve => {
   const open = indexedDB.open("life-ledger-splash-media", 1);
-  open.onupgradeneeded = () => open.result.createObjectStore("media");
   open.onsuccess = () => {
-    const tx = open.result.transaction("media", "readwrite"), store = tx.objectStore("media");
-    const count = store.count();
-    count.onsuccess = () => { if (!count.result) store.put("fixture", "splash"); };
-    tx.oncomplete = () => {
-      const all = open.result.transaction("media").objectStore("media").getAll();
-      all.onsuccess = () => { open.result.close(); resolve(all.result); };
-    };
-    tx.onerror = () => reject(tx.error);
+    const all = open.result.transaction("media").objectStore("media").getAll();
+    all.onsuccess = () => { open.result.close(); resolve(all.result.map(row => ({ ...row, bytes: [...new Uint8Array(row.bytes)] }))); };
   };
 }));
 
@@ -65,6 +80,7 @@ test("R2: an existing user keeps every kept key through the four tabs and one ne
   await appReady(page);
   assert.equal(await page.locator("main.welcome").count(), 0);
   const splash = await media(page);
+  assert.deepEqual(splash.map(row => row.bytes), [[1, 2, 3, 12], [1, 2, 3, 12]]);
   for (const tab of [1, 2, 3, 0]) await page.locator(".ll-android-nav .kit-tab").nth(tab).click();
   // The old quick entry, which "+" opens.
   await page.locator(".ll-android-nav .kit-add").click();
@@ -80,7 +96,7 @@ test("R2: an existing user keeps every kept key through the four tabs and one ne
   assert.equal(ledger.transactions.length, 1);
   assert.deepEqual(await page.evaluate(keys => Object.fromEntries(keys.map(key => [key, localStorage.getItem(key)])), Object.keys(KEPT)), KEPT);
   assert.deepEqual(await media(page), splash);
-}, { record: OLD, arg: KEPT, init: kept => {
+}, { record: OLD, arg: KEPT, seed: seedMedia, init: kept => {
   if (sessionStorage.getItem("kept")) return;
   sessionStorage.setItem("kept", "1");
   for (const [key, value] of Object.entries(kept)) localStorage.setItem(key, value);

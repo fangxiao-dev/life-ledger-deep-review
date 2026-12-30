@@ -1,7 +1,7 @@
 // S-first-run. R29, continued: changes made meanwhile, a throwing change, one run per key, a full localStorage.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { onApp, skip, smallDisk } from "./helpers/submit-page.mjs";
+import { onApp, skip, smallDisk, webDist } from "./helpers/submit-page.mjs";
 
 test("R29: a change made elsewhere while waiting survives the revert, the later value wins", { skip }, () => onApp(async (page, reload) => {
   await page.evaluate(async () => {
@@ -61,4 +61,4 @@ test("R29: a full localStorage (flush answers null) is a failure and is taken ba
   assert.deepEqual(out, { backend: "localStorage", ok: false, flushed: null, memory: ["a", "b", "c"] });
   await reload();
   assert.deepEqual(await page.evaluate(() => window.ids(window.records().habits)), ["a", "b", "c"]);
-}, smallDisk));
+}, { disk: smallDisk, dist: webDist })); // the Android app stops without IndexedDB, so the Web build

@@ -3,6 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { fixtures } from "../scripts/android-fixtures.mjs";
 import { onFirstRun, skip, welcome, appReady, record } from "./helpers/first-run-page.mjs";
+import { oldStarterBackup, OLD_IDS } from "./helpers/starter-backup.mjs";
 
 const habits = async page => (await record(page)).habits.length;
 const openSettings = page => page.locator("#settingsButton").click();
@@ -36,4 +37,51 @@ test("R3: restore from Settings, undo it, then clear: no starter habits, back to
   assert.equal(await page.evaluate(() => localStorage.getItem("life-ledger-android-display-v1")), '{"fontScale":"large"}');
   assert.deepEqual(await page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith("life-ledger-android-draft-"))), []);
   assert.equal(await record(page), null);
+}));
+
+const storedIds = async page => (await record(page)).habits.map(habit => habit.id);
+async function backupTab(page) {
+  await openSettings(page);
+  await page.locator("#settingsBackup").click();
+  await page.locator("#backupImportTab, [data-backup-tab=import]").first().click();
+}
+
+test("R3: old starter habits restored from Settings, and brought back by undo, survive a restart as they are", { skip }, () => onFirstRun(async page => {
+  const restart = async () => { await page.reload(); await appReady(page); };
+  await welcome(page);
+  await page.getByRole("button", { name: "跳过" }).click();
+  await appReady(page);
+  await backupTab(page);
+  await page.locator("#importFile").setInputFiles(oldStarterBackup());
+  await page.locator("#restoreImport").click();
+  await page.waitForFunction(() => window.LifeLedgerData.read().habits.length === 4);
+  await page.evaluate(() => window.LifeLedgerStateStore.flush());
+  await restart();
+  assert.deepEqual(await storedIds(page), OLD_IDS);
+
+  // Another restore on top (its safety copy holds the old habits), then undo: they come back through the undo path.
+  const other = JSON.parse(oldStarterBackup().buffer);
+  other.data.habits = other.data.habits.slice(3);
+  await backupTab(page);
+  await page.locator("#undoRestore").click();
+  await page.waitForFunction(() => window.LifeLedgerData.read().habits.length === 0);
+  await page.locator("#exportCancel").click();
+  await backupTab(page);
+  await page.locator("#importFile").setInputFiles(oldStarterBackup());
+  await page.locator("#restoreImport").click();
+  await page.waitForFunction(() => window.LifeLedgerData.read().habits.length === 4);
+  await page.evaluate(() => window.LifeLedgerStateStore.flush());
+  await restart();
+  // The first undo is spent; a new restore of one habit, then undo, returns to the four.
+  await page.evaluate(() => { window.LifeLedgerStateStore.removeItem("life-ledger-restore-safety-v1"); return window.LifeLedgerStateStore.flush(); });
+  await backupTab(page);
+  await page.locator("#importFile").setInputFiles({ name: "other.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(other)) });
+  await page.locator("#restoreImport").click();
+  await page.waitForFunction(() => window.LifeLedgerData.read().habits.length === 1);
+  await backupTab(page);
+  await page.locator("#undoRestore").click();
+  await page.waitForFunction(() => window.LifeLedgerData.read().habits.length === 4);
+  await page.evaluate(() => window.LifeLedgerStateStore.flush());
+  await restart();
+  assert.deepEqual(await storedIds(page), OLD_IDS);
 }));
