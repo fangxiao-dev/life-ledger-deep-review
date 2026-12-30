@@ -1,0 +1,74 @@
+/* Android kit looks. Colour, radius, spacing and shadow come from public/tokens.css only; where the approved
+   design has no matching variable the nearest one is used (listed on the preview page, pending #110). */
+@layer components {
+[data-kit], .kit-handle, .kit-action { font-family: var(--font-body); box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+:is(.kit-card, .kit-row, .kit-pill, .kit-key, .kit-add, .kit-tab, .kit-handle, .kit-action) { margin: 0; color: var(--ink); cursor: pointer; }
+:is(.kit-card, .kit-row, .kit-pill, .kit-key, .kit-add, .kit-tab, .kit-handle, .kit-action)[data-focus-visible] { outline: 2px solid var(--accent); }
+:is(.kit-card, .kit-row, .kit-pill, .kit-key, .kit-add, .kit-tab, .kit-action)[data-pressed] { filter: brightness(0.94); }
+[data-kit][data-disabled] { opacity: 0.5; }
+
+.kit-card { display: block; width: 100%; min-width: 0; text-align: start; font-size: 14px; padding: var(--space-3) var(--space-4);
+  background: var(--ll-surface-float); border: 1px solid var(--line); border-radius: var(--radius-2xl); box-shadow: var(--desk-shadow, none); }
+.kit-card-head { display: flex; align-items: center; gap: var(--space-2); margin-bottom: var(--space-2); }
+.kit-card-title { font-size: 15px; font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+.kit-card-meta { margin-inline-start: auto; flex-shrink: 0; font-size: 12px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
+.kit-icon-chip { display: flex; flex-shrink: 0; align-items: center; justify-content: center; width: 32px; height: 32px;
+  border-radius: var(--radius-lg); background: var(--sage-light); color: var(--sage-dark); }
+.kit-icon-chip svg { width: 18px; height: 18px; }
+
+.kit-row { display: flex; width: 100%; min-height: 48px; align-items: center; gap: var(--space-3); padding: var(--space-3) 0;
+  background: none; border: 0; text-align: start; }
+.kit-row + .kit-row { border-top: 1px solid var(--line); }
+.kit-row-main { display: flex; flex: 1; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.kit-row-title { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kit-row-meta { font-size: 12px; color: var(--muted); }
+.kit-row-value { flex-shrink: 0; white-space: nowrap; font-size: 15px; font-weight: 700; color: var(--coral); font-variant-numeric: tabular-nums; }
+
+.kit-pill { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); min-height: 48px; min-width: 48px;
+  padding: 0 var(--space-3); border-radius: 999px; background: var(--ll-surface-float); border: 1px solid var(--line);
+  font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.kit-pill[data-selected] { background: var(--sage-light); border-color: var(--sage); color: var(--sage-dark); }
+.kit-pill-icon { display: flex; }
+.kit-pill-icon svg { width: 16px; height: 16px; }
+
+.kit-key { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-1); min-width: 48px; min-height: 56px;
+  padding: 0; border-radius: var(--radius-2xl); background: var(--ll-surface-float); border: 1px solid var(--line);
+  box-shadow: var(--desk-shadow, none); font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.kit-key svg { width: 22px; height: 22px; }
+.kit-key-op { background: var(--paper-deep); }
+.kit-key-confirm { background: var(--ink); border-color: var(--ink); color: var(--paper); box-shadow: none; font-size: 11px; }
+.kit-key-confirm svg { color: var(--amber); }
+
+.kit-tabbar { display: grid; grid-template-columns: 1fr 1fr 72px 1fr 1fr; align-items: center; width: 100%;
+  padding: var(--space-2) var(--space-2) var(--space-3); background: var(--ll-surface-float); border-top: 1px solid var(--line); }
+.kit-tab { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-1); min-width: 0; min-height: 56px;
+  padding: 0; background: none; border: 0; color: var(--muted); font-size: 11px; font-weight: 600; white-space: nowrap; }
+.kit-tab-icon { display: flex; align-items: center; justify-content: center; width: 52px; height: 30px; border-radius: 999px; }
+.kit-tab-icon svg { width: 20px; height: 20px; }
+.kit-tab[aria-current="page"] { color: var(--sage-dark); }
+.kit-tab[aria-current="page"] .kit-tab-icon { background: var(--sage-light); }
+.kit-add-slot { display: flex; justify-content: center; }
+.kit-add { display: flex; align-items: center; justify-content: center; width: 56px; height: 56px; padding: 0; border: 0;
+  border-radius: var(--radius-2xl); background: var(--amber); box-shadow: var(--desk-shadow, none); }
+.kit-add-slot .kit-add { position: relative; top: calc(-1 * var(--space-4)); }
+.kit-add svg { width: 26px; height: 26px; }
+
+.kit-scrim { position: fixed; inset: 0; z-index: 100; display: flex; justify-content: center; background: color-mix(in srgb, var(--ink) 50%, transparent); }
+.kit-scrim-sheet { align-items: flex-end; }
+.kit-scrim-dialog { align-items: center; padding: var(--space-6); }
+.kit-sheet { width: 100%; max-height: 92dvh; overflow: auto; background: var(--paper); color: var(--ink);
+  border-radius: var(--radius-2xl) var(--radius-2xl) 0 0; box-shadow: var(--desk-shadow, none); }
+.kit-sheet-body { padding: 0 var(--space-4) var(--space-4); outline: none; }
+.kit-handle { display: flex; align-items: center; justify-content: center; width: 48px; height: 48px; margin: 0 auto calc(-1 * var(--space-3));
+  padding: 0; background: none; border: 0; border-radius: 999px; }
+.kit-handle span { width: 38px; height: 4px; border-radius: 999px; background: var(--muted); opacity: 0.4; }
+.kit-title { margin: 0 0 var(--space-3); font-family: var(--font-display); font-size: 20px; font-weight: 700; }
+.kit-confirm { width: 100%; max-width: 360px; background: var(--ll-surface-float); color: var(--ink);
+  border-radius: var(--radius-2xl); box-shadow: var(--desk-shadow, none); }
+.kit-confirm-body { padding: var(--space-5); outline: none; }
+.kit-confirm-text { margin: 0 0 var(--space-5); font-size: 14px; line-height: 1.55; color: var(--muted); }
+.kit-confirm-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
+.kit-action { min-height: 48px; min-width: 96px; padding: 0 var(--space-4); border-radius: var(--radius-2xl);
+  background: var(--paper-deep); border: 0; font-size: 15px; font-weight: 600; }
+.kit-action-confirm { background: var(--ink); color: var(--paper); }
+}

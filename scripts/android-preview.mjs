@@ -1,0 +1,55 @@
+// Developer-only preview of the Android screens and kit: bundles tests/preview/ on each request, in memory.
+// Not product code; nothing here reaches public/ or any package.
+// Usage: node scripts/android-preview.mjs [--lang=zh|en|de] [--port=4174]   (or ?lang=de in the address)
+import { build } from "esbuild";
+import { createServer } from "node:http";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = fileURLToPath(new URL("../", import.meta.url));
+const LANGS = ["zh", "en", "de"];
+
+const bundle = () => build({
+  absWorkingDir: root, entryPoints: ["tests/preview/entry.jsx"], outdir: "preview-out", bundle: true, write: false,
+  format: "esm", target: "es2022", jsx: "automatic", define: { "process.env.NODE_ENV": '"development"' },
+});
+
+const html = lang => `<!DOCTYPE html>
+<html data-default-lang="${lang}">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Android preview</title><link rel="icon" href="data:,"><link rel="stylesheet" href="/entry.css"></head>
+<body data-active-view="today"><div id="root"></div><script type="module" src="/entry.js"></script></body>
+</html>`;
+
+export function startPreview({ port = 4174, lang = "zh" } = {}) {
+  if (!LANGS.includes(lang)) throw new Error(`Unknown language "${lang}": use ${LANGS.join(", ")}`);
+  const server = createServer(async (request, response) => {
+    const path = new URL(request.url, "http://127.0.0.1").pathname;
+    const send = (status, type, body) => {
+      // The policy makes the browser itself refuse any request that leaves this server.
+      response.writeHead(status, {
+        "content-type": `${type}; charset=utf-8`, "cache-control": "no-store",
+        "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:",
+      });
+      response.end(body);
+    };
+    try {
+      if (path === "/") return send(200, "text/html", html(lang));
+      if (path !== "/entry.js" && path !== "/entry.css") return send(404, "text/plain", "Not found");
+      const file = (await bundle()).outputFiles.find(output => output.path.endsWith(path.slice(1)));
+      send(200, path.endsWith(".js") ? "text/javascript" : "text/css", file.text);
+    } catch (error) {
+      send(500, "text/plain", String(error.message || error));
+    }
+  });
+  return new Promise((done, fail) => {
+    server.once("error", fail);
+    server.listen(port, "127.0.0.1", () => done({ server, url: `http://127.0.0.1:${server.address().port}/` }));
+  });
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const option = name => process.argv.find(arg => arg.startsWith(`--${name}=`))?.split("=")[1];
+  const { url } = await startPreview({ port: Number(option("port") ?? 4174), lang: option("lang") });
+  console.log(`Android preview (preview only): ${url}  — add ?lang=en or ?lang=de to switch language`);
+}
