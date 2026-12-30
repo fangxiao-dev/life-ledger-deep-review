@@ -1,5 +1,5 @@
 import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { assertUIBuilt, buildUI } from "./build-ui.mjs";
 
@@ -10,21 +10,24 @@ const publicDir = resolve(root, "public");
 // The Kotlin package is the same in the test and release variants; only the application id differs.
 export const BACKUP_PLUGIN_RELATIVE = "app/src/main/java/app/zubinli/lifeledger/backup/BackupPlugin.kt";
 export const BACKUP_PLUGIN_CLASS = "app.zubinli.lifeledger.backup.BackupPlugin";
+export const SHELL_PLUGIN_RELATIVE = "app/src/main/java/app/zubinli/lifeledger/shell/ShellPlugin.kt";
+export const SHELL_PLUGIN_CLASS = "app.zubinli.lifeledger.shell.ShellPlugin";
 export const PROGUARD_RULE = [
   "# life-ledger-backup-plugin",
   "-keep class app.zubinli.lifeledger.backup.BackupPlugin { *; }",
   "-keepclassmembers class app.zubinli.lifeledger.backup.BackupPlugin { *; }",
+  "-keep class app.zubinli.lifeledger.shell.ShellPlugin { *; }",
+  "-keepclassmembers class app.zubinli.lifeledger.shell.ShellPlugin { *; }",
 ].join("\n");
 
-function injectDestination(projectRoot) {
-  return join(projectRoot, BACKUP_PLUGIN_RELATIVE);
-}
-
 export async function injectAndroidBackupPlugin(projectRoot = join(root, "src-tauri/gen/android")) {
-  const source = join(root, "src-tauri/android/src/main/java/BackupPlugin.kt");
-  const destination = injectDestination(resolve(projectRoot));
-  await mkdir(dirname(destination), { recursive: true });
-  await cp(source, destination);
+  // The backup plugin goes last: its path is what callers get back.
+  let destination;
+  for (const relative of [SHELL_PLUGIN_RELATIVE, BACKUP_PLUGIN_RELATIVE]) {
+    destination = join(resolve(projectRoot), relative);
+    await mkdir(dirname(destination), { recursive: true });
+    await cp(join(root, "src-tauri/android/src/main/java", basename(relative)), destination);
+  }
 
   const proguardPath = join(resolve(projectRoot), "app/proguard-backup-plugin.pro");
   await writeFile(proguardPath, `${PROGUARD_RULE}\n`);
@@ -101,7 +104,7 @@ if (isDirect) {
   const target = process.argv[2];
   if (target) {
     const destination = await injectAndroidBackupPlugin(resolve(target));
-    console.log(`Injected Android backup plugin at ${destination}`);
+    console.log(`Injected Android plugins next to ${destination}`);
   } else {
     await prepare();
     console.log("Android offline assets prepared in android-dist.");

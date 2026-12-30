@@ -14,8 +14,14 @@ import {
   patchManifest,
   patchProject,
 } from "../scripts/android-manifest.mjs";
-import { evaluateBackupPluginClass, findBackupRulesPath } from "../scripts/android-apk-check.mjs";
-import { BACKUP_PLUGIN_CLASS, injectAndroidBackupPlugin } from "../scripts/android-prepare.mjs";
+import {
+  BASELINE_PERMISSIONS,
+  evaluateBackupPluginClass,
+  evaluatePermissionBaseline,
+  evaluateShellPluginClass,
+  findBackupRulesPath,
+} from "../scripts/android-apk-check.mjs";
+import { BACKUP_PLUGIN_CLASS, injectAndroidBackupPlugin, SHELL_PLUGIN_CLASS, SHELL_PLUGIN_RELATIVE } from "../scripts/android-prepare.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const dist = resolve(root, "android-dist");
@@ -130,6 +136,10 @@ test("backup plugin injection copies Kotlin into the generated android app", asy
   const injected = await readFile(destination, "utf8");
   assert.match(injected, /BackupPlugin/);
   assert.match(await readFile(join(appRoot, "proguard-rules.pro"), "utf8"), /life-ledger-backup-plugin/);
+  assert.match(await readFile(join(dir, SHELL_PLUGIN_RELATIVE), "utf8"), /class ShellPlugin/);
+  assert.match(await readFile(join(appRoot, "proguard-backup-plugin.pro"), "utf8"), /lifeledger\.shell\.ShellPlugin/);
+  assert.deepEqual(evaluateShellPluginClass(`${SHELL_PLUGIN_CLASS}\n`), []);
+  assert.notDeepEqual(evaluateShellPluginClass("com.example.Missing\n"), []);
   await rm(dir, { recursive: true, force: true });
 });
 
@@ -218,6 +228,17 @@ test("apk dump check fails closed on internet and passes a patched manifest dump
   assert.equal(packageErrors({ ...releaseDump, packageName: `${releaseId}.androidtest`, expectedPackage: releaseId }).length, 1);
 });
 
+test("apk permissions must equal the baseline, one more or one less fails", () => {
+  for (const id of ["app.zubinli.lifeledger.androidtest", "app.zubinli.lifeledger"]) {
+    const lines = BASELINE_PERMISSIONS.map((line) => line.replace("${applicationId}", id));
+    const dump = [`package: ${id}`, ...lines, ""].join("\r\n");
+    assert.deepEqual(evaluatePermissionBaseline(dump, id), []);
+    const added = evaluatePermissionBaseline(`${dump}uses-permission: name='android.permission.VIBRATE'\n`, id);
+    assert.deepEqual(added, ["not in the permission baseline: uses-permission: name='android.permission.VIBRATE'"]);
+    assert.equal(evaluatePermissionBaseline(`package: ${id}\n${lines[0]}\n`, id).length, 1);
+  }
+});
+
 test("android test and release variants have their own ids and share one versionCode", async () => {
   const packageJson = JSON.parse(await readFile(resolve(root, "package.json"), "utf8"));
   const desktop = JSON.parse(await readFile(resolve(root, "src-tauri/tauri.conf.json"), "utf8"));
@@ -253,6 +274,9 @@ test("android test and release variants have their own ids and share one version
     "allow-android-backup-open-read",
     "allow-android-backup-read-chunk",
     "allow-android-backup-close-read",
+    "allow-android-haptic",
+    "allow-android-ringer-mode",
+    "allow-android-insets",
   ]);
   const backupPlugin = await readFile(resolve(root, "src-tauri/android/src/main/java/BackupPlugin.kt"), "utf8");
   assert.match(backupPlugin, /ACTION_CREATE_DOCUMENT/);

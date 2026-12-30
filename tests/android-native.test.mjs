@@ -1,0 +1,85 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { haptic, onInsets, ringerMode, startNative } from "../ui/android/native.js";
+
+const tick = () => new Promise(resolve => setImmediate(resolve));
+const INSETS = { top: 52, right: 0, bottom: 24, left: 0, keyboard: 0 };
+
+function fakePage(invoke) {
+  const style = new Map(), classes = new Set();
+  globalThis.window = new EventTarget();
+  globalThis.document = {
+    activeElement: null,
+    documentElement: {
+      style: { setProperty: (name, value) => style.set(name, value) },
+      classList: { toggle: (name, on) => (on ? classes.add(name) : classes.delete(name)) },
+    },
+  };
+  globalThis.requestAnimationFrame = run => run();
+  globalThis.__TAURI__ = invoke && { core: { invoke } };
+  const push = detail => window.dispatchEvent(Object.assign(new Event("life-ledger-insets"), { detail }));
+  return { style, classes, push };
+}
+
+test("without a bridge, or when it fails, nothing throws and the ringer mode is unknown", async () => {
+  for (const invoke of [undefined, () => Promise.reject(new Error("no plugin")), () => { throw new Error("broken"); }]) {
+    const page = fakePage(invoke);
+    startNative();
+    await haptic("CONFIRM");
+    assert.deepEqual(await ringerMode(), { mode: "unknown" });
+    await tick();
+    assert.equal(page.style.size, 0, "no variable: the style sheets fall back to env()");
+  }
+});
+
+test("haptics and ringer mode go through the bridge; an unexpected answer is unknown", async () => {
+  const calls = [];
+  let answer = { mode: "dnd" };
+  fakePage(async (command, args) => { calls.push([command, args]); return answer; });
+  await haptic("CONFIRM");
+  assert.deepEqual(calls, [["android_haptic", { kind: "CONFIRM" }]]);
+  assert.deepEqual(await ringerMode(), { mode: "dnd" });
+  for (answer of [{ mode: "loud" }, {}, null]) assert.deepEqual(await ringerMode(), { mode: "unknown" });
+});
+
+test("insets are asked once, follow pushes and ignore malformed values", async () => {
+  const page = fakePage(async () => INSETS);
+  const seen = [];
+  const stop = onInsets(value => seen.push(value));
+  await tick();
+  page.push({ ...INSETS, top: 30 });
+  page.push({ ...INSETS, top: "30" });
+  page.push(null);
+  stop();
+  page.push(INSETS);
+  assert.deepEqual(seen.map(value => value.top), [52, 30]);
+});
+
+test("a push that beats the first answer wins", async () => {
+  const page = fakePage(async () => INSETS);
+  const seen = [];
+  onInsets(value => seen.push(value.top));
+  page.push({ ...INSETS, top: 30 });
+  await tick();
+  assert.deepEqual(seen, [30]);
+});
+
+test("insets become CSS variables and the focused field is scrolled into view above the keyboard", async () => {
+  const page = fakePage(async () => INSETS);
+  startNative();
+  await tick();
+  assert.deepEqual(Object.fromEntries(page.style), {
+    "--ll-safe-top": "52px", "--ll-safe-right": "0px", "--mobile-nav-safe-bottom": "24px", "--ll-safe-left": "0px",
+  });
+  let scrolled = 0;
+  document.activeElement = { matches: () => true, scrollIntoView: () => { scrolled += 1; } };
+  window.dispatchEvent(new Event("resize"));
+  assert.equal(scrolled, 0, "keyboard closed");
+  page.push({ ...INSETS, bottom: 0, keyboard: 300 });
+  assert.equal(scrolled, 1);
+  assert.ok(page.classes.has("ll-keyboard-open"));
+  window.dispatchEvent(new Event("resize"));
+  assert.equal(scrolled, 2);
+  page.push(INSETS);
+  assert.ok(!page.classes.has("ll-keyboard-open"));
+});

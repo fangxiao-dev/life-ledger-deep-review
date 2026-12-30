@@ -19,7 +19,7 @@ const withoutAndroid = {
 export async function buildUI({ offline = false, android = false, outdir = "public/ui", metafile = false, plugins = [] } = {}) {
   // One shared file preserves the existing service-worker precache contract.
   return build({
-    absWorkingDir: root, entryPoints: { index: "ui/bootstrap.jsx" }, outdir, metafile, plugins: [...(android ? [] : [withoutAndroid]), ...plugins],
+    absWorkingDir: root, entryPoints: { index: android ? "ui/android/entry.js" : "ui/bootstrap.jsx" }, outdir, metafile, plugins: [...(android ? [] : [withoutAndroid]), ...plugins],
     bundle: true, splitting: false, format: "esm", minify: true, target: "es2022", jsx: "automatic",
     define: { "process.env.NODE_ENV": '"production"', __LL_OFFLINE__: String(offline), __LL_ANDROID__: String(android) }, legalComments: "linked", write: false,
   });
