@@ -1,5 +1,5 @@
 // Every kit component in its states. Buttons only change state on this page.
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import { BottomSheet } from "../../ui/kit/BottomSheet.jsx";
 import { Card } from "../../ui/kit/Card.jsx";
 import { ConfirmDialog } from "../../ui/kit/ConfirmDialog.jsx";
@@ -8,6 +8,7 @@ import { ListRow } from "../../ui/kit/ListRow.jsx";
 import { Pill } from "../../ui/kit/Pill.jsx";
 import { TabBar } from "../../ui/kit/TabBar.jsx";
 import { AddButton } from "../../ui/kit/AddButton.jsx";
+import { MOTION, haptic, runMotion } from "../../ui/kit/motion.js";
 import { pending } from "./text.js";
 
 const icon = d => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>;
@@ -34,7 +35,23 @@ function Keypad({ t }) {
         {["4", "5", "6"].map(digit)}{op("+", t.plus)}
         {["1", "2", "3"].map(digit)}{op("−", t.minus)}
         {[t.decimal, "0", "00"].map(digit)}
-        <Key variant="confirm" onPress={() => setTyped("")}>{icon(CHECK)}<span>{t.save}</span></Key>
+        <Key variant="confirm" onPress={() => { setTyped(""); haptic(MOTION.keypad.commitHaptic); }}>{icon(CHECK)}<span>{t.save}</span></Key>
+      </div>
+    </>
+  );
+}
+
+// Buttons for the motions no component triggers yet.
+function Motions({ t }) {
+  const sample = useRef(null);
+  return (
+    <>
+      <div ref={sample} data-motion="sample"><Card>{t.body}</Card></div>
+      <div className="preview-wrap">
+        {["habit", "list", "push", "splash"].map(name => (
+          <Pill key={name} onPress={() => runMotion(sample.current, name, name === "list" || name === "splash" ? "exit" : "enter")
+            .forEach(animation => animation.finished.then(() => animation.cancel(), () => {}))}>{name}</Pill>
+        ))}
       </div>
     </>
   );
@@ -95,6 +112,9 @@ export function ComponentsPage({ t }) {
       <Pill onPress={() => setConfirm(true)}>{t.openConfirm}</Pill>
       <ConfirmDialog open={confirm} title={t.confirmTitle} body={t.confirmBody} confirm={t.ok} cancel={t.cancel}
         onConfirm={() => { press(); setConfirm(false); }} onCancel={() => setConfirm(false)} />
+
+      <h2>{t.motion}</h2>
+      <Motions t={t} />
 
       <h2>{t.pending}</h2>
       <ul className="preview-pending">{pending.map(line => <li key={line}>{line}</li>)}</ul>

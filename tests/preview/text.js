@@ -7,7 +7,7 @@ export const text = {
     add: "快速记录", nav: ["今日", "记账", "时间轴", "习惯"], navLabel: "主导航",
     sheet: "底部面板", openSheet: "打开面板", close: "关闭", backspace: "退格", plus: "加", minus: "减", save: "记一笔",
     confirm: "确认对话框", openConfirm: "打开确认框", confirmTitle: "删除条目 1？", confirmBody: "此处是占位正文。",
-    ok: "删除", cancel: "取消", presses: "已按",
+    ok: "删除", cancel: "取消", presses: "已按", motion: "动效",
   },
   en: {
     locale: "en", decimal: ".", badge: "Preview only", page: "Components", pending: "Pending #110",
@@ -16,7 +16,7 @@ export const text = {
     add: "Quick capture", nav: ["Today", "Money", "History", "Habits"], navLabel: "Main navigation",
     sheet: "Bottom sheet", openSheet: "Open sheet", close: "Close", backspace: "Delete digit", plus: "Plus", minus: "Minus", save: "Add",
     confirm: "Confirm dialog", openConfirm: "Open confirm dialog", confirmTitle: "Delete item 1?", confirmBody: "Placeholder body text.",
-    ok: "Delete", cancel: "Cancel", presses: "Pressed",
+    ok: "Delete", cancel: "Cancel", presses: "Pressed", motion: "Motion",
   },
   de: {
     locale: "de", decimal: ",", badge: "Nur Vorschau", page: "Komponenten", pending: "Offen: #110",
@@ -25,7 +25,7 @@ export const text = {
     add: "Schnell erfassen", nav: ["Heute", "Geld", "Verlauf", "Routine"], navLabel: "Hauptnavigation",
     sheet: "Unteres Blatt", openSheet: "Blatt öffnen", close: "Schließen", backspace: "Zeichen löschen", plus: "Plus", minus: "Minus", save: "Buchen",
     confirm: "Bestätigungsdialog", openConfirm: "Dialog öffnen", confirmTitle: "Eintrag 1 löschen?", confirmBody: "Hier steht ein Platzhaltertext.",
-    ok: "Löschen", cancel: "Abbrechen", presses: "Gedrückt",
+    ok: "Löschen", cancel: "Abbrechen", presses: "Gedrückt", motion: "Bewegung",
   },
 };
 // Where the kit uses the nearest existing variable instead of the approved Android value (value → variable).

@@ -5,12 +5,12 @@ import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 // offline: the Android build (no cloud, no updater, no service worker); those branches are compiled out.
-export async function buildUI({ offline = false, outdir = "public/ui" } = {}) {
+export async function buildUI({ offline = false, outdir = "public/ui", metafile = false } = {}) {
   // One shared file preserves the existing service-worker precache contract.
   return build({
     absWorkingDir: root, entryPoints: { index: "ui/bootstrap.jsx" }, outdir,
     bundle: true, splitting: false, format: "esm", minify: true, target: "es2022", jsx: "automatic",
-    define: { "process.env.NODE_ENV": '"production"', __LL_OFFLINE__: String(offline) }, legalComments: "linked", write: false,
+    define: { "process.env.NODE_ENV": '"production"', __LL_OFFLINE__: String(offline) }, legalComments: "linked", write: false, metafile,
   });
 }
 // The data core (core/): one classic script, global LifeLedgerCore, loaded before the old page scripts.
