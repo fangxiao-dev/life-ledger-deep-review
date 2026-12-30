@@ -54,8 +54,6 @@ async function write(store) {
   }
 }
 
-// Same list as SYNC_MONEY_FIELDS in core/sync.js: amount, currency and rate of one entry are one value.
-const MONEY = ["amountMinor", "currency", "originalAmountMinor", "originalCurrency", "fxRate", "fxSource", "fxDate"];
 const isObject = value => value !== null && typeof value === "object" && !Array.isArray(value);
 const keysOf = (...objects) => new Set(objects.flatMap(object => Object.keys(object || {})));
 
@@ -66,9 +64,8 @@ function same(a, b) {
   return isObject(a) && isObject(b) && [...keysOf(a, b)].every(key => same(a[key], b[key]));
 }
 
-const isContainer = value => isObject(value) && value.id == null;
-// Records under a key, without an id, whose fields depend on each other: like a list item, never cut in half.
-// logs.<day> is not one: mood, reason, check-ins and note are written separately and each reader fills gaps.
+// A record is one thing and is never cut in half: an object in a list, or an entry of these maps, whose fields
+// depend on each other. logs.<day> is not one: its fields are written separately and each reader fills gaps.
 const RECORD_MAPS = new Set([
   "weeklyReviews", // score and savedAt describe that text
   "insights/weeks", // importedAt stamps exactly these items
@@ -78,66 +75,45 @@ const RECORD_MAPS = new Set([
   "ledger/meta/bankStatementClosing", // a balance is only true as of its date
 ]);
 
-// What `current` becomes when the change from `before` to `after` is taken back; anything written later wins.
+// What `current` becomes when the change from `before` to `after` is taken back. A record nobody wrote since goes
+// back to `before`; a record written since stays as it is now. Everything else is followed field by field.
 // Not mergeSyncValue (core/sync.js): a sync merge brings a record deleted later back to life, and replaces
 // lists without ids as a whole.
 export function revert(before, after, current) {
-  const out = merge(before, after, current, []);
-  keepUsedCategories(out?.ledger, current?.ledger);
-  return out;
+  return merge(keepLedgerNames(before, after, current), after, current, []);
 }
 
-// `record`: the value is one thing (a list item or a keyed record), not a place that holds things.
+// Once others wrote to the ledger, the categories and accounts this change added may be in use: they count as
+// having been there before.
+function keepLedgerNames(before, after, current) {
+  if (!after?.ledger || same(current?.ledger, after.ledger)) return before;
+  const ledger = { ...before.ledger };
+  for (const name of ["categories", "accounts"]) {
+    const had = new Set((ledger[name] || []).map(item => item.id));
+    const added = (after.ledger[name] || []).filter(item => !had.has(item.id));
+    if (added.length) ledger[name] = [...(ledger[name] || []), ...added];
+  }
+  return { ...before, ledger };
+}
+
 function merge(before, after, current, path, record = RECORD_MAPS.has(path.slice(0, -1).join("/"))) {
   if (same(current, after)) return before;
-  if (same(before, after)) return current;
-  const made = before === undefined; // this change created it
-  // A record created here and edited since stays whole.
-  if (made && isObject(current) && (record || current.id != null)) return current;
-  // Deleted here and written again since: what was there before is merged back in.
-  if (after === undefined) {
-    if (Array.isArray(before) && Array.isArray(current)) after = [];
-    else if (isContainer(before) && isContainer(current)) after = {};
-  }
-  if (Array.isArray(after) && Array.isArray(current) && (made || Array.isArray(before))) {
-    const list = revertList(before || [], after, current, path);
-    return made && !list.length ? undefined : list;
-  }
-  if (isObject(after) && isObject(current) && (made || isObject(before))) {
-    const out = revertObject(before, after, current, path);
-    return made && !Object.keys(out).length ? undefined : out;
-  }
-  return current;
-}
-
-// A ledger created by the change takes its categories with it; entries added since must keep theirs.
-function keepUsedCategories(ledger, current) {
-  if (!ledger?.transactions) return;
-  const all = new Map((current?.categories || []).map(category => [category.id, category]));
-  const have = new Set((ledger.categories || []).map(category => category.id));
-  const used = ledger.transactions.map(entry => entry.categoryId);
-  for (const id of used) { // grows: a category brings its parent group
-    if (have.has(id) || !all.has(id)) continue;
-    have.add(id);
-    (ledger.categories ||= []).push(all.get(id));
-    used.push(all.get(id).parentId);
-  }
+  if (record || same(before, after)) return current;
+  const list = Array.isArray(current);
+  const fits = value => value === undefined || (list ? Array.isArray(value) : isObject(value));
+  if (!(list || isObject(current)) || !fits(before) || !fits(after)) return current;
+  // A side that lacks the container counts as empty: what was deleted comes back next to what was written since.
+  const out = list ? revertList(before || [], after || [], current, path) : revertObject(before, after || {}, current, path);
+  return before === undefined && !Object.keys(out).length ? undefined : out;
 }
 
 function revertObject(before, after, current, path) {
   const out = {};
   // In a container created here, the containers inside stay (empty) once others wrote next to them.
-  const records = RECORD_MAPS.has(path.join("/"));
-  const blank = value => (records ? undefined : Array.isArray(value) ? [] : isContainer(value) ? {} : undefined);
+  const empty = value => (RECORD_MAPS.has(path.join("/")) ? undefined : Array.isArray(value) ? [] : isObject(value) ? {} : undefined);
   for (const key of keysOf(before, after, current)) {
-    const value = merge(before ? before[key] : blank(after[key]), after[key], current[key], [...path, key]);
+    const value = merge(before ? before[key] : empty(after[key]), after[key], current[key], [...path, key]);
     if (value !== undefined) out[key] = value;
-  }
-  if (before && MONEY.some(key => !same(before[key], after[key])) && MONEY.some(key => !same(current[key], after[key]))) {
-    for (const key of MONEY) {
-      if (current[key] === undefined) delete out[key];
-      else out[key] = current[key];
-    }
   }
   return out;
 }
