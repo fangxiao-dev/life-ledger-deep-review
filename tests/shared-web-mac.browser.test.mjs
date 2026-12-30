@@ -1,52 +1,10 @@
 // Current behaviour shared by Web and the Mac app, pinned before the Android shell work (S-shared, R22).
 // Each case runs on the Web build as is and again with the Mac shell injected. Later tickets only add cases.
-import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+// Saving behaviour is in shared-web-mac-saves.browser.test.mjs (file time limit).
 import test from "node:test";
 import assert from "node:assert/strict";
-import { hasPlaywright, playwrightRoot } from "./playwright-resolve.mjs";
-import { serve } from "./helpers/static-server.mjs";
-
-const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
-const SHELL = { js: readFileSync(join(repoRoot, "desktop/mac/shell.js"), "utf8"), css: readFileSync(join(repoRoot, "desktop/mac/shell.css"), "utf8") };
-
-function macShell({ js, css }) {
-  window.__TAURI__ = {
-    core: { invoke: async () => null },
-    event: { listen: async () => () => {} },
-    window: { getCurrentWindow: () => ({ show: async () => {}, isFullscreen: async () => false }) },
-    app: { getVersion: async () => "3.1.0" },
-  };
-  new Function(js)();
-  document.addEventListener("DOMContentLoaded", () => {
-    const style = document.createElement("style");
-    style.textContent = css;
-    document.head.append(style);
-  });
-}
-
-async function onPhone(mac, run) {
-  const server = await serve(join(repoRoot, "public"));
-  const pw = await import(pathToFileURL(join(playwrightRoot, "index.mjs")));
-  // "chromium" channel: the full browser, so no separate headless shell is needed.
-  const browser = await (mac ? pw.webkit.launch({ headless: true }) : pw.chromium.launch({ headless: true, channel: "chromium" }));
-  try {
-    const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
-    if (mac) await context.addInitScript(macShell, SHELL);
-    await context.addInitScript(() => localStorage.setItem("life-ledger-language", "zh"));
-    const page = await context.newPage();
-    const errors = [];
-    page.on("pageerror", error => errors.push(error.message));
-    await page.goto(`${server.url}/index.html?mode=local`, { waitUntil: "load" });
-    await page.waitForFunction(() => window.LifeLedgerUI && window.LifeLedgerTodayWidgets);
-    await run(page);
-    assert.deepEqual(errors, []);
-  } finally {
-    await browser.close();
-    server.close();
-  }
-}
+import { hasPlaywright } from "./playwright-resolve.mjs";
+import { onPhone } from "./helpers/web-mac.mjs";
 
 const visibleButtons = (page, selector) => page.locator(selector).evaluateAll(nodes => nodes
   .filter(node => node.getClientRects().length)
@@ -83,5 +41,24 @@ for (const mac of [false, true]) {
     const rows = page.locator("#habitsView .habit-settings-row");
     await rows.first().waitFor();
     assert.deepEqual(await rows.evaluateAll(nodes => nodes.map(node => [node.dataset.id, node.querySelector(".habit-settings-main strong").innerText.trim()])), STARTERS);
+  }));
+
+  test(`${edition}: the monthly variable budget left leaves fixed costs out`, { skip: !hasPlaywright }, () => onPhone(mac, async page => {
+    await page.evaluate(() => {
+      const L = window.LifeLedgerLedger;
+      const ledger = L.normalize(undefined, { lang: "zh" });
+      ledger.settings.monthlyBudgetMinor = 50000;
+      const fixed = ledger.settings.fixedCategoryIds[0];
+      const other = ledger.categories.find(c => c.kind === "expense" && !c.isGroup && c.id !== fixed && c.parentId !== fixed).id;
+      const now = new Date();
+      const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-01`;
+      const entry = (id, categoryId, amountMinor) => ({ id, accountId: ledger.accounts[0].id, categoryId, amountMinor, currency: "EUR", date, note: "条目" });
+      ledger.transactions = [entry("t-1", other, -12000), entry("t-2", fixed, -80000)];
+      window.LifeLedgerData.update(data => { data.ledger = ledger; });
+    });
+    await page.click('.main-nav > .nav-item[data-view="ledger"]');
+    const box = page.locator(".money-budget-meta > span").first();
+    await box.waitFor();
+    assert.equal((await box.innerText()).replace(/\s/g, ""), "可变支出预算€500，还剩€380");
   }));
 }
