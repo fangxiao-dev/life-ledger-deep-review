@@ -3,9 +3,30 @@
 // count as side effects (package.json next to this file): a bare `import "./x.js"` would be dropped silently, so
 // tests/legacy-boundaries.test.mjs forbids it. Import a name and call it.
 import React from "react";
-import { App } from "../app.jsx";
+import { Overlays } from "../shell/Overlays.jsx";
+import { TodayView } from "../views/Today.jsx";
+import { TimelineView } from "../views/Timeline.jsx";
+import { LedgerView } from "../views/Ledger.jsx";
+import { HabitsView } from "../views/Habits.jsx";
+import { AndroidTopBar, AndroidTabBar } from "./AndroidNav.jsx";
+import "./shell.css";
 
-// The Android screens attach here; until they do, Android shows the shared page as before.
+// The four old pages stay mounted (start-up code looks for their nodes); no desktop sidebar, top bar or pages.
+// `main-content` keeps the shared page padding rules; `.app-shell` is left out, it reserves a sidebar column.
 export function AndroidApp() {
-  return <App />;
+  return (
+    <>
+      <div className="ll-android">
+        <AndroidTopBar />
+        <main className="main-content">
+          <TodayView />
+          <TimelineView />
+          <LedgerView />
+          <HabitsView />
+        </main>
+        <AndroidTabBar />
+      </div>
+      <Overlays />
+    </>
+  );
 }

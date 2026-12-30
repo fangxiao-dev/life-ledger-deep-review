@@ -1,7 +1,9 @@
 // Page start-up: page switching, the boot sequence, the first cloud pull and the service worker. Its init()
 // runs from runtime() (ui/start.js) at the same point of the start-up as before.
 /* global __LL_OFFLINE__ */
+/* global __LL_ANDROID__ */
 import { tr } from "./i18n.js";
+import { ANDROID_TABS } from "./phone-tabs.js";
 import { showToast } from "./toast-store.js";
 import { setSaveMode, markAuthExpired, pullCloudState } from "./data-bridge.js";
 import { refreshCloudBaseAccount } from "./shell/CloudbaseAuth.jsx";
@@ -23,6 +25,8 @@ let isLocalPreview;
 let lastShownView = "";
 
 export function switchToView(view) {
+  // Android renders only its tab pages: a jump to any other one would leave the screen blank.
+  if (__LL_ANDROID__ && !ANDROID_TABS.includes(view)) return Promise.resolve();
   if (view === "insights" && !pageState.hostedCloudMode) return Promise.resolve();
   if (!pageState.NAV_PAGES.includes(view) && view !== "habits") return Promise.resolve();
   const previous = lastShownView || document.body.dataset.activeView || "";

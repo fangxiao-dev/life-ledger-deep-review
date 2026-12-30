@@ -1,0 +1,64 @@
+// Opens android-dist in a headless phone page, records console errors and requests to other hosts.
+import { after } from "node:test";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { playwrightRoot } from "../playwright-resolve.mjs";
+import { serve } from "./static-server.mjs";
+import { androidDist } from "./android-dist.mjs";
+
+export const TABS = ["today", "ledger", "timeline", "habits"];
+
+// One browser per test file, a fresh context per page: closing Chromium can take tens of seconds on Windows.
+let launched;
+after(async () => { await (await launched)?.close(); });
+const launch = async () => {
+  const { chromium } = await import(pathToFileURL(join(playwrightRoot, "index.mjs")));
+  // "chromium" channel: the full browser, so no separate headless shell is needed.
+  return chromium.launch({ headless: true, channel: "chromium" });
+};
+
+export async function onAndroid(run, { width = 412, height = 915, lang = "zh", theme = "light", dist = androidDist, init } = {}) {
+  const server = await serve(dist);
+  const context = await (await (launched ||= launch())).newContext({ viewport: { width, height }, hasTouch: true });
+  try {
+    const external = [];
+    // Google Fonts is still asked for by the shared style sheet; TKT-05 removes it. Stubbed here.
+    await context.route(url => url.hostname !== "127.0.0.1", route => {
+      external.push(new URL(route.request().url()).hostname);
+      return route.fulfill({ contentType: "text/css", body: "" });
+    });
+    await context.addInitScript(([l, t]) => {
+      localStorage.setItem("life-ledger-language", l);
+      localStorage.setItem("life-ledger-language-preference-set", "true");
+      localStorage.setItem("life-ledger-theme", t);
+      // The one-time Today hint floats over the cards being tapped.
+      localStorage.setItem("life-ledger-today-cards-onboarding-dismissed", "1");
+    }, [lang, theme]);
+    if (init) await context.addInitScript(init);
+    const page = await context.newPage();
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+    page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
+    await page.goto(server.url, { waitUntil: "load" });
+    await ready(page);
+    await run(page, { errors, external, url: server.url });
+  } finally {
+    await context.close();
+    server.close();
+  }
+}
+
+export const ready = page => page.waitForFunction(() => window.LifeLedgerUI && window.LifeLedgerTodayWidgets && document.querySelector("#todayHabits .habit-card"));
+
+export async function openTab(page, view) {
+  await page.locator(".ll-android-nav .kit-tab").nth(TABS.indexOf(view)).click();
+  await page.waitForFunction(v => document.body.dataset.activeView === v, view);
+}
+
+export const selectedTab = page => page.evaluate(() =>
+  [...document.querySelectorAll(".ll-android-nav .kit-tab")].findIndex(tab => tab.getAttribute("aria-current") === "page"));
+
+export const pastDate = page => page.evaluate(() => {
+  const d = new Date(Date.now() - 3 * 86400000);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+});

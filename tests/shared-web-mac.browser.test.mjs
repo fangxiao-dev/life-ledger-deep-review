@@ -85,3 +85,14 @@ for (const mac of [false, true]) {
     assert.deepEqual(await rows.evaluateAll(nodes => nodes.map(node => [node.dataset.id, node.querySelector(".habit-settings-main strong").innerText.trim()])), STARTERS);
   }));
 }
+
+// Added by TKT-30, run before its changes: a saved page order (Settings) still decides the phone tabs.
+for (const mac of [false, true]) {
+  test(`${mac ? "Mac shell" : "Web"}: a saved page order decides the phone tabs`, { skip: !hasPlaywright }, () => onPhone(mac, async page => {
+    await page.evaluate(() => localStorage.setItem("life-ledger-nav-order",
+      JSON.stringify(["ledger", "review", "timeline", "today", "week", "longrange"])));
+    await page.reload({ waitUntil: "load" });
+    await page.waitForFunction(() => window.LifeLedgerUI && window.LifeLedgerTodayWidgets);
+    assert.deepEqual(await visibleButtons(page, ".main-nav > .nav-item"), ["ledger:记账", "review:复盘", "timeline:时间轴", "today:今日", "more:更多"]);
+  }));
+}

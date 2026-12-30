@@ -2,6 +2,7 @@
 // of written entries with their photos, the month filter's "All months" button and "Read further back".
 // The old timeline renderer calls LifeLedgerViews.journalFeed(version) where it used to build the feed HTML;
 // loadJournalFeed gathers the entries (the daily feed waits for the month's photos) and publishes them here.
+/* global __LL_ANDROID__ */
 import { pageState } from "../page.js";
 import React, { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
@@ -183,6 +184,7 @@ function journalBlocks(text) {
 function openEntry(mode, key) {
   if (mode === "weeks") return openWeekFromTimeline(key);
   if (mode !== "months") return openDrawer(key);
+  if (__LL_ANDROID__) return; // no review page, and Today's calendar month must stay put
   const [year, month] = key.split("-").map(Number);
   pageState.cursor = new Date(year, month - 1, 15, 12);
   renderAll();
