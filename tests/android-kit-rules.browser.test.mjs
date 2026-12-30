@@ -4,8 +4,6 @@ import { readFile, readdir } from "node:fs/promises";
 import test from "node:test";
 import { open, openSheet, root, server, settle, sheetOf, skip } from "./preview/harness.mjs";
 import { buildUI } from "../scripts/build-ui.mjs";
-import { fileURLToPath } from "node:url";
-import { build } from "esbuild";
 import { text } from "./preview/text.js";
 
 for (const lang of ["zh", "en", "de"]) {
@@ -123,17 +121,11 @@ test("R19: neither build takes in the preview", async () => {
   }
 });
 
-// The Android files a registered screen brings into the preview. The app's own shell styles are not among them: they
-// read variables of the shared sheets.
-async function registeredAndroid() {
-  const { metafile } = await build({
-    absWorkingDir: fileURLToPath(root), entryPoints: ["tests/preview/entry.jsx"], outdir: "preview-out",
-    bundle: true, write: false, metafile: true, format: "esm", jsx: "automatic", logLevel: "silent",
-  });
-  const found = (await sources("ui/android/")).filter(([file]) => file in metafile.inputs);
-  assert.ok(found.some(([file]) => file === "ui/android/welcome.css"), "the welcome screens are registered");
-  return found;
-}
+// Variables the Android shell reads that tokens.css does not define, each with where it is defined. Only for
+// ui/android/.
+const SHELL_VARIABLES = [
+  "--mobile-nav-safe-bottom", // public/pages-858.css
+];
 
 test("R19: screens come from ui/, and no look is hard-coded", async () => {
   const imports = async file => [...(await readFile(new URL(file, root), "utf8")).matchAll(/^import .*?from "([^"]+)"|^import "([^"]+)"/gm)].map(match => match[1] || match[2]);
@@ -144,13 +136,13 @@ test("R19: screens come from ui/, and no look is hard-coded", async () => {
   const tokens = await readFile(new URL("public/tokens.css", root), "utf8");
   const defined = new Set([...tokens.matchAll(/(--[\w-]+)\s*:/g)].map(match => match[1]));
   const bad = [];
-  for (const [file, code] of [...await sources("ui/kit/"), ...await registeredAndroid(), ...await sources("tests/preview/")]) {
+  for (const [file, code] of [...await sources("ui/kit/"), ...await sources("ui/android/"), ...await sources("tests/preview/")]) {
     if (!/\.(css|jsx)$/.test(file)) continue;
     // Popover.jsx is the Web kit that was here before; it is not an Android component.
     if (file.endsWith("Popover.jsx")) continue;
     const plain = code.replace(/\/\*[\s\S]*?\*\//g, "");
     for (const match of plain.matchAll(/#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?)\(|\b(?:white|black)\b(?=\s*[;,)])/g)) bad.push(`${file}: ${match[0]}`);
-    for (const match of plain.matchAll(/var\((--[\w-]+)/g)) if (!defined.has(match[1])) bad.push(`${file}: undefined ${match[1]}`);
+    for (const match of plain.matchAll(/var\((--[\w-]+)/g)) if (!defined.has(match[1]) && !(file.startsWith("ui/android/") && SHELL_VARIABLES.includes(match[1]))) bad.push(`${file}: undefined ${match[1]}`);
     for (const match of plain.matchAll(/(border(?:-[a-z]+)*-radius|box-shadow)\s*:\s*([^;}]+)/g)) {
       const allowed = match[1] === "box-shadow" ? /^(var\(--[\w-]+(, none)?\)|none)$/ : /^((var\(--[\w-]+\)|999px|50%|0)(\s+|$))+$/;
       if (!allowed.test(match[2].trim())) bad.push(`${file}: ${match[1]}: ${match[2]}`);
