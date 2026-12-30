@@ -72,7 +72,8 @@ function addRemovalMarkers(xml) {
 // A recreated Activity gets a new WebView: the page reloads and what was typed but not saved is gone. So every
 // change that can be declared is (android.R.attr.configChanges of SDK 36, the compile SDK; the values are
 // android.content.pm.ActivityInfo's CONFIG_ bits). Older systems ignore the bits they do not know. assetsPaths
-// (new wallpaper colours and other resource overlays) only takes effect from Android 16 (API 36).
+// (new wallpaper colours and other resource overlays) is public from API 36; on an Android 15 emulator it already
+// keeps the page through new colours. Android 12 to 14 are not verified.
 export const HANDLED_CONFIG_CHANGES = {
   mcc: 0x1, mnc: 0x2, locale: 0x4, touchscreen: 0x8, keyboard: 0x10, keyboardHidden: 0x20, navigation: 0x40,
   orientation: 0x80, screenLayout: 0x100, uiMode: 0x200, screenSize: 0x400, smallestScreenSize: 0x800, density: 0x1000,

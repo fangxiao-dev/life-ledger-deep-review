@@ -119,3 +119,10 @@ test("the text zoom follows the font scale by one rule, at start and on a change
   assert.match(body("load"), /followFontScale\(webView, current\.resources\.configuration\.fontScale\)/);
   assert.match(body("onConfigurationChanged"), /followFontScale\(it, newConfig\.fontScale\)/);
 });
+
+// The effect only shows on a device (scripts/android-native-check.mjs compares the page size with a cold start).
+test("a display size change resizes the WebView once", () => {
+  const kotlin = file("src-tauri/android/src/main/java/ShellPlugin.kt");
+  const change = kotlin.slice(kotlin.indexOf("override fun onConfigurationChanged(")).split("\n    }")[0];
+  assert.match(change, /newConfig\.densityDpi != densityDpi[\s\S]*resizeOnce\(\)/);
+});

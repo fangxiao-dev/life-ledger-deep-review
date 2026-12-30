@@ -61,6 +61,19 @@ async function js(expression) {
 const invoke = (command, args = {}) =>
   js(`window.__TAURI__.core.invoke(${JSON.stringify(command)}, ${JSON.stringify(args)})`);
 
+// Gives up quietly: the expect() that follows says what is wrong.
+const soon = (what, check, ms = 5000) => until(what, check, ms).catch(() => {});
+
+// Waits until two readings in a row are the same.
+function steady(read, ms) {
+  let last;
+  return soon("a steady page", async () => {
+    const previous = last;
+    last = JSON.stringify(await read());
+    return last === previous;
+  }, ms);
+}
+
 async function until(what, check, ms = 30_000) {
   const end = Date.now() + ms;
   let last;
@@ -68,7 +81,7 @@ async function until(what, check, ms = 30_000) {
     try {
       if (await check()) return true;
     } catch (error) { last = error; }
-    await sleep(500);
+    await sleep(250);
   }
   throw new Error(`timed out waiting for ${what}${last ? `: ${last.message}` : ""}`);
 }
@@ -76,9 +89,15 @@ async function until(what, check, ms = 30_000) {
 async function restart() {
   sh(`am force-stop ${APP}`);
   sh(`am start -W -n ${APP}/.MainActivity`);
-  await until("the page", () => js(`document.readyState === "complete" && !!window.__TAURI__ && !!document.querySelector("#homeDayNote")`), 60_000);
-  await sleep(2000);
+  await ready();
+}
+
+// Started up: the page scripts ran and the native insets arrived.
+async function ready() {
+  await until("the page", () => js(`document.readyState === "complete" && !!window.__TAURI__ && !!window.LifeLedgerTodayWidgets
+    && !!document.querySelector("#homeDayNote") && !!document.documentElement.style.getPropertyValue("--ll-safe-top")`), 60_000);
   await js(`document.querySelector("[data-tc-onboard-dismiss]")?.click()`);
+  await steady(() => js("[innerWidth, innerHeight, document.body.scrollHeight]"));
 }
 
 function shot(name) {
@@ -126,10 +145,14 @@ function restoreSettings(saved) {
   }
 }
 
+const bounds = () => js(`[innerWidth, innerHeight, document.documentElement.getAttribute("style")]`);
+
+// Turns the device under the running page and waits for the page to follow.
 const rotate = async value => {
   sh("settings put system accelerometer_rotation 0");
   sh(`settings put system user_rotation ${value}`);
-  await sleep(3000);
+  await soon("the rotation", () => js(`innerWidth > innerHeight === ${value === 1}`));
+  await steady(bounds);
 };
 
 // What the system itself says the bars measure, in CSS pixels.
@@ -169,12 +192,13 @@ const keyboardShown = () => /mInputShown=true/.test(sh("dumpsys input_method"));
 async function checkKeyboard(label) {
   // Put the field low on the screen, where the keyboard will be, but clear of a bar at the bottom edge.
   await js(`scrollBy({ top: ${note}.getBoundingClientRect().top - innerHeight * 0.65, behavior: "instant" })`);
-  await sleep(800);
+  await steady(() => js(`${note}.getBoundingClientRect().top`));
   const before = await js(`(() => { const r = ${note}.getBoundingClientRect();
     return { height: innerHeight, ratio: devicePixelRatio, x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
   sh(`input tap ${Math.round(before.x * before.ratio)} ${Math.round(before.y * before.ratio)}`);
   await until("the keyboard", keyboardShown, 15_000);
-  await sleep(1500);
+  await soon("the page to shrink", async () => await js("innerHeight") < before.height);
+  await steady(() => js(`[innerHeight, ${note}.getBoundingClientRect().top]`));
   const { keyboard } = await invoke("android_insets");
   const after = await js(`(() => { const field = ${note}, r = field.getBoundingClientRect();
     const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
@@ -187,7 +211,7 @@ async function checkKeyboard(label) {
   shot(`${label}-keyboard`);
   sh("input keyevent 4"); // hides the keyboard only
   await until("the keyboard to hide", () => !keyboardShown(), 15_000);
-  await sleep(1000);
+  await soon("the full height", async () => near(await js("innerHeight"), before.height));
   expect(near(await js("innerHeight"), before.height), `${label}: the page is full height again`);
 }
 
@@ -198,23 +222,41 @@ const layersOpen = () => js(`[!!document.querySelector("#moneyPickerPanel:not([h
 const inFront = () => (sh("dumpsys activity activities").match(/ResumedActivity[=:][^\n]*? ([\w.]+)\//)?.[1] ?? "") === APP;
 const pid = () => sh(`pidof ${APP} || true`);
 const click = async selector => {
-  await js(`document.querySelector(${JSON.stringify(selector)}).click()`);
-  await sleep(800);
+  const found = `document.querySelector(${JSON.stringify(selector)})`;
+  await until(selector, () => js(`!!${found}`), 10_000);
+  await js(`${found}.click()`);
+  await sleep(200);
 };
+
+// One Back press: waits for a layer to close, then a moment more, so that closing two is seen too.
+async function pressBack(left) {
+  sh(BACK);
+  await soon("a layer to close", async () => await layersOpen() <= left);
+  await sleep(500);
+  return layersOpen();
+}
 
 // The steps of #107: the old Money sheet, then its category chooser. Opened from script, so nothing is touched.
 async function openMoneyLayers() {
   await click(".ll-android-nav .kit-tab:nth-child(2)");
   await click("#ledgerView [data-money-add]");
   await click("#moneySheetRoot [data-picker-btn]");
-  if (keyboardShown()) { sh(BACK); await sleep(1500); } // the keyboard goes first, checked on its own below
+  await sleep(500); // the chooser focuses its search field
+  if (keyboardShown()) await hideKeyboard(); // checked on its own below
   expect(await layersOpen() === 3, `R7: three layers are open (${await layersOpen()})`);
 }
 
-async function leaves(label) {
-  await sleep(1500); // the listener is removed
+async function hideKeyboard() {
   sh(BACK);
-  await sleep(2000);
+  await soon("the keyboard to hide", () => !keyboardShown());
+  await steady(bounds);
+}
+
+async function leaves(label) {
+  await soon("the listener to go", () => js("!window.lifeLedgerBack"));
+  await sleep(300);
+  sh(BACK);
+  await soon("the app to leave", () => !inFront());
   expect(!inFront(), `R7: ${label}: Back on Today leaves the app`);
 }
 
@@ -223,10 +265,9 @@ async function backOneByOne() {
   await openMoneyLayers();
   const process = pid();
   for (const left of [2, 1, 0]) {
-    sh(BACK);
-    await sleep(1500);
+    const open = await pressBack(left);
     expect(inFront() && pid() === process, `R7: #107: the app stays in front, pid ${process} -> ${pid()}`);
-    expect(await layersOpen() === left, `R7: #107: one press closes one layer (${await layersOpen()} left, want ${left})`);
+    expect(open === left, `R7: #107: one press closes one layer (${open} left, want ${left})`);
   }
   await leaves("#107");
 }
@@ -236,7 +277,8 @@ async function backInARow(label, command) {
   await openMoneyLayers();
   const process = pid();
   sh(command);
-  await sleep(3000);
+  await soon("the layers to close", async () => await layersOpen() === 0, 10_000);
+  await sleep(500);
   expect(inFront() && pid() === process, `R7: ${label}: the app stays in front, pid ${process} -> ${pid()}`);
   expect(await layersOpen() === 0, `R7: ${label}: all three layers closed (${await layersOpen()} left)`);
   shot(`R7-${label}`);
@@ -253,10 +295,10 @@ async function backWithKeyboard() {
     sh(`input tap ${Math.round(at.x)} ${Math.round(at.y)}`);
   }
   await until("the keyboard", keyboardShown, 15_000);
-  await sleep(1500);
+  await steady(bounds);
   const before = await layersOpen();
-  sh(BACK);
-  await sleep(1500);
+  await hideKeyboard();
+  await sleep(500);
   expect(!keyboardShown() && await layersOpen() === before, "R7: the first press only hides the keyboard");
 }
 
@@ -265,14 +307,14 @@ async function backAfterReload() {
     await restart();
     await openMoneyLayers();
     await js("window.llBeforeReload = true; location.reload()");
-    await until("the reload", () => js(`!window.llBeforeReload && !!document.querySelector("#homeDayNote") && !!window.__TAURI__`), 60_000);
-    await sleep(2000);
+    await until("the reload", () => js("!window.llBeforeReload"), 60_000);
+    await ready();
   };
   await reload();
   await leaves("reload with layers open");
   await reload();
   await openMoneyLayers();
-  for (let i = 0; i < 3; i++) { sh(BACK); await sleep(1500); }
+  for (const left of [2, 1, 0]) await pressBack(left);
   expect(inFront() && await layersOpen() === 0, "R7: after a reload each press still closes a layer");
   await leaves("after closing them again");
 }
@@ -287,7 +329,7 @@ async function checkHapticRecords(types) {
   const records = () => sh("dumpsys vibrator_manager").split(APP).length - 1;
   const before = records();
   for (const kind of types) await invoke("android_haptic", { kind });
-  await sleep(1500);
+  await soon("the records", () => records() > before, 3000);
   const after = records();
   expect(after > before, `R8: the system recorded the app's haptics (${before} -> ${after} mentions)`);
 }
@@ -301,8 +343,8 @@ const CHANGES = {
   density: () => `wm density ${Math.round(Number(sh("wm density").match(/(\d+)\s*$/)[1]) * 1.15)}`,
   fontScale: () => "settings put system font_scale 1.3",
   fontWeight: () => "settings put secure font_weight_adjustment 300",
-  // New system colours, as a new wallpaper brings them. Before Android 16 the system recreates the Activity for
-  // this whatever the manifest says: the sheet check is then red, and what follows checks the reconnection.
+  // New system colours, as a new wallpaper brings them. An Android 15 emulator keeps the page. Android 12 to 14 are
+  // not verified: where the Activity is recreated, the page checks are red and the rest checks the reconnection.
   colours: () => `settings put secure ${THEME} '${JSON.stringify({
     "android.theme.customization.color_source": "preset",
     "android.theme.customization.system_palette": "B3261E",
@@ -315,7 +357,8 @@ async function openMoneySheet() {
   await click(".ll-android-nav .kit-tab:nth-child(2)");
   await click("#ledgerView [data-money-add]");
   await js(`${amount}.value = "12.34"; window.llSamePage = true`);
-  if (keyboardShown()) { sh(BACK); await sleep(1500); }
+  await sleep(500); // the sheet focuses its amount field
+  if (keyboardShown()) await hideKeyboard();
 }
 
 // A fixed line of text as the page draws it now.
@@ -326,36 +369,44 @@ const look = () => js(`(() => { const line = document.body.appendChild(document.
   return { width, height, ratio: devicePixelRatio }; })()`);
 const sameLook = (a, b) => Object.keys(a).every(key => Math.abs(a[key] - b[key]) <= a[key] * 0.01);
 
-// Does something while the app is in the background and brings it back.
-async function away(change) {
+// Does something while the app is in the background and brings it back. `applied` tells when a change that the
+// system makes on its own time is through.
+async function away(change, applied) {
   sh("input keyevent 3"); // Home
-  await sleep(1500);
+  await soon("the app to leave", () => !inFront());
   change();
-  await sleep(5000);
+  if (applied) await soon("the change", applied, 15_000);
+  await sleep(1000); // the system hands the new configuration out
   sh(`am start -W -n ${APP}/.MainActivity`);
-  await sleep(3000);
-  await until("the page", () => js(`!!document.querySelector("#homeDayNote") && !!window.__TAURI__`), 60_000);
+  await ready();
+  await steady(async () => [await look(), await bounds()]);
 }
+
+// The page's full size, read with no keyboard up. A page that kept its old size after a change differs from a
+// cold one here.
+const pageSize = () => js("({ pageWidth: innerWidth, pageHeight: innerHeight })");
 
 async function checkChange(name, saved) {
   await restart();
-  const before = await look();
+  const before = { ...await look(), ...await pageSize() };
   await openMoneySheet();
   const process = pid();
   const colour = name === "colours" && accent();
-  await away(() => sh(CHANGES[name]()));
+  await away(() => sh(CHANGES[name]()), colour && (() => accent() !== colour));
   const changed = await look();
   if (name === "colours") expect(accent() !== colour, `${name}: the system colours did change (otherwise nothing is tested)`);
   expect(pid() === process, `${name}: the same process`);
-  const kept = await js(`window.llSamePage === true && ${amount}?.value === "12.34"`);
-  expect(kept, `${name}: the sheet and the typed amount are still there`);
-  if (!kept) { await sleep(2000); await openMoneySheet(); } // Back has to work on the new page too
+  const samePage = await js("window.llSamePage === true");
+  expect(samePage, `${name}: the page was not reloaded`);
+  expect(await js(`${amount}?.value === "12.34"`), `${name}: the sheet and the typed amount are still there`);
+  if (!samePage) await openMoneySheet(); // Back has to work on the new page too
+  if (keyboardShown()) await hideKeyboard();
   for (const left of [1, 0]) {
-    sh(BACK);
-    await sleep(1500);
-    expect(inFront() && pid() === process && await layersOpen() === left,
-      `${name}: one press closes one layer (${await layersOpen()} left, want ${left})`);
+    const open = await pressBack(left);
+    expect(inFront() && pid() === process && open === left, `${name}: one press closes one layer (${open} left, want ${left})`);
   }
+  // Read before the keyboard check: opening the keyboard resizes the page and would hide a stale size.
+  Object.assign(changed, await pageSize());
   await checkKeyboard(name);
   await checkInsets(name);
 
@@ -364,10 +415,12 @@ async function checkChange(name, saved) {
       `${name}: the text grew with the font size (${before.width} -> ${changed.width})`);
   }
   await restart(); // cold, with the setting still changed
-  const cold = await look();
+  const cold = { ...await look(), ...await pageSize() };
   expect(sameLook(cold, changed), `${name}: as after a cold start (${JSON.stringify(changed)} vs ${JSON.stringify(cold)})`);
-  await away(() => restoreSettings(saved));
-  const restored = await look();
+  await js("window.llSamePage = true");
+  await away(() => restoreSettings(saved), colour && (() => accent() === colour));
+  expect(await js("window.llSamePage === true"), `${name}: the page was not reloaded by restoring`);
+  const restored = { ...await look(), ...await pageSize() };
   expect(sameLook(before, restored),
     `${name}: back to how it was once restored (${JSON.stringify(before)} vs ${JSON.stringify(restored)})`);
 }
@@ -381,7 +434,6 @@ async function checkChanges() {
       expect(false, `${name}: ${error.message}`);
     } finally {
       restoreSettings(saved);
-      await sleep(3000);
     }
   }
 }
@@ -411,7 +463,7 @@ const suites = {
       sh("cmd notification set_dnd off");
       sh(`cmd audio set-ringer-mode ${ringer}`);
       sh(`cmd notification set_dnd ${dnd}`);
-      await sleep(1000);
+      await soon(mode, async () => (await invoke("android_ringer_mode")).mode === mode);
       const answer = await invoke("android_ringer_mode");
       expect(answer.mode === mode, `R8: ringer mode is ${mode} (got ${answer.mode})`);
     }

@@ -32,10 +32,11 @@ class HapticArgs {
 // The native side of the page shell: haptics, ringer mode and safe-area insets. No permission is needed.
 @TauriPlugin
 class ShellPlugin(activity: Activity) : Plugin(activity) {
-    // The system can replace the Activity (new wallpaper colours before Android 16). The plugin object stays, so
-    // everything goes through the Activity that is on screen now.
+    // The system can still replace the Activity (new wallpaper colours on Android 12 to 14 are not verified). The
+    // plugin object stays, so everything goes through the Activity that is on screen now.
     private var current: Activity = activity
     private var pushed: String? = null
+    private var densityDpi = activity.resources.configuration.densityDpi
 
     override fun load(webView: WebView) {
         webView.post {
@@ -47,8 +48,21 @@ class ShellPlugin(activity: Activity) : Plugin(activity) {
     // The Activity handles configuration changes itself (scripts/android-manifest.mjs), so the WebView is not rebuilt.
     override fun onConfigurationChanged(newConfig: Configuration) {
         webView()?.let { followFontScale(it, newConfig.fontScale) }
+        if (newConfig.densityDpi != densityDpi) {
+            densityDpi = newConfig.densityDpi
+            resizeOnce()
+        }
         // Insets are handed on in CSS pixels, which a display size change redefines.
         ViewCompat.requestApplyInsets(current.window.decorView)
+    }
+
+    // A display size change leaves the WebView's size in device pixels as it was, and the page's size in CSS pixels
+    // stayed the old one, too big for the screen, until something resized the view. So resize it by a pixel and back.
+    private fun resizeOnce() {
+        val content = current.findViewById<View>(android.R.id.content) ?: return
+        val bottom = content.paddingBottom
+        content.setPadding(0, 0, 0, bottom + 1)
+        content.postDelayed({ content.setPadding(0, 0, 0, bottom) }, 100)
     }
 
     // What a new WebView does on its own (Chromium's AwSettings: (int) (fontScale * 100)), but it does not follow a
