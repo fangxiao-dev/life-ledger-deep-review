@@ -5,6 +5,7 @@ import { pathToFileURL } from "node:url";
 import { playwrightRoot } from "../playwright-resolve.mjs";
 import { serve } from "./static-server.mjs";
 import { androidDist } from "./android-dist.mjs";
+import { existingUser } from "./existing-user.mjs";
 
 export const TABS = ["today", "ledger", "timeline", "habits"];
 
@@ -35,6 +36,7 @@ export async function onAndroid(run, { width = 412, height = 915, lang = "zh", t
       localStorage.setItem("life-ledger-today-cards-onboarding-dismissed", "1");
     }, [lang, theme]);
     if (init) await context.addInitScript(init);
+    await existingUser(context);
     const page = await context.newPage();
     const errors = [];
     page.on("pageerror", error => errors.push(error.message));

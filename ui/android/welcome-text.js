@@ -16,6 +16,8 @@ export const welcomeText = {
       ["一键导出 JSON 与媒体包 (.llmedia)", "经 Android 系统文件选择器备份，与 Mac / Web 端无缝互通"],
     ],
     start: "开始使用", import: "导入备份",
+    confirmTitle: "导入这份备份？", confirm: "导入", cancel: "取消", cancelled: "没有导入任何内容。", failed: "没能存到这台手机上，请再试一次。",
+    unreadable: "暂时打不开本机记录。记录没有被改动。", reload: "重新打开",
   },
   en: {
     skip: "Skip", moodPill: "Mood · 3 seconds", habitPill: "Habits · one tap",
@@ -33,6 +35,8 @@ export const welcomeText = {
       ["Export JSON and media bundle (.llmedia)", "Back up with the Android file picker and move to Mac or web"],
     ],
     start: "Get started", import: "Import backup",
+    confirmTitle: "Import this backup?", confirm: "Import", cancel: "Cancel", cancelled: "Nothing was imported.", failed: "Could not save on this phone. Please try again.",
+    unreadable: "Your records could not be opened just now. They have not been changed.", reload: "Reload",
   },
   de: {
     skip: "Überspringen", moodPill: "Stimmung · 3 Sekunden", habitPill: "Routine · ein Tipp",
@@ -50,5 +54,7 @@ export const welcomeText = {
       ["JSON und Medienpaket (.llmedia) exportieren", "Über die Android-Dateiauswahl sichern und auf Mac oder Web weiterarbeiten"],
     ],
     start: "Loslegen", import: "Sicherung importieren",
+    confirmTitle: "Diese Sicherung importieren?", confirm: "Importieren", cancel: "Abbrechen", cancelled: "Es wurde nichts importiert.", failed: "Speichern auf diesem Handy fehlgeschlagen. Bitte erneut versuchen.",
+    unreadable: "Deine Einträge konnten gerade nicht geöffnet werden. Sie wurden nicht verändert.", reload: "Neu laden",
   },
 };

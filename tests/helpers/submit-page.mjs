@@ -8,6 +8,7 @@ import { build } from "esbuild";
 import { hasPlaywright, playwrightRoot } from "../playwright-resolve.mjs";
 import { serve } from "./static-server.mjs";
 import { androidDist, assertAndroidDistFresh } from "./android-dist.mjs";
+import { existingUser } from "./existing-user.mjs";
 
 export const skip = !hasPlaywright;
 let server, browser, script;
@@ -52,6 +53,7 @@ export async function onApp(run, disk = failingDisk) {
   try {
     await context.route(url => url.hostname !== "127.0.0.1", route => route.fulfill({ contentType: "text/css", body: "" }));
     await context.addInitScript(disk);
+    await existingUser(context);
     const page = await context.newPage();
     const errors = [];
     page.on("pageerror", error => errors.push(error.message));

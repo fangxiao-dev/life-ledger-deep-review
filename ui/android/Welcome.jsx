@@ -21,6 +21,7 @@ const PROMISES = [
 
 const copy = lang => welcomeText[lang] || welcomeText.en;
 const Dots = ({ at }) => <div className="welcome-dots" aria-hidden="true">{[0, 1].map(i => <span key={i} data-active={i === at || undefined}></span>)}</div>;
+const Notice = ({ text }) => text ? <p className="welcome-notice" role="alert">{text}</p> : null;
 const Item = ({ tone, icon, text: [title, sub] }) => (
   <li className="welcome-card">
     <span className={`welcome-icon welcome-icon-${tone}`}>{icon}</span>
@@ -28,7 +29,7 @@ const Item = ({ tone, icon, text: [title, sub] }) => (
   </li>
 );
 
-export function WelcomeIntro({ lang, onContinue, onSkip }) {
+export function WelcomeIntro({ lang, onContinue, onSkip, notice }) {
   const t = copy(lang);
   return (
     <main className="welcome" lang={lang}>
@@ -63,6 +64,7 @@ export function WelcomeIntro({ lang, onContinue, onSkip }) {
         </ul>
       </div>
       <div className="welcome-foot">
+        <Notice text={notice} />
         <Dots at={0} />
         <Button className="welcome-button welcome-primary" onPress={onContinue}>{t.next} <span aria-hidden="true">→</span></Button>
       </div>
@@ -70,7 +72,7 @@ export function WelcomeIntro({ lang, onContinue, onSkip }) {
   );
 }
 
-export function WelcomeStart({ lang, onStart, onImport, onBack }) {
+export function WelcomeStart({ lang, onStart, onImport, onBack, notice }) {
   const t = copy(lang);
   return (
     <main className="welcome" lang={lang}>
@@ -104,6 +106,7 @@ export function WelcomeStart({ lang, onStart, onImport, onBack }) {
         </div>
       </div>
       <div className="welcome-foot">
+        <Notice text={notice} />
         <Dots at={1} />
         <Button className="welcome-button welcome-primary" onPress={onStart}>{t.start} <span aria-hidden="true">→</span></Button>
         <Button className="welcome-button welcome-secondary" onPress={onImport}>
