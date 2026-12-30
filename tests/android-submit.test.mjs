@@ -203,6 +203,18 @@ for (const [name, change] of [["moved to another category", (ledger, other) => {
   });
 }
 
+test("a deleted recurring item comes back with its category deleted meanwhile, and posts into it", () => {
+  const ledger = L.normalize(undefined, { lang: "zh" });
+  const category = ledger.categories.find(item => item.kind === "expense" && !item.isGroup).id;
+  ledger.recurring = [{ id: "r1", label: "条目", accountId: ledger.accounts[0].id, categoryId: category, amountMinor: -100, currency: "EUR", dayOfMonth: 1, cadence: "monthly" }];
+  const out = back({ ledger }, d => { d.ledger.recurring = []; }, d => { d.ledger = L.deleteCategory(d.ledger, category); }).ledger;
+  assert.deepEqual(out.recurring.map(item => item.id), ["r1"]);
+  assert.ok(out.categories.some(item => item.id === category));
+  const posted = L.autoPostDueMonthlyRecurring(out, { today: "2026-12-30" }).ledger;
+  assert.equal(posted.transactions.length, 1);
+  assert.ok(posted.categories.some(item => item.id === posted.transactions[0].categoryId));
+});
+
 test("a deleted entry comes back with its account", () => {
   const before = { ledger: { categories: [], accounts: [{ id: "a-1" }, { id: "a-2" }], transactions: [tx("t", { accountId: "a-2" })] } };
   const out = back(before, d => { d.ledger.transactions = []; }, d => { d.ledger.accounts.pop(); });
