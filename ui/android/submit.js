@@ -1,6 +1,8 @@
 // The one commit entry of the Android screens (contract commit-entry): run a change, wait until it is really on
 // disk, and take back just that change when it is not. Nothing else in ui/android saves records.
 
+import { repairPlanning } from "../../core/planning.js";
+
 // Limit: a write that never reports leaves this and every later submit waiting; no timeout, because calling it
 // failed could take back a write that lands afterwards.
 const running = new Map();
@@ -74,13 +76,42 @@ const RECORD_MAPS = new Set([
   "ledger/meta/bankImportByAccount", // the column mapping belongs to the preset
   "ledger/meta/bankStatementClosing", // a balance is only true as of its date
 ]);
+// Top-level objects the screens write as a whole, so they are one record each.
+const WHOLE_RECORDS = new Set([
+  "focusSettings", // the timer dialog saves preset, lengths and switches together (ui/views/Focus.jsx)
+  "quoteSettings", // mode and list are saved together (saveQuoteSettings)
+  "profile", // name, photo and frame are saved together (saveDeviceProfile)
+  "prefs", // one snapshot of this device's shared choices (core/device-prefs.js)
+]);
+const isRecordAt = path => WHOLE_RECORDS.has(path.join("/")) || RECORD_MAPS.has(path.slice(0, -1).join("/"));
 
 // What `current` becomes when the change from `before` to `after` is taken back. A record nobody wrote since goes
 // back to `before`; a record written since stays as it is now. Everything else is followed field by field.
 // Not mergeSyncValue (core/sync.js): a sync merge brings a record deleted later back to life, and replaces
 // lists without ids as a whole.
 export function revert(before, after, current) {
-  return merge(keepLedgerNames(before, after, current), after, current, []);
+  let out = merge(keepLedgerNames(before, after, current), after, current, []);
+  // Two valid plans can add up to an invalid one (the current phase closed meanwhile), which no backup accepts.
+  if (out?.planning && !same(out.planning, before?.planning)) out = { ...out, planning: repairPlanning(out.planning) };
+  if (out?.ledger) out = { ...out, ledger: withUsedNames(out.ledger, before?.ledger) };
+  return out;
+}
+
+// An entry put back may name a category or account deleted meanwhile: that one, and its group, comes back too.
+function withUsedNames(ledger, before) {
+  const out = { ...ledger };
+  for (const [name, field] of [["categories", "categoryId"], ["accounts", "accountId"]]) {
+    const old = new Map((before?.[name] || []).map(item => [item.id, item]));
+    const have = new Set((out[name] || []).map(item => item.id));
+    const used = (out.transactions || []).map(entry => entry[field]);
+    for (const id of used) { // grows: a category brings its parent group
+      if (have.has(id) || !old.has(id)) continue;
+      have.add(id);
+      out[name] = [...(out[name] || []), old.get(id)];
+      used.push(old.get(id).parentId);
+    }
+  }
+  return out;
 }
 
 // Once others wrote to the ledger, the categories and accounts this change added may be in use: they count as
@@ -96,7 +127,7 @@ function keepLedgerNames(before, after, current) {
   return { ...before, ledger };
 }
 
-function merge(before, after, current, path, record = RECORD_MAPS.has(path.slice(0, -1).join("/"))) {
+function merge(before, after, current, path, record = isRecordAt(path)) {
   if (same(current, after)) return before;
   if (record || same(before, after)) return current;
   const list = Array.isArray(current);
@@ -110,9 +141,9 @@ function merge(before, after, current, path, record = RECORD_MAPS.has(path.slice
 function revertObject(before, after, current, path) {
   const out = {};
   // In a container created here, the containers inside stay (empty) once others wrote next to them.
-  const empty = value => (RECORD_MAPS.has(path.join("/")) ? undefined : Array.isArray(value) ? [] : isObject(value) ? {} : undefined);
+  const empty = (value, key) => (isRecordAt([...path, key]) ? undefined : Array.isArray(value) ? [] : isObject(value) ? {} : undefined);
   for (const key of keysOf(before, after, current)) {
-    const value = merge(before ? before[key] : empty(after[key]), after[key], current[key], [...path, key]);
+    const value = merge(before ? before[key] : empty(after[key], key), after[key], current[key], [...path, key]);
     if (value !== undefined) out[key] = value;
   }
   return out;
