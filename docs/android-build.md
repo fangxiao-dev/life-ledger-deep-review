@@ -111,13 +111,11 @@ Accept the build when the Today page is visible (not blank, not the splash scree
 Then check the parts that touch the system. "No error" is not a pass for any of them:
 
 - **Backup and the file picker.** Add a few entries, export through Settings → Import & export, and pull the file with `adb pull`. Clear the app data (`"$adb" shell pm clear $app`, test data only), import the file and confirm the prompt. Export again and compare both files record by record: only the two `exportedAt` values may differ. A second restore is refused until the first one is undone.
-- **Back** (`"$adb" shell input keyevent 4`). One press closes the open category chooser, dialog, sheet or day drawer; on any other page it returns to Today; on Today it leaves the app. The first press only hides the keyboard if it is showing.
+- **Back** (`"$adb" shell input keyevent 4`). One press closes the open category chooser, dialog, sheet or day drawer; on any other page it returns to Today; on Today it leaves the app. The first press only hides the keyboard if it is showing. Repeat with two or three layers open and no touch in between: each press closes exactly one layer and `pidof` stays the same. After a restore or another reload, one press on Today must still leave the app.
 - **Insets.** The page title starts below the status bar, and the bottom buttons stay clear of the gesture bar.
 - **Update.** Install an APK with a lower `versionCode` and the same id and key, add an entry, then install the new one with `adb install -r`. The entry must still be there.
 
-Known gaps (no issue tracks them yet), seen on 2026-12-29 in the Android 35 emulator (WebView 124): with two layers open, a second Back press without a touch in between leaves the app instead of closing the next layer (Chromium skips history entries added without a user gesture); and `env(safe-area-inset-bottom)` is 0, so the gesture bar touches the lower edge of the Add entry buttons.
-
-With the app installed in a booted emulator, `node scripts/android-native-check.mjs` checks haptics, the ringer mode, the insets and the keyboard, and puts the system settings it changed back.
+With the app installed in a booted emulator, `node scripts/android-native-check.mjs` checks Back, haptics, the ringer mode, the insets and the keyboard, and puts the system settings it changed back.
 
 For page errors, forward the debug WebView and open `chrome://inspect` in Chrome:
 

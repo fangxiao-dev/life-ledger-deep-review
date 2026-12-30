@@ -3,9 +3,11 @@
 // arrow/Home/End keys move between items. The caller keeps its own element, classes and positioning.
 import React from "react";
 import { FocusScope, useFocusManager, useOverlay } from "react-aria";
+import { useBackLayer } from "../back-layers.js";
 
 // closeOnBlur: tabbing out of the surface closes it too.
 export function useDismiss(ref, open, onClose, { closeOnBlur = false } = {}) {
+  useBackLayer("picker", open, onClose); // Android system Back
   const { overlayProps } = useOverlay({ isOpen: open, onClose, isDismissable: true, shouldCloseOnBlur: closeOnBlur }, ref);
   return overlayProps;
 }

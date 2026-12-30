@@ -101,3 +101,18 @@ test("S17: what the old pages scroll to the top stays below the sticky bar", { s
   await below("#moneyListCard :is(h2, h3)");
   assert.deepEqual(errors, []);
 }));
+
+test("S17: 1280 wide: the Money page's sticky right column stays below the top bar", { skip }, () => onAndroid(async (page, { errors }) => {
+  await openTab(page, "ledger");
+  await page.locator(".money-dashboard-side").waitFor();
+  // The column only sticks while its row is taller than the screen.
+  await page.evaluate(() => { document.querySelector(".money-dashboard-main").style.minHeight = "3000px"; });
+  await page.evaluate(() => scrollTo({ top: 900, behavior: "instant" }));
+  await page.waitForTimeout(300);
+  const { top, bar } = await page.evaluate(() => ({
+    top: document.querySelector(".money-dashboard-side").getBoundingClientRect().top,
+    bar: document.querySelector(".ll-android-bar").getBoundingClientRect().bottom,
+  }));
+  assert.ok(top >= bar - 1, `the column starts at ${top}, the bar ends at ${bar}`);
+  assert.deepEqual(errors, []);
+}, { width: 1280, height: 800 }));

@@ -1,6 +1,6 @@
 // Checks the native shell on a booted emulator that already has the app installed (debug or test-signed build,
 // its WebView open to debugging). It starts no emulator. The system settings it changes are put back at the end.
-//   node scripts/android-native-check.mjs [R8 R15]
+//   node scripts/android-native-check.mjs [R7 R8 R15]
 // env: ADB or ANDROID_HOME, APP_ID (default: the test id), OUT (folder for screenshots).
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -177,8 +177,102 @@ async function checkKeyboard(label) {
   expect(near(await js("innerHeight"), before.height), `${label}: the page is full height again`);
 }
 
+// Back (R7). Layers: the category picker, the Money sheet, and "not on Today".
+const BACK = "input keyevent 4";
+const layersOpen = () => js(`[!!document.querySelector("#moneyPickerPanel:not([hidden])"),
+  !!document.querySelector("#moneySheetRoot.money-open"), document.body.dataset.activeView !== "today"].filter(Boolean).length`);
+const inFront = () => (sh("dumpsys activity activities").match(/ResumedActivity[=:][^\n]*? ([\w.]+)\//)?.[1] ?? "") === APP;
+const pid = () => sh(`pidof ${APP} || true`);
+const click = async selector => {
+  await js(`document.querySelector(${JSON.stringify(selector)}).click()`);
+  await sleep(800);
+};
+
+// The steps of #107: the old Money sheet, then its category chooser. Opened from script, so nothing is touched.
+async function openMoneyLayers() {
+  await click(".ll-android-nav .kit-tab:nth-child(2)");
+  await click("#ledgerView [data-money-add]");
+  await click("#moneySheetRoot [data-picker-btn]");
+  if (keyboardShown()) { sh(BACK); await sleep(1500); } // the keyboard goes first, checked on its own below
+  expect(await layersOpen() === 3, `R7: three layers are open (${await layersOpen()})`);
+}
+
+async function leaves(label) {
+  await sleep(1500); // the listener is removed
+  sh(BACK);
+  await sleep(2000);
+  expect(!inFront(), `R7: ${label}: Back on Today leaves the app`);
+}
+
+async function backOneByOne() {
+  await restart();
+  await openMoneyLayers();
+  const process = pid();
+  for (const left of [2, 1, 0]) {
+    sh(BACK);
+    await sleep(1500);
+    expect(inFront() && pid() === process, `R7: #107: the app stays in front, pid ${process} -> ${pid()}`);
+    expect(await layersOpen() === left, `R7: #107: one press closes one layer (${await layersOpen()} left, want ${left})`);
+  }
+  await leaves("#107");
+}
+
+async function backInARow(label, command) {
+  await restart();
+  await openMoneyLayers();
+  const process = pid();
+  sh(command);
+  await sleep(3000);
+  expect(inFront() && pid() === process, `R7: ${label}: the app stays in front, pid ${process} -> ${pid()}`);
+  expect(await layersOpen() === 0, `R7: ${label}: all three layers closed (${await layersOpen()} left)`);
+  shot(`R7-${label}`);
+  await leaves(label);
+}
+
+async function backWithKeyboard() {
+  await restart();
+  await click(".ll-android-nav .kit-tab:nth-child(2)");
+  await click("#ledgerView [data-money-add]");
+  if (!keyboardShown()) {
+    const at = await js(`(() => { const r = document.querySelector('#moneySheetRoot input[name="amount"]').getBoundingClientRect();
+      return { x: (r.left + r.width / 2) * devicePixelRatio, y: (r.top + r.height / 2) * devicePixelRatio }; })()`);
+    sh(`input tap ${Math.round(at.x)} ${Math.round(at.y)}`);
+  }
+  await until("the keyboard", keyboardShown, 15_000);
+  await sleep(1500);
+  const before = await layersOpen();
+  sh(BACK);
+  await sleep(1500);
+  expect(!keyboardShown() && await layersOpen() === before, "R7: the first press only hides the keyboard");
+}
+
+async function backAfterReload() {
+  const reload = async () => {
+    await restart();
+    await openMoneyLayers();
+    await js("window.llBeforeReload = true; location.reload()");
+    await until("the reload", () => js(`!window.llBeforeReload && !!document.querySelector("#homeDayNote") && !!window.__TAURI__`), 60_000);
+    await sleep(2000);
+  };
+  await reload();
+  await leaves("reload with layers open");
+  await reload();
+  await openMoneyLayers();
+  for (let i = 0; i < 3; i++) { sh(BACK); await sleep(1500); }
+  expect(inFront() && await layersOpen() === 0, "R7: after a reload each press still closes a layer");
+  await leaves("after closing them again");
+}
+
 // Later tickets add their rules here.
 const suites = {
+  async R7() {
+    await backOneByOne();
+    await backInARow("three-at-once", "input keyevent 4 4 4");
+    await backInARow("50ms-apart", `${BACK}; sleep 0.05; ${BACK}; sleep 0.05; ${BACK}`);
+    await backWithKeyboard();
+    await backAfterReload();
+  },
+
   async R8() {
     await restart();
     for (const kind of ["CONTEXT_CLICK", "CONFIRM", "CLOCK_TICK", "TEXT_HANDLE_MOVE", "KEYBOARD_TAP", "REJECT",

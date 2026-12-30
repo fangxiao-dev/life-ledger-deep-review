@@ -8825,7 +8825,7 @@ var LifeLedgerCore = (() => {
   __export(navigation_exports, {
     BACK_ORDER: () => BACK_ORDER,
     NAV_ORDER_KEY: () => NAV_ORDER_KEY,
-    createBackGuard: () => createBackGuard,
+    createBackController: () => createBackController,
     move: () => move,
     navOrder: () => navOrder,
     phoneTabs: () => phoneTabs,
@@ -8865,46 +8865,75 @@ var LifeLedgerCore = (() => {
     next.splice(to, 0, next.splice(from, 1)[0]);
     return next;
   }
-  var BACK_ORDER = ["picker", "dialog", "sheet", "todaySheet", "drawer"];
-  var activeLayers = (layers, view) => [...BACK_ORDER.filter((layer) => layers[layer]), ...view && view !== "today" ? ["home"] : []];
+  var BACK_ORDER = ["picker", "dialog", "sheet", "page"];
+  var HOME = { key: "home" };
   function resolveBack(layers, view, stuck = /* @__PURE__ */ new Set()) {
-    return activeLayers(layers, view).find((layer) => !stuck.has(layer)) ?? null;
+    const rank = (layer) => BACK_ORDER.indexOf(layer.level);
+    const [top2] = layers.filter((layer) => !stuck.has(layer.key)).sort((a, b) => rank(a) - rank(b) || Boolean(b.registered) - Boolean(a.registered) || b.seq - a.seq);
+    return top2 ?? (view && view !== "today" && !stuck.has(HOME.key) ? HOME : null);
   }
-  function createBackGuard({ history, read, perform, settle = () => new Promise((resolve) => setTimeout(resolve, 300)) }) {
-    let armed = false, skip = 0;
+  function createBackController({ listen, read, goHome, wait = (ms = 50) => new Promise((resolve) => setTimeout(resolve, ms)) }) {
     const stuck = /* @__PURE__ */ new Set();
-    const sync = () => {
+    let listener = null, updating = false, released = false, pending = 0;
+    const openIn = (layers, view, key) => key === HOME.key ? Boolean(view) && view !== "today" : layers.some((layer) => layer.key === key);
+    const isOpen = (key) => openIn(...read(), key);
+    const wanted = () => {
+      if (released) return false;
       const [layers, view] = read();
-      const active = activeLayers(layers, view);
-      for (const action of stuck) if (!active.includes(action)) stuck.delete(action);
-      const need = resolveBack(layers, view, stuck) !== null;
-      if (need && !armed) {
-        history.pushState({ llBack: true }, "");
-        armed = true;
-      } else if (!need && armed) {
-        armed = false;
-        skip++;
-        history.back();
+      for (const key of stuck) if (!openIn(layers, view, key)) stuck.delete(key);
+      return pending > 0 || resolveBack(layers, view, stuck) !== null;
+    };
+    const sync = async () => {
+      if (updating) return;
+      updating = true;
+      let failures = 0;
+      try {
+        while (wanted() !== Boolean(listener)) {
+          try {
+            if (listener) {
+              await listener.unregister();
+              listener = null;
+            } else {
+              const added = await listen(onBack);
+              if (released) await added.unregister();
+              else listener = added;
+            }
+          } catch (error) {
+            console.warn("Android Back listener", error);
+            if (++failures > 3) break;
+            await wait(500 * failures);
+          }
+        }
+      } finally {
+        updating = false;
       }
     };
-    const onPop = async () => {
-      if (skip) {
-        skip--;
-        return;
+    const onBack = async () => {
+      if (pending++) return;
+      while (pending) {
+        let layer;
+        try {
+          layer = resolveBack(...read(), stuck);
+          if (!layer) continue;
+          await (layer === HOME ? goHome() : layer.close());
+          for (let i = 0; i < 6 && isOpen(layer.key); i++) await wait();
+          if (isOpen(layer.key)) stuck.add(layer.key);
+        } catch (error) {
+          console.warn("Android Back", error);
+          if (layer) stuck.add(layer.key);
+        } finally {
+          pending--;
+        }
       }
-      if (!armed) return;
-      armed = false;
-      const action = resolveBack(...read(), stuck);
-      if (!action) return sync();
-      await perform(action);
-      sync();
-      await settle();
-      if (activeLayers(...read()).includes(action)) {
-        stuck.add(action);
-        sync();
-      }
+      await sync();
     };
-    return { sync, onPop };
+    const release = () => {
+      released = true;
+      Promise.resolve(listener?.unregister()).catch(() => {
+      });
+      listener = null;
+    };
+    return { sync, release };
   }
 
   // core/backup.js

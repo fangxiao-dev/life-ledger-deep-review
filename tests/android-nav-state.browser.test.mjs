@@ -3,15 +3,10 @@ import test, { before } from "node:test";
 import assert from "node:assert/strict";
 import { hasPlaywright } from "./playwright-resolve.mjs";
 import { assertAndroidDistFresh } from "./helpers/android-dist.mjs";
-import { onAndroid, openTab, pastDate, ready, selectedTab, TABS } from "./helpers/android-page.mjs";
+import { nativeBridge, onAndroid, openTab, pastDate, ready, selectedTab, TABS } from "./helpers/android-page.mjs";
 
 before(assertAndroidDistFresh);
 const skip = !hasPlaywright;
-// What makes the page treat itself as the Android app, so hardware Back is handled (ui/android-back.js).
-const nativeBridge = () => {
-  window.__TAURI__ = { core: { invoke: async () => null } };
-  window.LifeLedgerAndroidBackup = { pickImport() {}, pickExport() {} };
-};
 const view = page => page.evaluate(() => document.body.dataset.activeView);
 
 test("S1: a full redraw keeps the tab, and Back then returns to Today instead of leaving", { skip }, () => onAndroid(async (page, { errors, url }) => {
@@ -21,16 +16,16 @@ test("S1: a full redraw keeps the tab, and Back then returns to Today instead of
     await page.waitForTimeout(100);
     assert.equal(await view(page), tab);
     assert.equal(await selectedTab(page), TABS.indexOf(tab));
-    // The Back guard adds its history entry on the next frame after the tab changes.
-    await page.waitForFunction(() => history.state?.llBack, null, { timeout: 5000 });
-    await page.goBack();
+    await page.waitForFunction(() => backListeners() === 1, null, { timeout: 5000 });
+    assert.equal(await page.evaluate(() => pressBack()), "handled");
     await page.waitForFunction(() => document.body.dataset.activeView === "today", null, { timeout: 5000 })
       .catch(() => assert.fail(`Back from ${tab} did not return to Today (${page.url()})`));
     assert.equal(page.url(), `${url}/`);
     assert.equal(await selectedTab(page), 0);
-    // The old guard gives a layer 300 ms to close; a tab opened inside that window counts as a refused close (TKT-04).
-    await page.waitForTimeout(500);
+    // No wait: the old history guard counted a tab opened within 300 ms of a Back as a refused close.
   }
+  await page.waitForFunction(() => backListeners() === 0);
+  assert.equal(await page.evaluate(() => pressBack()), "exit");
   assert.deepEqual(errors, []);
 }, { init: nativeBridge }));
 

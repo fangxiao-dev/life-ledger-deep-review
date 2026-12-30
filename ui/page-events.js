@@ -1,5 +1,6 @@
 // Window-level page events (theme, resize, Escape, install prompt, sync on return) and the top bar actions.
 // Clicks on page elements are handled in their JSX; this is what has no element of its own.
+/* global __LL_ANDROID__ */
 
 import { pageState } from "./page.js";
 import { isoDate } from "../core/model.js";
@@ -77,7 +78,7 @@ export function bindPageEvents() {
     closeDrawer();
   }, true);
   bindGlobalKeyboardShortcuts();
-  bindAndroidBack();
+  if (__LL_ANDROID__) bindAndroidBack();
 }
 
 export function changeLanguage(lang) {
