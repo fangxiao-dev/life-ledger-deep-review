@@ -10,6 +10,7 @@ import android.os.Build
 import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import android.view.WindowManager
 import android.webkit.WebView
 import androidx.activity.OnBackPressedCallback
@@ -23,6 +24,8 @@ import app.tauri.annotation.TauriPlugin
 import app.tauri.plugin.Invoke
 import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
+import org.json.JSONArray
+import kotlin.math.abs
 
 @InvokeArg
 class HapticArgs {
@@ -50,19 +53,61 @@ class ShellPlugin(activity: Activity) : Plugin(activity) {
         webView()?.let { followFontScale(it, newConfig.fontScale) }
         if (newConfig.densityDpi != densityDpi) {
             densityDpi = newConfig.densityDpi
-            resizeOnce()
+            fitPage(10)
         }
         // Insets are handed on in CSS pixels, which a display size change redefines.
         ViewCompat.requestApplyInsets(current.window.decorView)
     }
 
-    // A display size change leaves the WebView's size in device pixels as it was, and the page's size in CSS pixels
-    // stayed the old one, too big for the screen, until something resized the view. So resize it by a pixel and back.
-    private fun resizeOnce() {
-        val content = current.findViewById<View>(android.R.id.content) ?: return
-        val bottom = content.paddingBottom
-        content.setPadding(0, 0, 0, bottom + 1)
-        content.postDelayed({ content.setPadding(0, 0, 0, bottom) }, 100)
+    // A display size change leaves the WebView's size in device pixels as it was, and Chromium works out the page's
+    // size in CSS pixels only when that changes (ui/android/view_android.cc, ViewAndroid::OnSizeChanged: px / scale,
+    // nothing when the px are the same). The new scale reaches it on its own time, and no layout runs while the window
+    // is hidden. So: once the view is being drawn, ask the page; when it knows the new ratio and its size still does
+    // not match the view's, resize the view. Ask again until it fits, a limited number of times.
+    private fun fitPage(tries: Int) {
+        val web = webView() ?: return
+        if (tries <= 0) return
+        onNextDraw(web) {
+            web.postDelayed({
+                web.evaluateJavascript("[innerWidth, innerHeight, devicePixelRatio]") { result ->
+                    val page = runCatching { JSONArray(result) }.getOrNull()
+                    val density = current.resources.displayMetrics.density
+                    if (page == null || abs(page.getDouble(2) - density) > 0.01) {
+                        fitPage(tries - 1)
+                    } else if (abs(page.getDouble(0) - web.width / density) > 2 ||
+                        abs(page.getDouble(1) - web.height / density) > 2
+                    ) {
+                        resize(web) { fitPage(tries - 1) }
+                    }
+                }
+            }, 200)
+            true
+        }
+    }
+
+    // One layout pass a pixel shorter, which is never drawn. The WebView's own margin: the content's padding is the
+    // keyboard's.
+    private fun resize(web: WebView, done: () -> Unit) {
+        val params = web.layoutParams as? ViewGroup.MarginLayoutParams ?: return
+        params.bottomMargin += 1
+        web.layoutParams = params
+        onNextDraw(web) {
+            params.bottomMargin -= 1
+            web.layoutParams = params
+            done()
+            false
+        }
+    }
+
+    // Runs once, when the view is next about to be drawn: its window is visible and laid out. False drops the frame.
+    private fun onNextDraw(view: View, run: () -> Boolean) {
+        view.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                view.viewTreeObserver.removeOnPreDrawListener(this)
+                return run()
+            }
+        })
+        view.invalidate()
     }
 
     // What a new WebView does on its own (Chromium's AwSettings: (int) (fontScale * 100)), but it does not follow a

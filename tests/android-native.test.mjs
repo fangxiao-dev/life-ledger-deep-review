@@ -121,8 +121,12 @@ test("the text zoom follows the font scale by one rule, at start and on a change
 });
 
 // The effect only shows on a device (scripts/android-native-check.mjs compares the page size with a cold start).
-test("a display size change resizes the WebView once", () => {
+test("after a display size change the page is compared with the view and the view resized, a limited number of times", () => {
   const kotlin = file("src-tauri/android/src/main/java/ShellPlugin.kt");
   const change = kotlin.slice(kotlin.indexOf("override fun onConfigurationChanged(")).split("\n    }")[0];
-  assert.match(change, /newConfig\.densityDpi != densityDpi[\s\S]*resizeOnce\(\)/);
+  assert.match(change, /newConfig\.densityDpi != densityDpi[\s\S]*fitPage\(\d+\)/);
+  const fit = kotlin.slice(kotlin.indexOf("private fun fitPage(")).split("\n    }")[0];
+  assert.match(fit, /if \(tries <= 0\) return/);
+  assert.equal(fit.match(/fitPage\(tries - 1\)/g).length, 2, "every repeat counts down");
+  assert.ok(!/setPadding/.test(kotlin.slice(kotlin.indexOf("private fun resize(")).split("\n    }")[0]), "the padding is the keyboard's");
 });

@@ -1,6 +1,7 @@
 // Checks the native shell on a booted emulator that already has the app installed (debug or test-signed build,
 // its WebView open to debugging). It starts no emulator. The system settings it changes are put back at the end.
 //   node scripts/android-native-check.mjs [R7 R8 R15 recreate]
+// One change of `recreate` by itself: density, fontScale, fontWeight or colours.
 // env: ADB or ANDROID_HOME, APP_ID (default: the test id), OUT (folder for screenshots).
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -189,7 +190,8 @@ async function checkInsets(label) {
 const note = `document.querySelector("#homeDayNote")`;
 const keyboardShown = () => /mInputShown=true/.test(sh("dumpsys input_method"));
 
-async function checkKeyboard(label) {
+// Taps the note field into focus and returns the page as it was just before.
+async function openKeyboard() {
   // Put the field low on the screen, where the keyboard will be, but clear of a bar at the bottom edge.
   await js(`scrollBy({ top: ${note}.getBoundingClientRect().top - innerHeight * 0.65, behavior: "instant" })`);
   await steady(() => js(`${note}.getBoundingClientRect().top`));
@@ -199,6 +201,11 @@ async function checkKeyboard(label) {
   await until("the keyboard", keyboardShown, 15_000);
   await soon("the page to shrink", async () => await js("innerHeight") < before.height);
   await steady(() => js(`[innerHeight, ${note}.getBoundingClientRect().top]`));
+  return before;
+}
+
+async function checkKeyboard(label) {
+  const before = await openKeyboard();
   const { keyboard } = await invoke("android_insets");
   const after = await js(`(() => { const field = ${note}, r = field.getBoundingClientRect();
     const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
@@ -423,11 +430,36 @@ async function checkChange(name, saved) {
   const restored = { ...await look(), ...await pageSize() };
   expect(sameLook(before, restored),
     `${name}: back to how it was once restored (${JSON.stringify(before)} vs ${JSON.stringify(restored)})`);
+  if (name === "density") await checkInFront(before, changed, saved);
 }
 
-async function checkChanges() {
+// The display size changed with the app in front (quick settings, a split screen), then with the keyboard up.
+async function checkInFront(before, changed, saved) {
+  const now = async () => ({ ...await look(), ...await pageSize() });
+  const follows = async (label, want) => {
+    await soon("the page to follow", async () => sameLook(want, await now()), 10_000);
+    const got = await now();
+    expect(sameLook(want, got), `${label} (${JSON.stringify(want)} vs ${JSON.stringify(got)})`);
+  };
+  sh(CHANGES.density());
+  await follows("density: changed in front, as after a cold start", changed);
+  restoreSettings(saved);
+  await follows("density: restored in front", before);
+
+  await openKeyboard();
+  sh(CHANGES.density());
+  await sleep(1000); // the system hands the new configuration out
+  const expected = async () => changed.pageHeight - (await invoke("android_insets")).keyboard;
+  await soon("the page to follow", async () => near(await js("innerHeight"), await expected()), 10_000);
+  await steady(bounds);
+  const height = await js("innerHeight"), want = await expected();
+  expect(near(height, want), `density: changed with the keyboard up, the page is ${height} high, want ${want}`);
+  if (keyboardShown()) await hideKeyboard();
+}
+
+async function checkChanges(names = Object.keys(CHANGES)) {
   const saved = saveSettings();
-  for (const name of Object.keys(CHANGES)) {
+  for (const name of names) {
     try {
       await checkChange(name, saved);
     } catch (error) {
@@ -489,7 +521,9 @@ const suites = {
 
 const wanted = process.argv.slice(2);
 const names = wanted.length ? wanted : Object.keys(suites);
-const unknown = names.filter(name => !suites[name]);
+const alone = Object.fromEntries(Object.keys(CHANGES).map(name => [name, () => checkChanges([name])]));
+const runnable = { ...suites, ...alone };
+const unknown = names.filter(name => !runnable[name]);
 if (unknown.length) {
   console.error(`unknown rule: ${unknown.join(", ")}`);
   process.exit(2);
@@ -511,7 +545,7 @@ process.on("SIGTERM", () => finish(143));
 setTimeout(() => { console.error("android-native-check timed out"); finish(3); }, TOTAL_TIMEOUT).unref();
 
 for (const name of names) {
-  try { await suites[name](); } catch (error) { expect(false, `${name}: ${error.message}`); }
+  try { await runnable[name](); } catch (error) { expect(false, `${name}: ${error.message}`); }
 }
 if (failures.length) console.error(`${failures.length} check(s) failed`);
 finish(failures.length ? 1 : 0);
