@@ -1,6 +1,7 @@
 // revert(): taking back one change while keeping what was written after it (contract commit-entry, R29).
 import test from "node:test";
 import assert from "node:assert/strict";
+import { isDeepStrictEqual } from "node:util";
 import { revert } from "../ui/android/submit.js";
 
 globalThis.window ??= globalThis; // the ledger's classic script publishes on window
@@ -61,17 +62,17 @@ test("a record deleted later stays deleted", () => {
   assert.deepEqual(back(before, d => { d.txs[0].note = "改"; }, d => { d.txs.shift(); }), { txs: [tx("t-2")] });
 });
 
-test("a later value on the same record wins, the other fields are taken back", () => {
-  const before = { txs: [tx("t-1")] };
-  assert.deepEqual(back(before, d => { d.txs[0].note = "改"; d.txs[0].category = "c"; }, d => { d.txs[0].note = "后"; }),
-    { txs: [tx("t-1", { note: "后" })] });
+test("a record written since stays whole, one nobody wrote is taken back", () => {
+  const before = { txs: [tx("t-1"), tx("t-2")] };
+  const edit = d => { for (const item of d.txs) Object.assign(item, { amountMinor: -500, currency: "CNY", note: "改" }); };
+  assert.deepEqual(back(before, edit, d => { d.txs[0].note = "后"; }),
+    { txs: [tx("t-1", { amountMinor: -500, currency: "CNY", note: "后" }), tx("t-2")] });
 });
 
-test("amount and currency of one entry are one value", () => {
-  const before = { txs: [tx("t-1")] };
-  const edit = d => { Object.assign(d.txs[0], { amountMinor: -500, currency: "CNY" }); };
-  assert.deepEqual(back(before, edit, d => { d.txs[0].amountMinor = -700; }), { txs: [tx("t-1", { amountMinor: -700, currency: "CNY" })] });
-  assert.deepEqual(back(before, edit, d => { d.txs[0].note = "后"; }), { txs: [tx("t-1", { note: "后" })] });
+test("with nothing written since, the record is what it was (the save time aside)", () => {
+  const before = { habits: [], meta: { updatedAt: 1 } };
+  const after = { habits: [{ id: "h-1" }], meta: { updatedAt: 1 }, ledger: { categories: [{ id: "c" }], accounts: [], transactions: [] } };
+  assert.deepEqual(revert(before, after, { ...clone(after), meta: { updatedAt: 2 } }), { habits: [], meta: { updatedAt: 2 } });
 });
 
 test("a day, a plan or a list created by the change keeps only what others wrote into it", () => {
@@ -128,20 +129,50 @@ test("a list or keyed container deleted here and written again since gets its ol
     { logs: { day: { completed: ["h-1"], note: "条目", mood: "好" } } });
 });
 
-for (const [name, start] of [["no ledger", undefined], ["an empty ledger", globalThis.LifeLedgerLedger.emptyLedger()]]) {
-  test(`starting from ${name}, an entry added since keeps its category and its group`, () => {
-    const L = globalThis.LifeLedgerLedger;
-    const before = start ? { ledger: start } : {};
-    const entry = (ledger, id) => {
-      const category = ledger.categories.find(item => item.kind === "expense" && !item.isGroup && item.parentId);
-      ledger.transactions.push(tx(id, { accountId: ledger.accounts[0].id, categoryId: category.id, date: "2026-12-30" }));
-    };
-    const { ledger } = back(before, d => { d.ledger = L.normalize(d.ledger, { lang: "zh" }); entry(d.ledger, "t-1"); }, d => entry(d.ledger, "t-2"));
-    assert.deepEqual(ledger.transactions.map(item => item.id), ["t-2"]);
-    const category = ledger.categories.find(item => item.id === ledger.transactions[0].categoryId);
-    assert.ok(category && ledger.categories.some(item => item.id === category.parentId));
+// Existing records written by both: the later write stays whole, no mix of the two.
+const WRITTEN_TWICE = [
+  ["a bank balance and its date", d => d.ledger.meta.bankStatementClosing.a,
+    { closingBalanceMinor: 100, asOfDate: "2026-01-31" }, { closingBalanceMinor: 200, asOfDate: "2026-02-28" }, { closingBalanceMinor: 300, asOfDate: "2026-02-28" },
+    value => ({ ledger: { meta: { bankStatementClosing: { a: value } } } })],
+  ["a habit version", d => d.habits[0], ...[["check", 1], ["measured", 30], ["measured", 40]].map(([trackingMode, target]) => ({ id: "h-1", versions: [{ ...version("2026-01-01", target), trackingMode }] })),
+    value => ({ habits: [value] })],
+  ["a weekly review", d => d.weeklyReviews.w, { score: 1, text: "条目 1", savedAt: 1 }, { score: 2, text: "条目 2", savedAt: 2 }, { score: 5, text: "条目 2", savedAt: 2 },
+    value => ({ weeklyReviews: { w: value } })],
+  ["an insight mark written again after a delete", d => d.insights.marks.m, { mark: "a", kept: true, updatedAt: 1 }, undefined, { mark: "b", updatedAt: 2 },
+    value => ({ insights: { marks: value ? { m: value } : {} } })],
+];
+for (const [name, , first, mine, later, wrap] of WRITTEN_TWICE) {
+  test(`${name}: written since, it stays whole`, () => {
+    assert.deepEqual(revert(wrap(first), wrap(mine), wrap(later)), wrap(later));
+    assert.deepEqual(revert(wrap(first), wrap(mine), wrap(clone(mine))), wrap(first));
   });
 }
+
+const L = globalThis.LifeLedgerLedger;
+const addEntry = (ledger, id) => {
+  const category = ledger.categories.find(item => item.kind === "expense" && !item.isGroup && item.parentId);
+  ledger.transactions.push(tx(id, { accountId: ledger.accounts[0].id, categoryId: category.id, date: "2026-12-30" }));
+};
+for (const [name, start] of [["no ledger", undefined], ["an empty ledger", L.emptyLedger()]]) {
+  test(`starting from ${name} with an entry added since, all default categories and the account stay`, () => {
+    const out = back(start ? { ledger: start } : {}, d => { d.ledger = L.normalize(d.ledger, { lang: "zh" }); addEntry(d.ledger, "t-1"); },
+      d => addEntry(d.ledger, "t-2"));
+    let ledger = out.ledger;
+    for (let load = 0; load < 3; load += 1) ledger = L.normalize(ledger, { lang: "zh" });
+    const fresh = L.normalize(undefined, { lang: "zh" });
+    assert.equal(ledger.categories.length, fresh.categories.length);
+    assert.deepEqual(ledger.transactions.map(item => item.id), ["t-2"]);
+    assert.ok(ledger.accounts.some(item => item.id === ledger.transactions[0].accountId));
+    assert.ok(ledger.categories.some(item => item.id === ledger.transactions[0].categoryId));
+  });
+}
+
+test("an account added here and used since stays; with no other ledger write it goes", () => {
+  const before = { ledger: { categories: [], accounts: [{ id: "a-1" }], transactions: [] } };
+  const add = d => { d.ledger.accounts.push({ id: "a-2" }); };
+  assert.deepEqual(back(before, add, d => { d.ledger.transactions.push(tx("t", { accountId: "a-2" })); }).ledger.accounts, [{ id: "a-1" }, { id: "a-2" }]);
+  assert.deepEqual(back(before, add), before);
+});
 
 // Random runs: before, one change, one change made meanwhile. Fixed seed, so a failure repeats.
 function random(seed) {
@@ -156,11 +187,10 @@ function random(seed) {
   return next;
 }
 const DAYS = ["2026-01-01", "2026-01-02", "2026-01-03"];
-const MONEY_FIELDS = ["amountMinor", "currency"];
 const habit = id => ({ id, name: `习惯 ${id}`, active: true, versions: [version(DAYS[0], 1)] });
-const entry = (id, r) => tx(id, { accountId: "acc", categoryId: "cat", date: r.pick(DAYS), amountMinor: -1 - r(500) });
+const entry = (id, r, ledger) => tx(id, { accountId: r.pick(ledger.accounts).id, categoryId: r.pick(ledger.categories).id, date: r.pick(DAYS), amountMinor: -1 - r(500) });
 const emptyRecord = () => ({ habits: [], logs: {}, weeklyReviews: {}, dailyGoals: {} });
-const ledgerOf = data => (data.ledger ||= { categories: [{ id: "cat", kind: "expense" }], accounts: [{ id: "acc" }], transactions: [] });
+const ledgerOf = data => (data.ledger ||= { categories: [{ id: "cat", kind: "expense" }], accounts: [{ id: "acc", name: "账户" }], transactions: [] });
 
 // Each edit is safe on any record; `tag` keeps what two writers add apart.
 const EDITS = [
@@ -185,7 +215,10 @@ const EDITS = [
   (d, r) => { delete d.dailyGoals[r.pick(DAYS)]; },
   (d, r, tag) => { (d.weeklyReviews ||= {})[r.pick(["w-1", "w-2"])] = { score: r(5), text: tag, savedAt: r(9) }; },
   (d, r) => { const review = d.weeklyReviews?.[r.pick(["w-1", "w-2"])]; if (review) review.score = 10 + r(9); },
-  (d, r, tag) => { ledgerOf(d).transactions.push(entry(`t-${tag}`, r)); },
+  (d, r, tag) => { const ledger = ledgerOf(d); ledger.transactions.push(entry(`t-${tag}`, r, ledger)); },
+  (d, r, tag) => { ledgerOf(d).categories.push({ id: `c-${tag}`, kind: "expense" }); },
+  (d, r, tag) => { ledgerOf(d).accounts.push({ id: `a-${tag}`, name: "账户" }); },
+  (d, r, tag) => { const c = r.pick(d.ledger?.categories || []); if (c) c.name = tag; },
   (d, r) => { const t = r.pick(d.ledger?.transactions || []); if (t) t.amountMinor = -1000 - r(500); },
   (d, r) => { const t = r.pick(d.ledger?.transactions || []); if (t) Object.assign(t, { amountMinor: -2000 - r(500), currency: "CNY" }); },
   (d, r, tag) => { const t = r.pick(d.ledger?.transactions || []); if (t) t.note = tag; },
@@ -195,63 +228,44 @@ const EDITS = [
 ];
 const edit = (data, r, tag) => { for (let i = 1 + r(3); i > 0; i -= 1) EDITS[r(EDITS.length)](data, r, `${tag}-${i}`); };
 
-// The record as facts (path → leaf), plus the paths that are one record each (list items and keyed records).
-function facts(data) {
-  const leaves = new Map(), records = new Set();
-  const walk = (value, path, parent) => {
-    if (value === null || typeof value !== "object") return leaves.set(path, value);
+// The rule written a second, naive way. A unit is one record (an object in a list, a weekly review), else one plain
+// value; each must end as it was before the change, or, when written since, as it is now.
+function units(data) {
+  const out = new Map();
+  const walk = (value, path) => {
+    if (value === null || typeof value !== "object") return out.set(path, value);
     const seen = new Map();
     for (const [key, child] of Object.entries(value)) {
-      let name = key;
-      if (Array.isArray(value)) {
-        name = (child && (child.id ?? child.effectiveDate)) ?? JSON.stringify(child);
-        seen.set(name, (seen.get(name) || 0) + 1);
-        name = `${name}#${seen.get(name)}`;
-      }
-      const at = `${path}/${name}`;
-      if (child && typeof child === "object" && (Array.isArray(value) || parent === "logs" || parent === "weeklyReviews")) records.add(at);
-      walk(child, at, key);
+      if (!Array.isArray(value)) { if (path === "/weeklyReviews") out.set(`${path}/${key}`, child); else walk(child, `${path}/${key}`); continue; }
+      const id = child?.id ?? JSON.stringify(child);
+      seen.set(id, (seen.get(id) || 0) + 1);
+      out.set(`${path}/${id}#${seen.get(id)}`, child);
     }
   };
-  walk(data, "", "");
-  return { leaves, records };
+  walk(data, "");
+  return out;
 }
 
 function check(before, after, current, result, seed) {
-  const [b, a, c, r] = [before, after, current, result].map(facts);
-  const under = (set, path) => [...set].filter(record => path.startsWith(`${record}/`));
-  // Days are records when deleted, but are taken back field by field.
-  const whole = record => !/^\/logs\/[^/]+$/.test(record);
-  for (const path of new Set([b, a, c, r].flatMap(x => [...x.leaves.keys()]))) {
-    const fail = why => assert.fail(`seed ${seed}, ${path}: ${why}\n${JSON.stringify({ before, after, current, result })}`);
-    const [was, mine, now, got] = [b, a, c, r].map(x => x.leaves.get(path));
-    const around = under(new Set([...a.records, ...b.records]), path);
-    // A record the other writer deleted is gone.
-    if (around.some(record => a.records.has(record) && !c.records.has(record))) {
-      if (got !== undefined) fail("a record deleted meanwhile is back");
-      continue;
-    }
-    // A record created by the change and edited since is kept as the other writer left it.
-    const kept = around.some(record => whole(record) && !b.records.has(record) && c.records.has(record)
-      && [...new Set([...a.leaves.keys(), ...c.leaves.keys()])].some(leaf => leaf.startsWith(`${record}/`) && a.leaves.get(leaf) !== c.leaves.get(leaf)));
-    const tx = path.match(/^(.*\/transactions\/[^/]+)\/(amountMinor|currency)$/)?.[1];
-    const money = tx && MONEY_FIELDS.some(field => a.leaves.get(`${tx}/${field}`) !== c.leaves.get(`${tx}/${field}`));
-    if (kept || money || mine !== now) {
-      if (got !== now) fail("the later write is lost");
-    } else if (got !== was) {
-      // Categories stay while an entry uses them.
-      const used = path.startsWith("/ledger/categories/") && result.ledger.transactions.length;
-      if (!used) fail(was === undefined ? "data of the change is left" : "data from before is lost");
-    }
+  const [b, a, c, r] = [before, after, current, result].map(units);
+  const ledgerWritten = !isDeepStrictEqual(after.ledger, current.ledger);
+  // Deleted since: a day or a list that the other writer removed stays removed.
+  const gone = path => [["logs"], ["dailyGoals"]].some(([map]) => path.startsWith(`/${map}/`) && after[map]?.[path.split("/")[2]] && !current[map]?.[path.split("/")[2]]);
+  for (const path of new Set([...b.keys(), ...a.keys(), ...c.keys(), ...r.keys()])) {
+    const [was, mine, now, got] = [b, a, c, r].map(x => x.get(path));
+    const added = /^\/ledger\/(categories|accounts)\//.test(path) && was === undefined && ledgerWritten;
+    const want = !isDeepStrictEqual(mine, now) || gone(path) ? now : added ? mine : was;
+    assert.deepEqual(got, want, `seed ${seed}, ${path}\n${JSON.stringify({ before, after, current, result })}`);
   }
   const backup = createBackup("all", { state: clone(result), storage: { getItem: () => null }, suffix: "" });
   const read = importedPayload(JSON.parse(JSON.stringify(backup))).data;
   assert.equal(read.habits.length, result.habits.length, `seed ${seed}: backup`);
-  const categories = new Set((read.ledger?.categories || []).map(item => item.id));
-  assert.ok((read.ledger?.transactions || []).every(item => categories.has(item.categoryId)), `seed ${seed}: dangling category`);
+  const ids = list => new Set((list || []).map(item => item.id));
+  const [categories, accounts] = [ids(read.ledger?.categories), ids(read.ledger?.accounts)];
+  assert.ok((read.ledger?.transactions || []).every(item => categories.has(item.categoryId) && accounts.has(item.accountId)), `seed ${seed}: dangling`);
 }
 
-test("500 random change pairs keep what was there, drop only the change, and stay importable", () => {
+test("500 random change pairs follow the record rule and stay importable", () => {
   for (let seed = 1; seed <= 500; seed += 1) {
     const r = random(seed);
     const before = emptyRecord();
