@@ -1,4 +1,8 @@
 // Motion and haptics of SPEC-v2.1 section e, as data. Row 8 (predictive back preview) is not part of 1.0.
+// Played by Motion's Web Animations player: the app's reduced-motion rules switch every CSS animation off.
+import { animate as play } from "motion/mini";
+import { motionTravelDisabled } from "../motion.js";
+
 const SPATIAL = "cubic-bezier(0.38, 1.21, 0.22, 1)";
 const FAST_SPATIAL = "cubic-bezier(0.42, 1.67, 0.21, 0.9)";
 const SLOW_SPATIAL = "cubic-bezier(0.39, 1.29, 0.35, 0.98)";
@@ -9,47 +13,59 @@ const REDUCED_MS = 150;
 const track = (duration, easing, ...frames) => ({ duration, easing, frames });
 const move = (transform, opacity) => (opacity === undefined ? { transform } : { transform, opacity });
 
-// Each phase is a list of tracks; a track with one frame animates from there to the element's own style
-// (enter) or from the element's current style to it (exit).
+const listIn = [track(420, SPATIAL, move("translateY(-100%)", 0))];
+const splashOut = [track(320, EFFECTS, move("translateY(-10px)", 0))];
+
+// Each motion has named phases (lists of tracks) and the haptic of each phase that has one. A track with one
+// frame animates from there to the element's own style, or, in a TOWARDS phase, from the current style to it.
 export const MOTION = {
-  capture: { haptic: "CONTEXT_CLICK", enter: [track(500, SPATIAL, move("scale(0.96)"))] },
-  habit: { haptic: "CONFIRM", hold: 160, enter: [track(350, FAST_SPATIAL, move("scale(0.88)"), move("scale(1.06)"), move("scale(1)"))] },
-  tab: { haptic: "CLOCK_TICK", enter: [track(350, FAST_SPATIAL, move("scaleX(0.4)")), track(150, FAST_EFFECTS, { opacity: 0 })] },
+  // The page behind the capture panel shrinks and rounds off; the panel itself opens as a sheet.
+  capture: { behind: [track(500, SPATIAL, { transform: "scale(0.96)", borderRadius: "20px" })], haptic: { behind: "CONTEXT_CLICK" } },
+  habit: { hold: 160, enter: [track(350, FAST_SPATIAL, move("scale(0.88)"), move("scale(1.06)"), move("scale(1)"))], haptic: { enter: "CONFIRM" } },
+  tab: { enter: [track(350, FAST_SPATIAL, move("scaleX(0.4)")), track(150, FAST_EFFECTS, { opacity: 0 })], haptic: { enter: "CLOCK_TICK" } },
   // The sheet's haptic belongs to its snap points, not to opening or closing.
-  sheet: { haptic: "TEXT_HANDLE_MOVE", enter: [track(500, SPATIAL, move("translateY(100%)"))], exit: [track(240, EFFECTS, move("translateY(100%)"))] },
+  sheet: {
+    enter: [track(500, SPATIAL, move("translateY(100%)"))], exit: [track(240, EFFECTS, move("translateY(100%)"))],
+    haptic: { snap: "TEXT_HANDLE_MOVE" },
+  },
   keypad: {
-    haptic: "KEYBOARD_TAP", commitHaptic: "CONFIRM",
     enter: [track(120, FAST_EFFECTS, move("scale(1)"), move("scale(0.92)"), move("scale(1)"))],
     digit: [track(260, FAST_SPATIAL, move("translateY(10px)"))],
+    haptic: { enter: "KEYBOARD_TAP", commit: "CONFIRM" },
   },
   list: {
-    haptic: "REJECT", undoHaptic: "CLOCK_TICK",
-    enter: [track(420, SPATIAL, move("translateY(-100%)", 0))],
-    exit: [track(220, EFFECTS, { clipPath: "inset(0 0 100% 0)", opacity: 0 })],
+    enter: listIn, exit: [track(220, EFFECTS, { clipPath: "inset(0 0 100% 0)", opacity: 0 })], undo: listIn,
+    haptic: { exit: "REJECT", undo: "CLOCK_TICK" },
   },
-  push: { haptic: null, enter: [track(380, SPATIAL, move("translateX(28px)", 0))] },
-  // The haptic is for a tap that skips the splash; leaving on its own is silent.
+  push: { enter: [track(380, SPATIAL, move("translateX(28px)", 0))], haptic: {} },
+  // Only a tap that skips the splash is felt; entering and leaving on its own are silent.
   splash: {
-    haptic: "CLOCK_TICK", hold: 2500,
+    hold: 2500,
     enter: [track(650, SLOW_SPATIAL, move("scale(1.04)"))],
     text: [track(650, SLOW_SPATIAL, move("translateY(14px)"))],
-    exit: [track(320, EFFECTS, move("translateY(-10px)", 0))],
+    exit: splashOut, skip: splashOut,
+    haptic: { skip: "CLOCK_TICK" },
   },
 };
 
-export const reducedMotion = () => document.documentElement.classList.contains("motion-reduced")
-  || matchMedia("(prefers-reduced-motion: reduce)").matches;
+const TOWARDS = new Set(["behind", "exit", "skip"]);
+const REST = { transform: "none", opacity: 1 };
+export const easeOf = easing => (easing === "linear" ? easing : easing.match(/[\d.]+/g).map(Number));
 
-// Web Animations, not CSS: the app's reduced-motion rules switch every CSS animation off with !important.
 export function animate(element, name, phase = "enter") {
-  if (!element?.animate) return [];
-  const exit = phase === "exit";
-  const tracks = reducedMotion()
-    ? [track(REDUCED_MS, "linear", { opacity: 0 })]
-    : MOTION[name][phase];
+  if (!element) return [];
+  const towards = TOWARDS.has(phase);
+  let tracks = MOTION[name][phase];
+  // Reduced motion: nothing travels. Content fades in or out; the page behind just stays.
+  if (motionTravelDisabled()) tracks = phase === "behind" ? [] : [track(REDUCED_MS, "linear", { opacity: 0 })];
   return tracks.map(({ duration, easing, frames }) => {
-    const keyframes = frames.length > 1 ? frames : [{ ...frames[0], offset: exit ? 1 : 0 }];
-    return element.animate(keyframes, { duration, easing, fill: exit ? "forwards" : "none" });
+    const sequence = frames.length > 1 || towards ? frames : [frames[0], REST];
+    const properties = Object.keys(frames[0]);
+    const keyframes = Object.fromEntries(properties.map(key => [key, sequence.map(frame => frame[key])]));
+    const controls = play(element, keyframes, { duration: duration / 1000, ease: easeOf(easing) });
+    // Motion leaves the last frame inline; an element that arrived at its own style must not keep it.
+    if (!towards) controls.then(() => properties.forEach(key => { element.style[key] = ""; }));
+    return controls;
   });
 }
 
@@ -61,7 +77,7 @@ export function haptic(type) {
   try { Promise.resolve(bridge(type)).catch(() => {}); } catch { /* feedback only */ }
 }
 
-export function runMotion(element, name, phase) {
-  haptic(MOTION[name].haptic);
+export function runMotion(element, name, phase = "enter") {
+  haptic(MOTION[name].haptic[phase]);
   return animate(element, name, phase);
 }

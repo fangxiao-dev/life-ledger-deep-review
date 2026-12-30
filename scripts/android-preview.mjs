@@ -27,10 +27,12 @@ const html = (lang, theme, styles) => `<!DOCTYPE html>
 <body data-active-view="today"><div id="root"></div><script type="module" src="/entry.js"></script></body>
 </html>`;
 
-export function startPreview({ port = 4174, lang = "zh" } = {}) {
+// cache: bundle once instead of on every request (the tests); by hand, a reload picks up edits.
+export function startPreview({ port = 4174, lang = "zh", cache = false } = {}) {
   if (!LANGS.includes(lang)) throw new Error(`Unknown language "${lang}": use ${LANGS.join(", ")}`);
+  let built;
+  const outputs = () => (cache ? built ||= bundle() : bundle());
   const server = createServer(async (request, response) => {
-    const { pathname: path, searchParams } = new URL(request.url, "http://127.0.0.1");
     const send = (status, type, body) => {
       // The policy makes the browser itself refuse any request that leaves this server.
       response.writeHead(status, {
@@ -40,6 +42,7 @@ export function startPreview({ port = 4174, lang = "zh" } = {}) {
       response.end(body);
     };
     try {
+      const { pathname: path, searchParams } = new URL(request.url, "http://127.0.0.1");
       if (path === "/") {
         const theme = searchParams.get("theme") === "dark" ? "dark" : "light";
         return send(200, "text/html", html(lang, theme, searchParams.get("styles") === "app" ? await appStyles() : []));
@@ -50,7 +53,7 @@ export function startPreview({ port = 4174, lang = "zh" } = {}) {
         return send(200, "text/css", css.replace(/@import url\("https:[^)]*\);/g, ""));
       }
       if (path !== "/entry.js" && path !== "/entry.css") return send(404, "text/plain", "Not found");
-      const file = (await bundle()).outputFiles.find(output => output.path.endsWith(path.slice(1)));
+      const file = (await outputs()).outputFiles.find(output => output.path.endsWith(path.slice(1)));
       send(200, path.endsWith(".js") ? "text/javascript" : "text/css", file.text);
     } catch (error) {
       send(500, "text/plain", String(error.message || error));

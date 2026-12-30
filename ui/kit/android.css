@@ -37,7 +37,6 @@
 .kit-key svg { width: 22px; height: 22px; }
 .kit-key-op { background: var(--paper-deep); }
 .kit-key-confirm { background: var(--ink); border-color: var(--ink); color: var(--paper); box-shadow: none; font-size: 11px; }
-.kit-key-confirm svg { color: var(--amber); }
 
 .kit-tabbar { display: grid; grid-template-columns: 1fr 1fr 72px 1fr 1fr; align-items: center; width: 100%;
   padding: var(--space-2) var(--space-2) var(--space-3); background: var(--ll-surface-float); border-top: 1px solid var(--line); }
@@ -50,7 +49,7 @@
 .kit-tab-icon svg { position: relative; }
 .kit-tab[aria-current="page"] .kit-tab-pill { background: var(--sage-light); }
 .kit-add-slot { display: flex; justify-content: center; }
-.kit-add { font-size: 14px; display: flex; align-items: center; justify-content: center; width: 56px; height: 56px; padding: 0; border: 0;
+.kit-add { color: var(--paper); font-size: 14px; display: flex; align-items: center; justify-content: center; width: 56px; height: 56px; padding: 0; border: 0;
   border-radius: var(--radius-2xl); background: var(--amber); box-shadow: var(--desk-shadow, none); }
 .kit-add-slot .kit-add { position: relative; top: calc(-1 * var(--space-4)); }
 .kit-add svg { width: 26px; height: 26px; }
@@ -58,16 +57,17 @@
 .kit-scrim { position: fixed; inset: 0; z-index: 100; display: flex; justify-content: center; background: color-mix(in srgb, var(--ink) 50%, transparent); }
 .kit-scrim-sheet { align-items: flex-end; }
 .kit-scrim-dialog { align-items: center; padding: var(--space-6); }
-.kit-sheet { width: 100%; max-height: 92dvh; overflow: auto; background: var(--paper); color: var(--ink);
+/* The extra bottom padding hangs below the screen, so the overshoot of the opening spring shows no gap. */
+.kit-sheet { width: 100%; max-height: calc(92dvh + var(--space-6)); margin-bottom: calc(-1 * var(--space-6)); padding-bottom: var(--space-6); overflow: auto; background: var(--paper); color: var(--ink);
   border-radius: var(--radius-2xl) var(--radius-2xl) 0 0; box-shadow: var(--desk-shadow, none); }
 /* touch-action: the drag zone must not scroll the page under the finger. */
 .kit-grab { touch-action: none; }
-.kit-sheet-body { padding: 0 var(--space-4) var(--space-4); outline: none; }
+.kit-sheet-body { padding: 0 var(--space-4) calc(var(--space-4) + env(safe-area-inset-bottom, 0px)); outline: none; }
 .kit-handle { font-size: 14px; display: flex; align-items: center; justify-content: center; width: 48px; height: 48px; margin: 0 auto calc(-1 * var(--space-3));
   padding: 0; background: none; border: 0; border-radius: 999px; }
 .kit-handle span { width: 38px; height: 4px; border-radius: 999px; background: var(--muted); opacity: 0.4; }
 .kit-title { margin: 0 0 var(--space-3); font-family: var(--font-display); font-size: 20px; font-weight: 700; }
-.kit-confirm { width: 100%; max-width: 360px; background: var(--ll-surface-float); color: var(--ink);
+.kit-confirm { width: 100%; max-width: 360px; max-height: calc(100dvh - 2 * var(--space-6)); overflow: auto; background: var(--ll-surface-float); color: var(--ink);
   border-radius: var(--radius-2xl); box-shadow: var(--desk-shadow, none); }
 .kit-confirm-body { padding: var(--space-5); outline: none; }
 .kit-confirm-text { margin: 0 0 var(--space-5); font-size: 14px; line-height: 1.55; color: var(--muted); }

@@ -1,5 +1,5 @@
 // Every kit component in its states. Buttons only change state on this page.
-import React, { useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { BottomSheet } from "../../ui/kit/BottomSheet.jsx";
 import { Card } from "../../ui/kit/Card.jsx";
 import { ConfirmDialog } from "../../ui/kit/ConfirmDialog.jsx";
@@ -8,8 +8,7 @@ import { ListRow } from "../../ui/kit/ListRow.jsx";
 import { Pill } from "../../ui/kit/Pill.jsx";
 import { TabBar } from "../../ui/kit/TabBar.jsx";
 import { AddButton } from "../../ui/kit/AddButton.jsx";
-import { MOTION, haptic, runMotion } from "../../ui/kit/motion.js";
-import { pending } from "./text.js";
+import { MOTION, animate, haptic, runMotion } from "../../ui/kit/motion.js";
 
 const icon = d => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>;
 const CHECK = "M5 13l4 4L19 7";
@@ -35,7 +34,7 @@ function Keypad({ t }) {
         {["4", "5", "6"].map(digit)}{op("+", t.plus)}
         {["1", "2", "3"].map(digit)}{op("−", t.minus)}
         {[t.decimal, "0", "00"].map(digit)}
-        <Key variant="confirm" onPress={() => { setTyped(""); haptic(MOTION.keypad.commitHaptic); }}>{icon(CHECK)}<span>{t.save}</span></Key>
+        <Key variant="confirm" onPress={() => { setTyped(""); haptic(MOTION.keypad.haptic.commit); }}>{icon(CHECK)}<span>{t.save}</span></Key>
       </div>
     </>
   );
@@ -48,9 +47,11 @@ function Motions({ t }) {
     <>
       <div ref={sample} data-motion="sample"><Card>{t.body}</Card></div>
       <div className="preview-wrap">
-        {["habit", "list", "push", "splash"].map(name => (
-          <Pill key={name} onPress={() => runMotion(sample.current, name, name === "list" || name === "splash" ? "exit" : "enter")
-            .forEach(animation => animation.finished.then(() => animation.cancel(), () => {}))}>{name}</Pill>
+        {[["habit"], ["list"], ["list", "enter"], ["push"], ["splash"], ["splash", "skip"]].map(([name, event]) => (
+          <Pill key={`${name} ${event}`} onPress={() => runMotion(sample.current, name, event ?? (name === "list" ? "exit" : "enter"))
+            .forEach(animation => animation.then(() => sample.current?.removeAttribute("style")))}>
+            {event ? `${name} ${event}` : name}
+          </Pill>
         ))}
       </div>
     </>
@@ -64,12 +65,30 @@ export function ComponentsPage({ t }) {
   const [sheet, setSheet] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [presses, setPresses] = useState(0);
+  const [captured, setCaptured] = useState(false);
+  const page = useRef(null);
+  // The page behind the capture panel, as long as the panel opened from "+" is up.
+  useLayoutEffect(() => {
+    if (!captured) return undefined;
+    const running = animate(page.current, "capture", "behind");
+    return () => {
+      running.forEach(animation => animation.cancel());
+      page.current.removeAttribute("style");
+    };
+  }, [captured]);
+  useEffect(() => { if (!sheet) setCaptured(false); }, [sheet]);
+  // Test hook for a caller that keeps the sheet open, or opens it again while it is still leaving.
+  const changeSheet = next => {
+    const answer = next ? null : window.__preview?.onSheetClose;
+    if (answer === "decline") return;
+    setSheet(next);
+    if (answer === "reopen") setTimeout(() => setSheet(true), 80);
+  };
   const press = () => setPresses(count => count + 1);
   const navItems = NAV.map(([key, d], index) => ({ key, label: t.nav[index], icon: icon(d) }));
   return (
-    <main className="preview-page">
+    <main ref={page} className="preview-page">
       <header>
-        <strong className="preview-badge">{t.badge}</strong>
         <h1>{t.page}</h1>
         <p>{t.presses} {presses}</p>
       </header>
@@ -100,11 +119,11 @@ export function ComponentsPage({ t }) {
       <AddButton label={t.add} onPress={press} />
 
       <h2>{t.tabbar}</h2>
-      <TabBar label={t.navLabel} items={navItems} selected={tab} onSelect={setTab} add={{ label: t.add, onPress: () => setSheet(true) }} />
+      <TabBar label={t.navLabel} items={navItems} selected={tab} onSelect={setTab} add={{ label: t.add, onPress: () => { setSheet(true); setCaptured(true); } }} />
 
       <h2>{t.sheet}</h2>
       <Pill onPress={() => setSheet(true)}>{t.openSheet}</Pill>
-      <BottomSheet open={sheet} onOpenChange={setSheet} title={t.add} closeLabel={t.close}>
+      <BottomSheet open={sheet} onOpenChange={changeSheet} title={t.add} closeLabel={t.close}>
         <Keypad t={t} />
       </BottomSheet>
 
@@ -115,9 +134,6 @@ export function ComponentsPage({ t }) {
 
       <h2>{t.motion}</h2>
       <Motions t={t} />
-
-      <h2>{t.pending}</h2>
-      <ul className="preview-pending">{pending.map(line => <li key={line}>{line}</li>)}</ul>
     </main>
   );
 }

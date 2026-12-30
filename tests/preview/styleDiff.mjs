@@ -44,8 +44,8 @@ async function walk(page, t) {
       // A key press first, so the programmatic focus counts as keyboard focus (focus-visible).
       await page.keyboard.press("Tab");
       await button.focus();
+      // The focus stays: blurred to <body>, a dialog would not receive the Escape that closes it.
       rows.push(...await read(page, `${name} focus ${i}`, button));
-      await button.blur();
     }
   };
   await buttons("main", "page");
@@ -64,15 +64,16 @@ async function walk(page, t) {
 export async function styleDiff(browser, url, t, { lang, width, theme, ...context }) {
   const results = [];
   const sheets = [];
-  for (const styles of ["", "&styles=app"]) {
+  // The two modes are independent pages: walking them side by side halves the time.
+  await Promise.all(["", "&styles=app"].map(async (styles, mode) => {
     const page = await browser.newPage({ viewport: { width, height: 915 }, ...context });
     await page.goto(`${url}?lang=${lang}&theme=${theme}${styles}`);
     await page.locator("[data-kit=tabbar]").waitFor();
     // Guards against a vacuous comparison: how many stylesheets actually hold rules.
-    sheets.push(await page.evaluate(() => [...document.styleSheets].filter(sheet => sheet.cssRules.length).length));
-    results.push(new Map(await walk(page, t)));
+    sheets[mode] = await page.evaluate(() => [...document.styleSheets].filter(sheet => sheet.cssRules.length).length);
+    results[mode] = new Map(await walk(page, t));
     await page.close();
-  }
+  }));
   const [before, after] = results;
   const diffs = [];
   for (const [key, values] of before) {

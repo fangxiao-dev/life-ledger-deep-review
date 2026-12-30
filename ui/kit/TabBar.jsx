@@ -15,7 +15,7 @@ export function TabBar({ label, items, selected, onSelect, add }) {
     animate(nav.current.querySelector("[aria-current=page] .kit-tab-pill"), "tab");
   }, [selected]);
   const select = key => {
-    if (key !== selected) haptic(MOTION.tab.haptic);
+    if (key !== selected) haptic(MOTION.tab.haptic.enter);
     onSelect(key);
   };
   const tab = item => (

@@ -1,0 +1,147 @@
+// R19: the preview's isolation. R20: names, touch targets and focus.
+import assert from "node:assert/strict";
+import { readFile, readdir } from "node:fs/promises";
+import test from "node:test";
+import { open, openSheet, root, server, settle, sheetOf, skip } from "./preview/harness.mjs";
+import { buildUI } from "../scripts/build-ui.mjs";
+import { text } from "./preview/text.js";
+
+for (const lang of ["zh", "en", "de"]) {
+  test(`R20: names, 48px targets and focus (${lang})`, { skip }, async () => {
+    const t = text[lang];
+    const { page, problems } = await open({ lang, width: 360 });
+    const check = async where => {
+      await settle(page);
+      const found = await page.evaluate(() => {
+        const buttons = [...document.querySelectorAll("button")]
+          .filter(node => node.getBoundingClientRect().width > 0 && !node.closest('[style*="width: 1px"]'));
+        return {
+          count: buttons.length,
+          unnamed: buttons.filter(node => !(node.getAttribute("aria-label") ?? node.textContent).trim()).map(node => node.className),
+          small: buttons.filter(node => node.getBoundingClientRect().width < 48 || node.getBoundingClientRect().height < 48).map(node => node.className),
+        };
+      });
+      assert.ok(found.count > 1, where);
+      assert.deepEqual([found.unnamed, found.small], [[], []], where);
+    };
+    await check("page");
+    await openSheet(page, t);
+    await check("sheet");
+    assert.equal(await page.locator(".kit-handle").getAttribute("aria-label"), t.close);
+    await page.keyboard.press("Escape");
+    await sheetOf(page).waitFor({ state: "detached" });
+    assert.ok(await page.getByRole("button", { name: t.openSheet }).evaluate(node => node === document.activeElement), "focus returns");
+
+    const trigger = page.getByRole("button", { name: t.openConfirm });
+    const dialog = page.getByRole("alertdialog");
+    const presses = page.locator(".preview-page header p");
+    for (const dismiss of [() => page.keyboard.press("Escape"), () => page.mouse.click(5, 5)]) {
+      await trigger.click();
+      await dialog.waitFor();
+      await check("dialog");
+      assert.ok(await page.locator("[data-kit=cancel]").evaluate(node => node === document.activeElement), "cancel is focused");
+      await dismiss();
+      await dialog.waitFor({ state: "detached" });
+      assert.equal(await presses.textContent(), `${t.presses} 0`, "nothing confirmed");
+      assert.ok(await trigger.evaluate(node => node === document.activeElement), "focus returns");
+    }
+    await trigger.click();
+    await page.locator("[data-kit=ok]").click();
+    assert.equal(await presses.textContent(), `${t.presses} 1`, "the counter sees a confirmation");
+    assert.deepEqual(problems, []);
+    await page.close();
+  });
+}
+
+// Records every storage access and every call into a fake native bridge.
+function recorder() {
+  window.__touched = [];
+  const wrap = (object, names) => names.forEach(name => {
+    const original = object[name];
+    object[name] = function (...args) { window.__touched.push(name); return original.apply(this, args); };
+  });
+  wrap(Storage.prototype, ["getItem", "setItem", "removeItem", "clear", "key"]);
+  wrap(IDBFactory.prototype, ["open", "deleteDatabase", "databases"]);
+  const fake = path => new Proxy(function () {}, {
+    get: (_, key) => (key === "then" || typeof key === "symbol" ? undefined : fake(`${path}.${key}`)),
+    apply: () => { window.__touched.push(path); },
+  });
+  for (const name of ["__TAURI__", "__TAURI_INTERNALS__"]) window[name] = fake(name);
+}
+
+test("R19: every registered screen touches no network, storage or native call", { skip }, async () => {
+  assert.equal(server.address().address, "127.0.0.1");
+  const first = await open();
+  const screens = await first.page.evaluate(() => window.__preview.screens);
+  await first.page.close();
+  assert.ok(screens.length > 0);
+  for (const screen of screens) {
+    const { page, problems, external } = await open({ screen, init: recorder });
+    const address = page.url();
+    assert.ok(await page.getByText(text.zh.badge).isVisible(), `${screen}: preview-only label`);
+    assert.ok(await page.locator(".preview-pending li").count() > 0, `${screen}: pending #110 list`);
+    const controls = "button:not([disabled]), a[href], input, select, textarea";
+    const layer = page.locator("[role=dialog], [role=alertdialog]");
+    const escape = async () => {
+      while (await layer.count()) {
+        await page.keyboard.press("Escape");
+        await layer.first().waitFor({ state: "detached" });
+      }
+    };
+    const total = await page.locator(controls).count();
+    for (let i = 0; i < total; i += 1) {
+      await page.locator(controls).nth(i).click();
+      if (!await layer.count()) continue;
+      // Press what the layer offers, reopening it when a control closed it.
+      await settle(page);
+      const inside = await layer.locator(controls).count();
+      for (let j = 0; j < inside; j += 1) {
+        if (!await layer.count()) { await page.locator(controls).nth(i).click(); await settle(page); }
+        const control = layer.locator(controls).nth(j);
+        if (await control.evaluate(node => !node.closest('[style*="width: 1px"]'))) await control.click();
+        await settle(page);
+      }
+      await escape();
+    }
+    assert.ok(total > 0, screen);
+    assert.deepEqual(await page.evaluate(() => window.__touched), [], screen);
+    assert.deepEqual([external, problems, page.url()], [[], [], address], screen);
+    await page.close();
+  }
+});
+
+const sources = async directory => Promise.all((await readdir(new URL(directory, root)))
+  .filter(name => /\.(css|jsx|js|mjs)$/.test(name))
+  .map(async name => [`${directory}${name}`, await readFile(new URL(`${directory}${name}`, root), "utf8")]));
+
+test("R19: neither build takes in the preview", async () => {
+  for (const offline of [false, true]) {
+    const inputs = Object.keys((await buildUI({ offline, metafile: true })).metafile.inputs);
+    assert.ok(inputs.includes("ui/bootstrap.jsx"));
+    assert.deepEqual(inputs.filter(name => /tests\/preview|android-preview/.test(name)), [], `offline: ${offline}`);
+  }
+});
+
+test("R19: screens come from ui/, and no look is hard-coded", async () => {
+  const imports = async file => [...(await readFile(new URL(file, root), "utf8")).matchAll(/^import .*?from "([^"]+)"|^import "([^"]+)"/gm)].map(match => match[1] || match[2]);
+  const registry = (await imports("tests/preview/screens.jsx")).filter(from => !from.startsWith("../../ui/"));
+  assert.deepEqual(registry, ["react", "./ComponentsPage.jsx"]);
+  assert.deepEqual((await imports("tests/preview/ComponentsPage.jsx")).filter(from => !from.startsWith("../../ui/")), ["react"]);
+
+  const tokens = await readFile(new URL("public/tokens.css", root), "utf8");
+  const defined = new Set([...tokens.matchAll(/(--[\w-]+)\s*:/g)].map(match => match[1]));
+  const bad = [];
+  for (const [file, code] of [...await sources("ui/kit/"), ...await sources("tests/preview/")]) {
+    if (!/\.(css|jsx)$/.test(file)) continue;
+    // Popover.jsx is the Web kit that was here before; it is not an Android component.
+    if (file.endsWith("Popover.jsx")) continue;
+    const plain = code.replace(/\/\*[\s\S]*?\*\//g, "");
+    for (const match of plain.matchAll(/#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?)\(|\b(?:white|black)\b(?=\s*[;,)])/g)) bad.push(`${file}: ${match[0]}`);
+    for (const match of plain.matchAll(/var\((--[\w-]+)/g)) if (!defined.has(match[1])) bad.push(`${file}: undefined ${match[1]}`);
+    for (const match of plain.matchAll(/(border(?:-[a-z]+)*-radius|box-shadow)\s*:\s*([^;}]+)/g)) {
+      const allowed = match[1] === "box-shadow" ? /^(var\(--[\w-]+(, none)?\)|none)$/ : /^((var\(--[\w-]+\)|999px|50%|0)(\s+|$))+$/;
+      if (!allowed.test(match[2].trim())) bad.push(`${file}: ${match[1]}: ${match[2]}`);
+    }
+  }
+  assert.deepEqual(bad, []);
+});

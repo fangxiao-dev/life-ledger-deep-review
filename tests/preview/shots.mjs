@@ -14,13 +14,13 @@ const { server, url } = await startPreview({ port: 0 });
 const browser = await chromium.launch({ headless: true, channel: "chromium" });
 await mkdir(out, { recursive: true });
 
-async function open(lang, width, height) {
+async function open(lang, width, height, theme = "light") {
   const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 2 });
   const problems = [];
   page.on("console", message => { if (["error", "warning"].includes(message.type())) problems.push(message.text()); });
   page.on("pageerror", error => problems.push(error.message));
   page.on("request", request => { if (!request.url().startsWith(url) && !request.url().startsWith("data:")) problems.push(`external ${request.url()}`); });
-  await page.goto(`${url}?lang=${lang}`);
+  await page.goto(`${url}?lang=${lang}&theme=${theme}`);
   await page.locator("[data-kit=tabbar]").waitFor();
   return { page, problems };
 }
@@ -43,8 +43,8 @@ async function checkLayout(page) {
   assert.deepEqual(found, { overflow: 0, outside: [], small: [], unnamed: 0, wrapped: 0 });
 }
 
-async function shot(name, lang, width, height, act, counts, fullPage = false) {
-  const { page, problems } = await open(lang, width, height);
+async function shot(name, lang, width, height, act, counts, fullPage = false, theme) {
+  const { page, problems } = await open(lang, width, height, theme);
   await act?.(page);
   await checkLayout(page);
   assert.equal(await page.evaluate(async () => localStorage.length + sessionStorage.length + (await indexedDB.databases()).length), 0, `${name}: no storage`);
@@ -93,6 +93,7 @@ try {
     await shot(`sheet-${at}`, lang, width, 915, openSheet(lang), { "[data-kit=sheet]": 1, "[data-kit=sheet] [data-kit=key]": 16 });
     await shot(`confirm-${at}`, lang, width, 915, openConfirm(lang), { "[data-kit=confirm]": 1, "[data-kit=confirm] button[data-kit]": 2 });
   }
+  await shot("components-zh-412-dark", "zh", 412, 915, null, { "[data-kit=add]": 2 }, true, "dark");
 } finally {
   await browser.close();
   server.close();
