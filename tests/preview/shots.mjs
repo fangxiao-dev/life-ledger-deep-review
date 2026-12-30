@@ -94,6 +94,8 @@ try {
     await shot(`confirm-${at}`, lang, width, 915, openConfirm(lang), { "[data-kit=confirm]": 1, "[data-kit=confirm] button[data-kit]": 2 });
   }
   await shot("components-zh-412-dark", "zh", 412, 915, null, { "[data-kit=add]": 2 }, true, "dark");
+  await shot("sheet-zh-412-dark", "zh", 412, 915, openSheet("zh"), { "[data-kit=sheet]": 1 }, false, "dark");
+  await shot("confirm-zh-412-dark", "zh", 412, 915, openConfirm("zh"), { "[data-kit=confirm]": 1 }, false, "dark");
 } finally {
   await browser.close();
   server.close();
