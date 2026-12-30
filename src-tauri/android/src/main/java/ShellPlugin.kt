@@ -4,6 +4,7 @@ package app.zubinli.lifeledger.shell
 import android.app.Activity
 import android.app.NotificationManager
 import android.content.Context
+import android.content.res.Configuration
 import android.media.AudioManager
 import android.os.Build
 import android.view.HapticFeedbackConstants
@@ -37,7 +38,23 @@ class ShellPlugin(activity: Activity) : Plugin(activity) {
     private var pushed: String? = null
 
     override fun load(webView: WebView) {
-        webView.post { bind(current) }
+        webView.post {
+            followFontScale(webView, current.resources.configuration.fontScale)
+            bind(current)
+        }
+    }
+
+    // The Activity handles configuration changes itself (scripts/android-manifest.mjs), so the WebView is not rebuilt.
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        webView()?.let { followFontScale(it, newConfig.fontScale) }
+        // Insets are handed on in CSS pixels, which a display size change redefines.
+        ViewCompat.requestApplyInsets(current.window.decorView)
+    }
+
+    // What a new WebView does on its own (Chromium's AwSettings: (int) (fontScale * 100)), but it does not follow a
+    // later change by itself. The same rule at start and on a change, so both look alike.
+    private fun followFontScale(web: WebView, fontScale: Float) {
+        web.settings.textZoom = (fontScale * 100).toInt()
     }
 
     override fun onResume(activity: AppCompatActivity) {

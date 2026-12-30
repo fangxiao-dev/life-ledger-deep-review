@@ -109,3 +109,13 @@ test("the Back hook the plugin calls on a replaced Activity is the one the page 
   assert.match(file("ui/android-back-dom.js"), new RegExp(`win\\.${hook} = handler;`));
   assert.match(kotlin, /if \(activity === current\) return/, "never a second callback on the Activity that has Tauri's");
 });
+
+// Without a rebuilt WebView nothing else follows a new system font size.
+test("the text zoom follows the font scale by one rule, at start and on a change", () => {
+  const kotlin = file("src-tauri/android/src/main/java/ShellPlugin.kt");
+  assert.equal(kotlin.match(/textZoom = /g).length, 1);
+  assert.match(kotlin, /web\.settings\.textZoom = \(fontScale \* 100\)\.toInt\(\)/); // AwSettings truncates
+  const body = name => kotlin.slice(kotlin.indexOf(`override fun ${name}(`)).split("\n    }")[0];
+  assert.match(body("load"), /followFontScale\(webView, current\.resources\.configuration\.fontScale\)/);
+  assert.match(body("onConfigurationChanged"), /followFontScale\(it, newConfig\.fontScale\)/);
+});

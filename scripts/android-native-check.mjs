@@ -293,7 +293,8 @@ async function checkHapticRecords(types) {
 }
 
 // Settings changed while the app is in the background, with the Money sheet open and an amount typed. The sheet and
-// the amount must still be there, and Back must still close one layer per press.
+// the amount must still be there, Back must still close one layer per press, and the page must look as it would
+// after a cold start with the same settings.
 const amount = `document.querySelector('#moneySheetRoot.money-open input[name="amount"]')`;
 const accent = () => sh("cmd overlay lookup android android:color/system_accent1_500");
 const CHANGES = {
@@ -317,20 +318,35 @@ async function openMoneySheet() {
   if (keyboardShown()) { sh(BACK); await sleep(1500); }
 }
 
-async function checkChange(name) {
-  await restart();
-  await openMoneySheet();
-  const process = pid();
-  const colour = name === "colours" && accent();
+// A fixed line of text as the page draws it now.
+const look = () => js(`(() => { const line = document.body.appendChild(document.createElement("span"));
+  line.style.cssText = "position:absolute;white-space:nowrap;font:400 16px/1.5 sans-serif";
+  line.textContent = "Hamburgefonstiv 0123456789";
+  const { width, height } = line.getBoundingClientRect(); line.remove();
+  return { width, height, ratio: devicePixelRatio }; })()`);
+const sameLook = (a, b) => Object.keys(a).every(key => Math.abs(a[key] - b[key]) <= a[key] * 0.01);
+
+// Does something while the app is in the background and brings it back.
+async function away(change) {
   sh("input keyevent 3"); // Home
   await sleep(1500);
-  sh(CHANGES[name]());
+  change();
   await sleep(5000);
   sh(`am start -W -n ${APP}/.MainActivity`);
   await sleep(3000);
+  await until("the page", () => js(`!!document.querySelector("#homeDayNote") && !!window.__TAURI__`), 60_000);
+}
+
+async function checkChange(name, saved) {
+  await restart();
+  const before = await look();
+  await openMoneySheet();
+  const process = pid();
+  const colour = name === "colours" && accent();
+  await away(() => sh(CHANGES[name]()));
+  const changed = await look();
   if (name === "colours") expect(accent() !== colour, `${name}: the system colours did change (otherwise nothing is tested)`);
   expect(pid() === process, `${name}: the same process`);
-  await until("the page", () => js(`!!document.querySelector("#homeDayNote") && !!window.__TAURI__`), 60_000);
   const kept = await js(`window.llSamePage === true && ${amount}?.value === "12.34"`);
   expect(kept, `${name}: the sheet and the typed amount are still there`);
   if (!kept) { await sleep(2000); await openMoneySheet(); } // Back has to work on the new page too
@@ -342,13 +358,25 @@ async function checkChange(name) {
   }
   await checkKeyboard(name);
   await checkInsets(name);
+
+  if (name === "fontScale") {
+    expect(Math.abs(changed.width / before.width - 1.3) <= 0.05,
+      `${name}: the text grew with the font size (${before.width} -> ${changed.width})`);
+  }
+  await restart(); // cold, with the setting still changed
+  const cold = await look();
+  expect(sameLook(cold, changed), `${name}: as after a cold start (${JSON.stringify(changed)} vs ${JSON.stringify(cold)})`);
+  await away(() => restoreSettings(saved));
+  const restored = await look();
+  expect(sameLook(before, restored),
+    `${name}: back to how it was once restored (${JSON.stringify(before)} vs ${JSON.stringify(restored)})`);
 }
 
 async function checkChanges() {
   const saved = saveSettings();
   for (const name of Object.keys(CHANGES)) {
     try {
-      await checkChange(name);
+      await checkChange(name, saved);
     } catch (error) {
       expect(false, `${name}: ${error.message}`);
     } finally {
