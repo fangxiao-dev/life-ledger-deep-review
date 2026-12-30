@@ -10,7 +10,7 @@ const withoutAndroid = {
   name: "without-android",
   setup(b) {
     b.onResolve({ filter: /\/android\/AndroidApp\.jsx$/ }, () => ({ path: "AndroidApp", namespace: "without-android" }));
-    b.onLoad({ filter: /./, namespace: "without-android" }, () => ({ contents: "export const AndroidApp = null;" }));
+    b.onLoad({ filter: /./, namespace: "without-android" }, () => ({ contents: "export const AndroidApp = null; export const firstRun = null;" }));
   },
 };
 // offline: no cloud, no updater, no service worker; those branches are compiled out.

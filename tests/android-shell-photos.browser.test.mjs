@@ -1,5 +1,6 @@
 // The photo paths that stay on the device in the Android build (S-shell): add through the real controls, reload,
 // still there. Insight screenshots are not covered: the local edition cannot open the Insights page.
+import { existingUser } from "./helpers/existing-user.mjs";
 import test, { after, before } from "node:test";
 import assert from "node:assert/strict";
 import { join } from "node:path";
@@ -48,6 +49,7 @@ async function onAndroid(run) {
     if (url.hostname !== "127.0.0.1" || url.pathname.startsWith("/api/")) remote.push(request.url());
   });
   await context.route(url => url.hostname !== "127.0.0.1", route => route.fulfill({ contentType: "text/css", body: "" }));
+  await existingUser(context);
   const page = await context.newPage();
   page.on("dialog", dialog => dialog.accept()); // "Delete this photo?"
   page.on("pageerror", error => errors.push(error.message));
