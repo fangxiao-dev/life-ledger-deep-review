@@ -20,6 +20,7 @@ import { text } from "../preview/text.js";
 
 // Takes the place of the Android root in the throwaway build.
 const FIXTURE = `
+export { firstRun } from "./FirstRun.jsx";
 import React, { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { I18nProvider } from "react-aria-components";

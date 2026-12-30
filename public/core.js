@@ -4804,18 +4804,7 @@ var LifeLedgerCore = (() => {
   var LOCAL_EDITION_KEY = "life-ledger-local-edition";
   var LOCAL_EDITION = "2026-10-sample-v6";
   var LOCAL_BACKUP_KEY = "life-ledger-earlier-records";
-  var KEEP_ON_CLEAR = /* @__PURE__ */ new Set([
-    "life-ledger-device-profile",
-    "life-ledger-store-v1",
-    THEME_KEY,
-    "life-ledger-font",
-    LANGUAGE_KEY,
-    LANGUAGE_PREFERENCE_KEY,
-    SIDEBAR_KEY,
-    LOCAL_EDITION_KEY,
-    LOCAL_BACKUP_KEY,
-    "life-ledger-android-display-v1"
-  ]);
+  var KEEP_ON_CLEAR = /* @__PURE__ */ new Set(["life-ledger-device-profile", "life-ledger-store-v1", THEME_KEY, "life-ledger-font", LANGUAGE_KEY, LANGUAGE_PREFERENCE_KEY, SIDEBAR_KEY, LOCAL_EDITION_KEY, LOCAL_BACKUP_KEY, "life-ledger-android-display-v1"]);
   var FOCUS_ACTIVE_KEY = "life-ledger-focus-active" + workspaceSuffix;
   var BACKUP_FORMAT = "life-ledger-backup";
   var BACKUP_SCHEMA_VERSION = 4;
@@ -4888,7 +4877,7 @@ var LifeLedgerCore = (() => {
   });
   var stateStorage = globalThis.LifeLedgerStateStore || globalThis.localStorage;
   function migrateLocalStarterPack(stored) {
-    if (requestedMode === "cloudflare" || cloudBaseConfigured) return stored;
+    if (globalThis.LifeLedgerBlankStart || requestedMode === "cloudflare" || cloudBaseConfigured) return stored;
     if ((stored.meta?.starterPackVersion || 0) >= STARTER_PACK_VERSION) return stored;
     const habits = Array.isArray(stored.habits) ? stored.habits : [];
     const ids = new Set(habits.map((habit) => habit.id));

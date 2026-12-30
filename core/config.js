@@ -17,8 +17,7 @@ export const REMINDER_KEY = "life-ledger-reminder";
 export const RESTORE_SAFETY_KEY = "life-ledger-restore-safety-v1" + workspaceSuffix;
 export const LOCAL_EDITION_KEY = "life-ledger-local-edition", LOCAL_EDITION = "2026-10-sample-v6";
 export const LOCAL_BACKUP_KEY = "life-ledger-earlier-records"; // records found before the sample was shown, restorable in Settings
-export const KEEP_ON_CLEAR = new Set(["life-ledger-device-profile", "life-ledger-store-v1", THEME_KEY, "life-ledger-font", LANGUAGE_KEY, LANGUAGE_PREFERENCE_KEY, SIDEBAR_KEY, LOCAL_EDITION_KEY, LOCAL_BACKUP_KEY,
-  "life-ledger-android-display-v1"]); // Android font size and motion survive "clear this device"
+export const KEEP_ON_CLEAR = new Set(["life-ledger-device-profile", "life-ledger-store-v1", THEME_KEY, "life-ledger-font", LANGUAGE_KEY, LANGUAGE_PREFERENCE_KEY, SIDEBAR_KEY, LOCAL_EDITION_KEY, LOCAL_BACKUP_KEY, "life-ledger-android-display-v1"]);
 export const FOCUS_ACTIVE_KEY = "life-ledger-focus-active" + workspaceSuffix;
 export const BACKUP_FORMAT = "life-ledger-backup";
 export const BACKUP_SCHEMA_VERSION = 4;

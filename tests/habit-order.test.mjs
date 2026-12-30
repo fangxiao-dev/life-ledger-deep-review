@@ -43,6 +43,8 @@ test("legacy public starter habits migrate once without deleting custom habits",
   assert.match(app, /function migrateLocalStarterPack\(/);
   assert.match(app, /legacyCount < 3 \|\| alreadyCurrent/);
   assert.match(app, /customHabits = habits\.filter/);
-  assert.match(app, /habits: \[\.\.\.cloneData\(seed\.habits\), \.\.\.customHabits\]/);
+  assert.match(app, /habits: \[\.\.\.cloneData\(STARTER_HABITS\), \.\.\.customHabits\]/);
+  // The list itself is what a new Web or Mac install starts from; only the Android app starts without it.
+  assert.match(app, /habits: globalThis\.LifeLedgerBlankStart \? \[\] : STARTER_HABITS,/);
   assert.match(app, /requestedMode === "cloudflare"/);
 });
