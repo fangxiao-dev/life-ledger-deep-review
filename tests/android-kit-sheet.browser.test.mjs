@@ -106,8 +106,11 @@ test("the + and confirm-key icons keep at least 3:1 against their buttons in bot
       const light = color => color.match(/[\d.]+/g).slice(0, 3).map(part => part / 255)
         .map(c => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
         .reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);
-      const pair = [light(getComputedStyle(button).backgroundColor), light(getComputedStyle(button.querySelector("svg")).color)];
-      return (Math.max(...pair) + 0.05) / (Math.min(...pair) + 0.05);
+      // A gradient background is checked at every stop; the worst one counts.
+      const style = getComputedStyle(button);
+      const icon = light(getComputedStyle(button.querySelector("svg")).color);
+      const backgrounds = style.backgroundImage.match(/rgba?\([^)]*\)/g) ?? [style.backgroundColor];
+      return Math.min(...backgrounds.map(light).map(back => (Math.max(back, icon) + 0.05) / (Math.min(back, icon) + 0.05)));
     }));
     assert.ok(ratios.every(ratio => ratio >= 3), `${theme}: ${ratios.map(ratio => ratio.toFixed(2))}`);
     await page.close();

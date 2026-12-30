@@ -22,7 +22,7 @@ export async function onAndroid(run, { width = 412, height = 915, lang = "zh", t
   const context = await (await (launched ||= launch())).newContext({ viewport: { width, height }, hasTouch: true });
   try {
     const external = [];
-    // Google Fonts is still asked for by the shared style sheet; TKT-05 removes it. Stubbed here.
+    // The app makes no request to another host; any that happens is recorded and stubbed.
     await context.route(url => url.hostname !== "127.0.0.1", route => {
       external.push(new URL(route.request().url()).hostname);
       return route.fulfill({ contentType: "text/css", body: "" });

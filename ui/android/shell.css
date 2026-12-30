@@ -9,7 +9,7 @@ html { scroll-padding-top: calc(48px + env(safe-area-inset-top, 0px)); }
   border-radius: 999px; background: none; color: var(--ink); }
 .ll-android-gear svg { width: 22px; height: 22px; }
 .ll-android-back-today { min-height: 48px; padding: 0 var(--space-4); border: 1px solid var(--line); border-radius: 999px;
-  background: var(--sage-light); color: var(--sage-dark); font-size: 13px; font-weight: 600; }
+  background: var(--sage-light); color: var(--sage-dark); font-size: calc(13px * var(--font-scale)); font-weight: 600; }
 .ll-android .main-content { padding-top: var(--space-2); padding-bottom: calc(110px + var(--mobile-nav-safe-bottom, 0px)); }
 .ll-android-nav { position: fixed; z-index: 30; left: 0; right: 0; bottom: 0; }
 .ll-android-nav .kit-tabbar { padding-bottom: calc(var(--space-3) + var(--mobile-nav-safe-bottom, 0px)); }

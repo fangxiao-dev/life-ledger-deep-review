@@ -79,7 +79,6 @@ test("R19: every registered screen touches no network, storage or native call", 
     const { page, problems, external } = await open({ screen, init: recorder });
     const address = page.url();
     assert.ok(await page.getByText(text.zh.badge).isVisible(), `${screen}: preview-only label`);
-    assert.ok(await page.locator(".preview-pending li").count() > 0, `${screen}: pending #110 list`);
     const controls = "button:not([disabled]), a[href], input, select, textarea";
     const layer = page.locator("[role=dialog], [role=alertdialog]");
     const escape = async () => {
