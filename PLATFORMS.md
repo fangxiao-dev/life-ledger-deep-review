@@ -25,6 +25,7 @@ Rules:
 
 - Onboarding and first-run guidance, navigation layout, screen layout, gestures and shortcuts, native integrations (Android SAF picker, back button, edge-to-edge insets; macOS shell, traffic lights, updater).
 - Today: platform differences are runtime flags on `<html>` (`data-desktop`, `data-desktop-app`, `data-android-app`) plus media queries, and native code in `src-tauri/src/desktop`, `src-tauri/src/mobile`, `src-tauri/android`, `desktop/`.
+- Set today: only `data-android-app`, written into `index.html` by `scripts/android-prepare.mjs`. `data-desktop` and `data-desktop-app` are documented above but nothing sets them yet. Android values live in `public/tokens.css` under `html[data-android-app]` (dark: `html[data-android-app][data-theme="dark"]`).
 - When a screen's design truly diverges (e.g. a separate Android onboarding), move only that screen into a platform-specific module; leave the rest shared. No up-front restructuring.
 
 ## Platform roles (guides how faces diverge)

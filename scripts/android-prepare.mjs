@@ -75,6 +75,20 @@ export async function prepare(dist = defaultDist, { uiPlugins = [] } = {}) {
   html = replaceExact(html, `\n    <script src="./cloudbase-sync.js?v=${version}"></script>`, "", "index cloudbase");
   await writeFile(resolve(dist, "deployment-mode.js"), LOCAL_MODE_SOURCE);
 
+  // Android looks (tokens.css platform layer): the flag, the display settings and the bundled font are all in
+  // place before the first paint. data-desktop and data-desktop-app are deliberately not set.
+  await cp(resolve(root, "ui/android/static"), resolve(dist, "android"), { recursive: true });
+  html = replaceExact(html, '<html lang="en">', '<html lang="en" data-android-app>', "index html tag");
+  const tokens = `<link rel="stylesheet" href="./tokens.css?v=${version}" />`;
+  html = replaceExact(html, tokens, `<script src="./android/display.js?v=${version}"></script>
+    <link rel="stylesheet" href="./android/fonts.css?v=${version}" />
+    ${tokens}`, "index android head");
+  // The shared sheet asks Google Fonts; the Android product must not.
+  const styles = await readFile(resolve(dist, "styles.css"), "utf8");
+  const fontImport = styles.match(/@import url\("https:\/\/fonts\.googleapis\.com[^"]*"\);\r?\n/g) ?? [];
+  if (fontImport.length !== 1) throw new Error(`google fonts import: expected 1 match, found ${fontImport.length}`);
+  await writeFile(resolve(dist, "styles.css"), styles.replace(fontImport[0], ""));
+
 
 
   // The offline Android build has no cloud: the data core's API address is emptied.

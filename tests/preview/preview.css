@@ -13,5 +13,4 @@ html:not([data-styles="app"]) body { margin: 0; background: var(--paper); color:
 .preview-page > .kit-add, .preview-page > .kit-pill { align-self: flex-start; }
 .preview-amount { display: block; min-height: 56px; margin-bottom: var(--space-2); text-align: center; font-size: 40px; font-weight: 700; overflow-wrap: anywhere; }
 .preview-keypad { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--space-2); }
-.preview-pending { max-width: 480px; margin: 0 auto; padding: 0 var(--space-4) var(--space-4); font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
 }

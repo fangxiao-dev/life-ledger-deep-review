@@ -8,6 +8,7 @@ import { pathToFileURL } from "node:url";
 import { hasPlaywright, playwrightRoot } from "./playwright-resolve.mjs";
 import { serve } from "./helpers/static-server.mjs";
 import { androidDist, assertAndroidDistFresh } from "./helpers/android-dist.mjs";
+import { onAndroid as onPhone, ready } from "./helpers/android-page.mjs";
 import { assertUIBuilt, buildUI } from "../scripts/build-ui.mjs";
 import { prepare, REMOVE_FILES } from "../scripts/android-prepare.mjs";
 
@@ -26,7 +27,7 @@ const { version } = JSON.parse(await readFile(new URL("../package.json", import.
 async function assertStyleSheets(dist) {
   const built = await access(join(dist, "ui/index.css")).then(() => true, () => false);
   assert.deepEqual(styleSheets(await readFile(join(dist, "index.html"), "utf8")),
-    [...await sharedSheets(), ...(built ? [`./ui/index.css?v=${version}`] : [])]);
+    [`./android/fonts.css?v=${version}`, ...await sharedSheets(), ...(built ? [`./ui/index.css?v=${version}`] : [])]);
 }
 
 // Stands in for a style sheet of an Android screen, without writing one into ui/: the Android root "imports" it.
@@ -105,3 +106,73 @@ test("Android style sheets apply on Android and stay out of Web and Mac", { skip
     await rm(dist, { recursive: true, force: true });
   }
 });
+
+const DISPLAY_KEY = "life-ledger-android-display-v1";
+const display = value => ({ init: `localStorage.setItem("${DISPLAY_KEY}", ${JSON.stringify(value)});` });
+const look = page => page.evaluate(() => ({
+  label: parseFloat(getComputedStyle(document.querySelector(".ll-android-nav .kit-tab-label")).fontSize),
+  reduced: document.documentElement.classList.contains("motion-reduced"),
+}));
+
+test("R16: the app starts with the platform values and the bundled font, and asks no other host", { skip: !hasPlaywright }, () => onPhone(async (page, { errors, external }) => {
+  const found = await page.evaluate(async () => {
+    await document.fonts.ready;
+    const style = getComputedStyle(document.documentElement);
+    return {
+      flags: Object.keys(document.documentElement.dataset).filter(name => name.startsWith("android") || name.startsWith("desktop")),
+      paper: style.getPropertyValue("--paper").trim(),
+      fonts: [...document.fonts].filter(face => face.family.includes("Plus Jakarta")).map(face => face.status),
+    };
+  });
+  assert.deepEqual(found, { flags: ["androidApp"], paper: "#f5f6f8", fonts: ["loaded"] });
+  assert.deepEqual([external, errors], [[], []]);
+}));
+
+test("R17: the saved display settings apply at start; missing or broken ones are the defaults", { skip: !hasPlaywright }, async () => {
+  const seen = {};
+  for (const [name, value] of Object.entries({
+    missing: null, broken: "{", nothing: "null",
+    large: JSON.stringify({ fontScale: "large", reducedMotion: false }),
+    reduced: JSON.stringify({ fontScale: "normal", reducedMotion: true }),
+  })) {
+    await onPhone(async (page, { errors }) => {
+      seen[name] = await look(page);
+      if (name === "missing") {
+        // The system setting still wins over reducedMotion: false.
+        await page.evaluate(([key]) => localStorage.setItem(key, JSON.stringify({ reducedMotion: false })), [DISPLAY_KEY]);
+        await page.emulateMedia({ reducedMotion: "reduce" });
+        await page.reload();
+        await ready(page);
+        assert.equal((await look(page)).reduced, true);
+      }
+      assert.deepEqual(errors, []);
+    }, value === null ? {} : display(value));
+  }
+  assert.equal(seen.missing.reduced, false);
+  assert.deepEqual([seen.broken, seen.nothing], [seen.missing, seen.missing]);
+  assert.ok(seen.large.label > seen.missing.label, `${seen.large.label} > ${seen.missing.label}`);
+  assert.equal(seen.large.reduced, false);
+  assert.deepEqual(seen.reduced, { label: seen.missing.label, reduced: true });
+});
+
+for (const lang of ["zh", "en", "de"]) {
+  test(`R5: ${lang}, 360 wide, large text: tab labels stay on one line`, { skip: !hasPlaywright }, () => onPhone(async page => {
+    await page.evaluate(() => document.fonts.ready);
+    const labels = await page.locator(".ll-android-nav .kit-tab-label").evaluateAll(nodes => nodes.map(node => ({
+      lines: node.getClientRects().length,
+      tall: node.getBoundingClientRect().height > 1.8 * parseFloat(getComputedStyle(node).fontSize),
+      over: node.scrollWidth > node.closest(".kit-tab").clientWidth,
+    })));
+    assert.deepEqual(labels, Array(4).fill({ lines: 1, tall: false, over: false }));
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 360);
+  }, { lang, width: 360, ...display(JSON.stringify({ fontScale: "large" })) }));
+}
+
+test("R17: clearing this device keeps the display settings", { skip: !hasPlaywright }, () => onPhone(async page => {
+  const value = JSON.stringify({ fontScale: "large", reducedMotion: true });
+  await page.evaluate(([key, v]) => { localStorage.setItem(key, v); localStorage.setItem("life-ledger-probe", "1"); }, [DISPLAY_KEY, value]);
+  page.on("dialog", dialog => dialog.accept());
+  await page.click(".ll-android-gear");
+  await Promise.all([page.waitForEvent("load"), page.click("#settingsClearLocal")]);
+  assert.deepEqual(await page.evaluate(([key]) => [localStorage.getItem(key), localStorage.getItem("life-ledger-probe")], [DISPLAY_KEY]), [value, null]);
+}));
