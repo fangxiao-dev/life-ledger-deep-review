@@ -9,6 +9,7 @@ import { openSettingsDialog } from "../profile-settings.js";
 import { languageText } from "../i18n.js";
 import { useDay } from "../views/TodayTop.jsx";
 import { ANDROID_TABS } from "../phone-tabs.js";
+import { DemoNotice } from "../shell/DemoNotice.jsx";
 
 const stroke = children => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{children}</svg>;
 const TABS = {
@@ -25,13 +26,21 @@ function addEntry() {
 }
 
 const useShell = () => useSyncExternalStore(shell.subscribe, shell.getSnapshot);
+const tabLabel = (view, lang) => TABS[view].label[{ zh: 0, de: 2 }[lang] ?? 1];
+
+export function AndroidDemoNotice() {
+  const s = useShell();
+  return s.demo ? <DemoNotice s={s} /> : null;
+}
 
 export function AndroidTopBar() {
-  const { view } = useShell();
+  const { view, lang } = useShell();
   const day = useDay("today");
   const settings = languageText("设置", "Settings", "Einstellungen");
   return (
     <header className="ll-android-bar">
+      {/* for screen readers: which page this is */}
+      <h1 className="sr-only">{tabLabel(view, lang)}</h1>
       {view === "today" && day && !day.viewingToday &&
         <button type="button" className="ll-android-back-today" onClick={goToToday}>{languageText("回到今天", "Back to today", "Zurück zu heute")}</button>}
       <button type="button" className="ll-android-gear" id="settingsButton" aria-label={settings} onClick={() => openSettingsDialog()}>
@@ -44,7 +53,6 @@ export function AndroidTopBar() {
 export function AndroidTabBar() {
   const { view, lang } = useShell();
   const { viewingToday = true } = useDay("today") || {};
-  const text = label => label[{ zh: 0, de: 2 }[lang] ?? 1];
   const select = key => {
     if (key === "today" && view === "today" && !viewingToday) goToToday();
     else switchToView(key);
@@ -52,7 +60,7 @@ export function AndroidTabBar() {
   return (
     <div className="ll-android-nav">
       <TabBar label={languageText("主导航", "Main navigation", "Hauptnavigation")} selected={view} onSelect={select}
-        items={ANDROID_TABS.map(key => ({ key, icon: TABS[key].icon, label: text(TABS[key].label) }))}
+        items={ANDROID_TABS.map(key => ({ key, icon: TABS[key].icon, label: tabLabel(key, lang) }))}
         add={{ label: languageText("记一笔", "Add entry", "Eintrag erfassen"), onPress: addEntry }} />
     </div>
   );

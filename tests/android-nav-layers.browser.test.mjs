@@ -80,3 +80,24 @@ test("S17: at the bottom of each page the last control is above the tab bar", { 
   }
   assert.deepEqual(errors, []);
 }));
+
+test("S17: what the old pages scroll to the top stays below the sticky bar", { skip }, () => onAndroid(async (page, { errors }) => {
+  const below = async title => {
+    await page.waitForTimeout(1200); // smooth scrolling
+    const [top, bar] = await page.evaluate(selector => [document.querySelector(selector).getBoundingClientRect().top,
+      document.querySelector(".ll-android-bar").getBoundingClientRect().bottom], title);
+    assert.ok(top >= bar - 1, /* sub-pixel scroll positions */ `${title}: top ${top}, bar ends at ${bar}`);
+  };
+  await openTab(page, "timeline");
+  await page.locator("#timelineView").getByText("日历", { exact: true }).click();
+  await page.locator("#journalCalendarGrid button:not([disabled])", { hasText: /^1$/ }).first().click();
+  await below("#timelineDetail :is(h2, h3)");
+  await openTab(page, "habits");
+  await page.locator("#habitsView .habit-settings-main").nth(1).click();
+  await below("#habitEditorKicker");
+  await openTab(page, "ledger");
+  // The call ui/money-ui.js makes when it jumps to the list.
+  await page.evaluate(() => document.querySelector("#moneyListCard").scrollIntoView({ block: "start" }));
+  await below("#moneyListCard :is(h2, h3)");
+  assert.deepEqual(errors, []);
+}));

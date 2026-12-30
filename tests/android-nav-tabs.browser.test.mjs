@@ -34,6 +34,21 @@ test("R5: Android has its own fixed tabs; a saved page order and a core default 
   assert.deepEqual(errors, []);
 }));
 
+test("each tab has one screen-reader heading naming it, in the current language, outside the layout", { skip }, async () => {
+  for (const [lang, labels] of Object.entries(LABELS)) {
+    await onAndroid(async (page, { errors }) => {
+      for (const [index, view] of TABS.entries()) {
+        await openTab(page, view);
+        await page.waitForFunction(() => !document.querySelector("#ledgerView.active") || document.querySelector(".money-title"));
+        assert.deepEqual(await page.locator("h1").allTextContents(), [labels[index]], `${lang} ${view}`);
+      }
+      const size = await page.evaluate(() => [document.querySelector("h1").offsetWidth, document.querySelector(".ll-android-bar").offsetHeight]);
+      assert.deepEqual(size, [1, 48]);
+      assert.deepEqual(errors, []);
+    }, { lang });
+  }
+});
+
 test("“+” opens the old quick entry on the Money page", { skip }, () => onAndroid(async (page, { errors }) => {
   await page.locator(".ll-android-nav .kit-add").click();
   await page.waitForFunction(() => document.body.dataset.activeView === "ledger" && document.querySelector("#moneySheetRoot.money-open"));

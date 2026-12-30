@@ -8,7 +8,7 @@ import { TodayView } from "../views/Today.jsx";
 import { TimelineView } from "../views/Timeline.jsx";
 import { LedgerView } from "../views/Ledger.jsx";
 import { HabitsView } from "../views/Habits.jsx";
-import { AndroidTopBar, AndroidTabBar } from "./AndroidNav.jsx";
+import { AndroidTopBar, AndroidTabBar, AndroidDemoNotice } from "./AndroidNav.jsx";
 import "./shell.css";
 
 // The four old pages stay mounted (start-up code looks for their nodes); no desktop sidebar, top bar or pages.
@@ -19,6 +19,7 @@ export function AndroidApp() {
       <div className="ll-android">
         <AndroidTopBar />
         <main className="main-content">
+          <AndroidDemoNotice />
           <TodayView />
           <TimelineView />
           <LedgerView />

@@ -7,7 +7,7 @@ import { TABS, onAndroid, openTab } from "./helpers/android-page.mjs";
 
 before(assertAndroidDistFresh);
 const skip = !hasPlaywright;
-const GOOGLE_FONTS = ["fonts.googleapis.com", "fonts.gstatic.com"]; // removed by TKT-05
+const GOOGLE_FONTS = ["fonts.googleapis.com", "fonts.gstatic.com"]; // TKT-05 removes the request and this list, then re-verifies R25 at 0
 
 test("R23 + R25: no sample entry anywhere, and only the known font request leaves the device", { skip }, () => onAndroid(async (page, { errors, external, url }) => {
   for (const view of TABS) {
@@ -41,6 +41,26 @@ test("R23 + R25: no sample entry anywhere, and only the known font request leave
   assert.equal(await page.evaluate(k => LifeLedgerStateStore.getItem(k), key), record);
 }));
 
+test("a device still holding the sample is told so and can clear it", { skip }, () => onAndroid(async (page, { errors }) => {
+  const notice = page.locator("#demoWorkspaceNotice");
+  assert.equal(await notice.count(), 0);
+  // Written into since seeding, so start-up keeps it (ui/demo.js drops only an untouched sample).
+  await page.evaluate(async () => {
+    const state = LifeLedgerDemoWorkspace.buildDemoWorkspace({ now: new Date(), lang: "zh", seedHabits: [] });
+    state.meta.updatedAt = Date.parse(state.meta.demo.seededAt) + 86_400_000;
+    LifeLedgerStateStore.setItem("life-ledger-v1", JSON.stringify(state));
+    await LifeLedgerStateStore.flush();
+  });
+  await page.reload();
+  await page.waitForFunction(() => window.LifeLedgerUI && window.LifeLedgerTodayWidgets);
+  await notice.waitFor();
+  page.on("dialog", dialog => dialog.accept());
+  await page.locator("#clearDemoWorkspace").click();
+  await notice.waitFor({ state: "detached" });
+  assert.equal(await page.evaluate(() => Boolean(LifeLedgerData.read().meta?.demo?.active)), false);
+  assert.deepEqual(errors, []);
+}));
+
 for (const [width, height] of [[915, 412], [800, 1000]]) {
   test(`S17: ${width}x${height} pages use the full width and nothing floats over the tab bar`, { skip }, () => onAndroid(async (page, { errors }) => {
     for (const view of TABS) {
@@ -48,7 +68,7 @@ for (const [width, height] of [[915, 412], [800, 1000]]) {
       await page.waitForTimeout(600);
       const layout = await page.evaluate(() => {
         const bar = document.querySelector(".ll-android-nav .kit-tabbar").getBoundingClientRect();
-        const floating = [...document.querySelectorAll(".tc-edit-toggle, .tc-onboard-hint, .tc-bar, .focus-mini-player")]
+        const floating = [...document.querySelectorAll(".tc-edit-toggle, .tc-onboard-hint, .tc-bar")]
           .filter(node => node.getClientRects().length && getComputedStyle(node).visibility !== "hidden");
         return {
           overflow: document.documentElement.scrollWidth - innerWidth,

@@ -5,7 +5,7 @@ import { shell, shellActions } from "../shell-store.js";
 import { changeLanguage, goToToday, saveModeClicked } from "../page-events.js";
 import { jumpToMonth } from "../today-actions.js";
 import { openSettingsDialog } from "../profile-settings.js";
-import { resetPreviewDemoWorkspace, clearDemoWorkspace } from "../demo.js";
+import { DemoNotice } from "./DemoNotice.jsx";
 import { restartClass } from "../motion.js";
 
 const FLAGS = { zh: "🇨🇳", de: "🇩🇪", en: "🇬🇧" };
@@ -97,15 +97,7 @@ export function Topbar() {
           <button className="primary-button" id="todayButton" onClick={goToToday}>{t("todayButton")}</button>
         </div>
       </header>
-      <aside className="demo-workspace-notice" id="demoWorkspaceNotice" hidden={!s.demo} aria-live="polite">
-        <p id="demoWorkspaceNoticeText">{s.demo ? s.demoMessage : ""}</p>
-        <div className="demo-workspace-actions">
-          <button className="secondary-button" id="demoPreviewReset" type="button" hidden={!s.demoPreview}
-            aria-label={s.demoReset || undefined} onClick={() => resetPreviewDemoWorkspace()}>{s.demoReset}</button>
-          <button className="secondary-button" id="clearDemoWorkspace" type="button" aria-label={s.demoClear || undefined}
-            onClick={() => clearDemoWorkspace()}>{s.demoClear}</button>
-        </div>
-      </aside>
+      <DemoNotice s={s} />
     </>
   );
 }

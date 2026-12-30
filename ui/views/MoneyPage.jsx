@@ -1,6 +1,7 @@
 // Money page body, converted 1:1 from the HTML strings + bind() of ui/money-ui.js (2026-12-25): same DOM, classes
 // and data-* hooks, so money.css and the tests keep working. Sheets (entry, edit, recurring, settings, import,
 // review, icon picker) are still the string versions in money-ui.js and are opened from here.
+/* global __LL_ANDROID__ */
 import { useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
@@ -86,11 +87,12 @@ export function TxRow({ ledger, tx }) {
 }
 
 function Header({ ym, isCurrent }) {
+  const Title = __LL_ANDROID__ ? "h2" : "h1"; // Android's one h1 is the shell's
   const go = d => { resetDrill(); const ym0 = today().slice(0, 7); navNow().setMonth(d === 0 ? ym0 : core().shiftYm(navNow().month, d)); };
   return (
     <header className="money-head">
       <div><span className="kicker">{t("每一笔，都知道去了哪里", "Every euro, accounted for", "Jeder Euro, nachvollziehbar")}</span>
-        <h1 className="money-title">{monthLabel(ym)}</h1>
+        <Title className="money-title">{monthLabel(ym)}</Title>
         <p className="money-lede">{t("收入、支出与固定开销，一屏看清；点任意类别或日期查看明细。", "Income, spending and fixed costs at a glance — tap any category or day for details.", "Einnahmen, Ausgaben und Fixkosten auf einen Blick – Kategorie oder Tag antippen für Details.")}</p></div>
       <div className="money-head-actions">
         <div className="money-nav"><button className="icon-button" type="button" data-month="-1" aria-label={t("上个月", "Previous month", "Vormonat")} onClick={() => go(-1)}>‹</button><button className="secondary-button" type="button" data-month="0" aria-current={isCurrent ? "true" : undefined} onClick={() => go(0)}>{t("本月", "This month", "Dieser Monat")}</button><button className="icon-button" type="button" data-month="1" disabled={isCurrent} aria-label={t("下个月", "Next month", "Nächster Monat")} onClick={() => go(1)}>›</button></div>
