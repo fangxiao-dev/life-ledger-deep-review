@@ -8915,7 +8915,8 @@ var LifeLedgerCore = (() => {
         try {
           layer = resolveBack(...read(), stuck);
           if (!layer) continue;
-          await (layer === HOME ? goHome() : layer.close());
+          const result = layer === HOME ? goHome() : layer.close();
+          Promise.resolve(result).catch((error) => console.warn("Android Back", error));
           for (let i = 0; i < 6 && isOpen(layer.key); i++) await wait();
           if (isOpen(layer.key)) stuck.add(layer.key);
         } catch (error) {

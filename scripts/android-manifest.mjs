@@ -69,9 +69,33 @@ function addRemovalMarkers(xml) {
   return next.replace(/(<manifest\b[^>]*>)/, `$1\n${markers}`);
 }
 
+// A recreated Activity gets a new WebView: the page reloads and what was typed but not saved is gone. So every
+// change that can be declared is (android.R.attr.configChanges of SDK 36, the compile SDK; the values are
+// android.content.pm.ActivityInfo's CONFIG_ bits). Older systems ignore the bits they do not know. assetsPaths
+// (new wallpaper colours and other resource overlays) only takes effect from Android 16 (API 36).
+export const HANDLED_CONFIG_CHANGES = {
+  mcc: 0x1, mnc: 0x2, locale: 0x4, touchscreen: 0x8, keyboard: 0x10, keyboardHidden: 0x20, navigation: 0x40,
+  orientation: 0x80, screenLayout: 0x100, uiMode: 0x200, screenSize: 0x400, smallestScreenSize: 0x800, density: 0x1000,
+  layoutDirection: 0x2000, colorMode: 0x4000, grammaticalGender: 0x8000, fontWeightAdjustment: 0x10000000,
+  fontScale: 0x40000000, assetsPaths: 0x80000000,
+};
+
+export const MAIN_ACTIVITY = /<activity\b[^>]*android:name="[^"]*\bMainActivity"[^>]*>/;
+
+function keepMainActivity(xml) {
+  return xml.replace(MAIN_ACTIVITY, (tag) => {
+    const found = tag.match(/android:configChanges="([^"]*)"/);
+    if (!found) throw new Error("MainActivity has no android:configChanges to extend");
+    const values = found[1].split("|");
+    const missing = Object.keys(HANDLED_CONFIG_CHANGES).filter((value) => !values.includes(value));
+    return tag.replace(found[0], `android:configChanges="${[...values, ...missing].join("|")}"`);
+  });
+}
+
 export function patchManifest(xml) {
   let next = FORBIDDEN_PERMISSIONS.reduce(stripPermission, xml);
   next = addRemovalMarkers(next);
+  next = keepMainActivity(next);
   if (!/<application\b/.test(next)) throw new Error("manifest has no application tag");
   next = next.replace(/<application\b([^>]*?)(\/?)>/g, (_full, attrs, slash) => {
     let updated = attrs.replace(/\s*\/\s*$/, "");
@@ -109,10 +133,13 @@ async function manifestPaths(projectRoot) {
 export async function patchProject(projectRoot) {
   const manifests = await manifestPaths(projectRoot);
   if (!manifests.length) throw new Error(`no AndroidManifest.xml under ${projectRoot}`);
+  let mainActivity = false;
   for (const path of manifests) {
     const patched = patchManifest(await readFile(path, "utf8"));
+    mainActivity ||= MAIN_ACTIVITY.test(patched);
     await writeFile(path, patched);
   }
+  if (!mainActivity) throw new Error(`no MainActivity in the manifests under ${projectRoot}`);
   const rulesPath = join(projectRoot, "app/src/main/res/xml/life_ledger_backup_rules.xml");
   await mkdir(dirname(rulesPath), { recursive: true });
   await writeFile(rulesPath, BACKUP_RULES_XML);

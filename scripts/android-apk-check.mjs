@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ANDROID_TEST_ID, evaluateApkDumps } from "./android-manifest.mjs";
+import { ANDROID_TEST_ID, evaluateApkDumps, HANDLED_CONFIG_CHANGES } from "./android-manifest.mjs";
 import { BACKUP_PLUGIN_CLASS, SHELL_PLUGIN_CLASS } from "./android-prepare.mjs";
 
 // Every permission the APK may name, as `aapt2 dump permissions` prints it for the build of 6d2c061.
@@ -17,6 +17,16 @@ export function evaluatePermissionBaseline(dump, applicationId = ANDROID_TEST_ID
     ...found.filter((line) => !expected.includes(line)).map((line) => `not in the permission baseline: ${line}`),
     ...expected.filter((line) => !found.includes(line)).map((line) => `missing from the permission baseline: ${line}`),
   ];
+}
+
+export function evaluateActivityConfigChanges(xmltree) {
+  const activity = xmltree.split(/^\s*E: /m).find((block) =>
+    block.startsWith("activity ") && /android:name\([^)]*\)="[^"]*\.MainActivity"/.test(block));
+  const value = activity?.match(/android:configChanges\([^)]*\)=(?:\(type 0x11\))?(0x[0-9a-fA-F]+)/)?.[1];
+  if (!value) return ["MainActivity has no readable android:configChanges"];
+  return Object.entries(HANDLED_CONFIG_CHANGES)
+    .filter(([, bit]) => !(Number(value) & bit))
+    .map(([name]) => `MainActivity is recreated on a ${name} change (android:configChanges=${value})`);
 }
 
 export function findBackupRulesPath(resourcesDump) {
@@ -79,6 +89,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const errors = [
     ...evaluateApkDumps({ packageName, permissions, xmltree, rules: rulesDump.stdout, expectedPackage }),
     ...evaluatePermissionBaseline(permissions, expectedPackage),
+    ...evaluateActivityConfigChanges(xmltree),
     ...evaluateBackupPluginClass(classTree.stdout),
     ...evaluateShellPluginClass(classTree.stdout),
   ];

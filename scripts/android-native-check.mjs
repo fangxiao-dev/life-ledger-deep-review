@@ -1,6 +1,6 @@
 // Checks the native shell on a booted emulator that already has the app installed (debug or test-signed build,
 // its WebView open to debugging). It starts no emulator. The system settings it changes are put back at the end.
-//   node scripts/android-native-check.mjs [R7 R8 R15]
+//   node scripts/android-native-check.mjs [R7 R8 R15 recreate]
 // env: ADB or ANDROID_HOME, APP_ID (default: the test id), OUT (folder for screenshots).
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -10,10 +10,11 @@ import { ANDROID_TEST_ID } from "./android-manifest.mjs";
 const ADB = process.env.ADB || join(process.env.ANDROID_HOME || "", "platform-tools", "adb");
 const APP = process.env.APP_ID || ANDROID_TEST_ID;
 const OUT = process.env.OUT;
-const TOTAL_TIMEOUT = 10 * 60_000;
+const TOTAL_TIMEOUT = 20 * 60_000;
 const NAVBAR = "com.android.internal.systemui.navbar.";
 const DND = { 0: "off", 1: "priority", 2: "none", 3: "alarms" };
 const RINGER = { 0: "SILENT", 1: "VIBRATE", 2: "NORMAL" };
+const THEME = "theme_customization_overlay_packages";
 
 const adb = (...args) => execFileSync(ADB, args, { maxBuffer: 64e6, timeout: 60_000 });
 const sh = command => adb("shell", command).toString().trim();
@@ -94,11 +95,19 @@ function saveSettings() {
     zen: sh("settings get global zen_mode"),
     autoRotate: sh("settings get system accelerometer_rotation"),
     rotation: sh("settings get system user_rotation"),
+    fontScale: sh("settings get system font_scale"),
+    density: sh("wm density").match(/Override density: (\d+)/)?.[1] ?? "reset",
+    haptics: sh("settings get system haptic_feedback_enabled"),
+    fontWeight: sh("settings get secure font_weight_adjustment"),
+    theme: sh(`settings get secure ${THEME}`),
   };
 }
 
+const put = (table, name, value) =>
+  (value === "null" ? `settings delete ${table} ${name}` : `settings put ${table} ${name} '${value}'`);
+
 function restoreSettings(saved) {
-  const system = (name, value) => (value === "null" ? `settings delete system ${name}` : `settings put system ${name} ${value}`);
+  const system = (name, value) => put("system", name, value);
   const commands = [
     saved.navbar && `cmd overlay enable-exclusive --category ${saved.navbar}`,
     "cmd notification set_dnd off",
@@ -106,6 +115,11 @@ function restoreSettings(saved) {
     DND[saved.zen] && `cmd notification set_dnd ${DND[saved.zen]}`,
     system("user_rotation", saved.rotation),
     system("accelerometer_rotation", saved.autoRotate),
+    system("font_scale", saved.fontScale),
+    `wm density ${saved.density}`,
+    system("haptic_feedback_enabled", saved.haptics),
+    put("secure", "font_weight_adjustment", saved.fontWeight),
+    put("secure", THEME, saved.theme),
   ];
   for (const command of commands.filter(Boolean)) {
     try { sh(command); } catch (error) { console.error(`could not restore: ${command}: ${error.message}`); }
@@ -263,8 +277,90 @@ async function backAfterReload() {
   await leaves("after closing them again");
 }
 
+// The system's own list of vibrations is the only trace a haptic leaves; a device without a vibrator has none.
+async function checkHapticRecords(types) {
+  if (!sh("cmd vibrator_manager list || true")) {
+    console.log("note R8: no vibrator here, so whether anything is felt is NOT checked (names: tests/android-native.test.mjs)");
+    return;
+  }
+  sh("settings put system haptic_feedback_enabled 1");
+  const records = () => sh("dumpsys vibrator_manager").split(APP).length - 1;
+  const before = records();
+  for (const kind of types) await invoke("android_haptic", { kind });
+  await sleep(1500);
+  const after = records();
+  expect(after > before, `R8: the system recorded the app's haptics (${before} -> ${after} mentions)`);
+}
+
+// Settings changed while the app is in the background, with the Money sheet open and an amount typed. The sheet and
+// the amount must still be there, and Back must still close one layer per press.
+const amount = `document.querySelector('#moneySheetRoot.money-open input[name="amount"]')`;
+const accent = () => sh("cmd overlay lookup android android:color/system_accent1_500");
+const CHANGES = {
+  density: () => `wm density ${Math.round(Number(sh("wm density").match(/(\d+)\s*$/)[1]) * 1.15)}`,
+  fontScale: () => "settings put system font_scale 1.3",
+  fontWeight: () => "settings put secure font_weight_adjustment 300",
+  // New system colours, as a new wallpaper brings them. Before Android 16 the system recreates the Activity for
+  // this whatever the manifest says: the sheet check is then red, and what follows checks the reconnection.
+  colours: () => `settings put secure ${THEME} '${JSON.stringify({
+    "android.theme.customization.color_source": "preset",
+    "android.theme.customization.system_palette": "B3261E",
+    "android.theme.customization.accent_color": "B3261E",
+    "android.theme.customization.theme_style": "VIBRANT",
+  })}'`,
+};
+
+async function openMoneySheet() {
+  await click(".ll-android-nav .kit-tab:nth-child(2)");
+  await click("#ledgerView [data-money-add]");
+  await js(`${amount}.value = "12.34"; window.llSamePage = true`);
+  if (keyboardShown()) { sh(BACK); await sleep(1500); }
+}
+
+async function checkChange(name) {
+  await restart();
+  await openMoneySheet();
+  const process = pid();
+  const colour = name === "colours" && accent();
+  sh("input keyevent 3"); // Home
+  await sleep(1500);
+  sh(CHANGES[name]());
+  await sleep(5000);
+  sh(`am start -W -n ${APP}/.MainActivity`);
+  await sleep(3000);
+  if (name === "colours") expect(accent() !== colour, `${name}: the system colours did change (otherwise nothing is tested)`);
+  expect(pid() === process, `${name}: the same process`);
+  await until("the page", () => js(`!!document.querySelector("#homeDayNote") && !!window.__TAURI__`), 60_000);
+  const kept = await js(`window.llSamePage === true && ${amount}?.value === "12.34"`);
+  expect(kept, `${name}: the sheet and the typed amount are still there`);
+  if (!kept) { await sleep(2000); await openMoneySheet(); } // Back has to work on the new page too
+  for (const left of [1, 0]) {
+    sh(BACK);
+    await sleep(1500);
+    expect(inFront() && pid() === process && await layersOpen() === left,
+      `${name}: one press closes one layer (${await layersOpen()} left, want ${left})`);
+  }
+  await checkKeyboard(name);
+  await checkInsets(name);
+}
+
+async function checkChanges() {
+  const saved = saveSettings();
+  for (const name of Object.keys(CHANGES)) {
+    try {
+      await checkChange(name);
+    } catch (error) {
+      expect(false, `${name}: ${error.message}`);
+    } finally {
+      restoreSettings(saved);
+      await sleep(3000);
+    }
+  }
+}
+
 // Later tickets add their rules here.
 const suites = {
+
   async R7() {
     await backOneByOne();
     await backInARow("three-at-once", "input keyevent 4 4 4");
@@ -275,8 +371,10 @@ const suites = {
 
   async R8() {
     await restart();
-    for (const kind of ["CONTEXT_CLICK", "CONFIRM", "CLOCK_TICK", "TEXT_HANDLE_MOVE", "KEYBOARD_TAP", "REJECT",
-      "GESTURE_THRESHOLD_ACTIVATE"]) {
+    const types = ["CONTEXT_CLICK", "CONFIRM", "CLOCK_TICK", "TEXT_HANDLE_MOVE", "KEYBOARD_TAP", "REJECT",
+      "GESTURE_THRESHOLD_ACTIVATE"];
+    await checkHapticRecords(types);
+    for (const kind of types) {
       const error = await invoke("android_haptic", { kind }).then(() => null, failure => failure.message);
       expect(!error, `R8: haptic ${kind} returns${error ? ` (${error})` : ""}`);
     }
@@ -304,6 +402,9 @@ const suites = {
       await rotate(0);
     }
   },
+
+  // A rule of its own: each configuration change restores the settings itself.
+  recreate: checkChanges,
 };
 
 const wanted = process.argv.slice(2);
@@ -315,6 +416,7 @@ if (unknown.length) {
 }
 
 const saved = saveSettings();
+console.log(`saved settings, restored at the end: ${JSON.stringify(saved)}`);
 let restored = false;
 function finish(code) {
   if (!restored) {

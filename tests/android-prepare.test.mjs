@@ -16,6 +16,7 @@ import {
 } from "../scripts/android-manifest.mjs";
 import {
   BASELINE_PERMISSIONS,
+  evaluateActivityConfigChanges,
   evaluateBackupPluginClass,
   evaluatePermissionBaseline,
   evaluateShellPluginClass,
@@ -59,7 +60,7 @@ const SAMPLE_MANIFEST = `<?xml version="1.0" encoding="utf-8"?>
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:usesCleartextTraffic="\${usesCleartextTraffic}">
-        <activity android:name=".MainActivity" android:exported="true" />
+        <activity android:configChanges="orientation|uiMode" android:name=".MainActivity" android:exported="true" />
     </application>
 </manifest>
 `;
@@ -226,6 +227,41 @@ test("apk dump check fails closed on internet and passes a patched manifest dump
   assert.equal(packageErrors(releaseDump).length, 1);
   assert.deepEqual(evaluateApkDumps({ ...releaseDump, expectedPackage: releaseId }), []);
   assert.equal(packageErrors({ ...releaseDump, packageName: `${releaseId}.androidtest`, expectedPackage: releaseId }).length, 1);
+});
+
+test("MainActivity keeps running through every configuration change it can declare", async () => {
+  const patched = patchManifest(SAMPLE_MANIFEST);
+  const [, declared] = patched.match(/android:configChanges="([^"]*)" android:name="\.MainActivity"/);
+  assert.deepEqual(declared.split("|").slice(0, 2), ["orientation", "uiMode"], "what was there stays in front");
+  assert.deepEqual(declared.split("|").sort(), [
+    "assetsPaths", "colorMode", "density", "fontScale", "fontWeightAdjustment", "grammaticalGender", "keyboard",
+    "keyboardHidden", "layoutDirection", "locale", "mcc", "mnc", "navigation", "orientation", "screenLayout",
+    "screenSize", "smallestScreenSize", "touchscreen", "uiMode",
+  ]);
+  assert.equal(patchManifest(patched), patched);
+  const without = SAMPLE_MANIFEST.replace('android:configChanges="orientation|uiMode" ', "");
+  assert.throws(() => patchManifest(without), /no android:configChanges/);
+
+  const dir = await mkdtemp(join(tmpdir(), "ll-android-activity-"));
+  try {
+    await mkdir(join(dir, "app/src/main"), { recursive: true });
+    await writeFile(join(dir, "app/src/main/AndroidManifest.xml"), SAMPLE_MANIFEST.replace(".MainActivity", ".Other"));
+    await assert.rejects(patchProject(dir), /no MainActivity/);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+
+  const tree = (value) => [
+    "      E: activity (line=31)",
+    '        A: http://schemas.android.com/apk/res/android:name(0x01010003)="app.zubinli.lifeledger.MainActivity" (Raw: "x")',
+    `        A: http://schemas.android.com/apk/res/android:configChanges(0x0101001f)=${value}`,
+    "          E: intent-filter (line=37)",
+  ].join("\r\n");
+  assert.deepEqual(evaluateActivityConfigChanges(tree("0xd000ffff")), []);
+  assert.deepEqual(evaluateActivityConfigChanges(tree("(type 0x11)0xd000ffff")), []);
+  assert.equal(evaluateActivityConfigChanges(tree("0x00000fb4")).length, 11); // what the build of 6d2c061 has
+  assert.match(evaluateActivityConfigChanges(tree("0x5000ffff")).join(), /^[^,]*assetsPaths[^,]*$/);
+  assert.equal(evaluateActivityConfigChanges("").length, 1);
 });
 
 test("apk permissions must equal the baseline, one more or one less fails", () => {

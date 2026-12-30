@@ -116,3 +116,31 @@ test("S17: 1280 wide: the Money page's sticky right column stays below the top b
   assert.ok(top >= bar - 1, `the column starts at ${top}, the bar ends at ${bar}`);
   assert.deepEqual(errors, []);
 }, { width: 1280, height: 800 }));
+
+test("R15: the day drawer stays clear of a status bar and a three-button bar", { skip }, () => onAndroid(async (page, { errors }) => {
+  // What native.js sets for a 52px status bar and a 48px three-button bar, at the bottom or (landscape) on the right.
+  const bars = values => page.evaluate(set => {
+    for (const [name, value] of Object.entries(set)) document.documentElement.style.setProperty(name, value);
+  }, values);
+  await page.evaluate(() => LifeLedgerData.update(data => { data.logs["2026-01-02"] = { completed: [], note: "占位", mood: "很好" }; }));
+  await openTab(page, "timeline");
+  const closed = () => page.evaluate(() => document.querySelector("#dayDrawer").getBoundingClientRect().left - innerWidth);
+  for (const [bottom, right] of [[48, 0], [0, 48]]) {
+    await bars({ "--ll-safe-top": "52px", "--mobile-nav-safe-bottom": `${bottom}px`, "--ll-safe-right": `${right}px` });
+    await page.waitForTimeout(600); // a closed drawer slides to its new place
+    assert.ok(await closed() >= 0, `the closed drawer is off screen (${await closed()})`);
+    await page.locator("[data-feed-open]").first().click();
+    await page.locator("#dayDrawer.open").waitFor();
+    await page.waitForTimeout(600); // slide in
+    const box = await page.evaluate(() => {
+      const rect = selector => document.querySelector(selector).getBoundingClientRect();
+      return { close: rect("#closeDrawer"), done: rect("#dayDrawer > footer button"), width: innerWidth, height: innerHeight };
+    });
+    assert.ok(box.close.top >= 52, `the close button starts at ${box.close.top}`);
+    assert.ok(box.done.bottom <= box.height - bottom, `the footer button ends at ${box.done.bottom} of ${box.height}`);
+    assert.ok(box.done.right <= box.width - right && box.close.right <= box.width - right, "both left of the side bar");
+    await page.locator("#closeDrawer").click();
+    await page.waitForTimeout(600);
+  }
+  assert.deepEqual(errors, []);
+}));

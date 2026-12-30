@@ -62,8 +62,9 @@ export function resolveBack(layers, view, stuck = new Set()) {
 
 // `listen(handler)` registers the native listener and resolves to { unregister() }; `read()` returns [layers, view];
 // call sync() whenever layers may have changed. Presses that arrive while a layer is closing are counted and handled
-// one at a time, and the listener stays up until they are done. close() only asks a layer to close, so one still
-// open after six waits (300ms) refused and is stuck.
+// one at a time, and the listener stays up until they are done. close() only asks a layer to close and what it
+// returns is not waited for, so a promise that never settles cannot hold Back: a layer still open after six waits
+// (300ms) refused and is stuck.
 export function createBackController({ listen, read, goHome, wait = (ms = 50) => new Promise(resolve => setTimeout(resolve, ms)) }) {
   const stuck = new Set();
   let listener = null, updating = false, released = false, pending = 0;
@@ -107,7 +108,8 @@ export function createBackController({ listen, read, goHome, wait = (ms = 50) =>
       try {
         layer = resolveBack(...read(), stuck);
         if (!layer) continue; // pressed after the last layer closed, before unregister() landed
-        await (layer === HOME ? goHome() : layer.close());
+        const result = layer === HOME ? goHome() : layer.close();
+        Promise.resolve(result).catch(error => console.warn("Android Back", error));
         for (let i = 0; i < 6 && isOpen(layer.key); i++) await wait();
         if (isOpen(layer.key)) stuck.add(layer.key);
       } catch (error) {

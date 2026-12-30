@@ -1,6 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { haptic, onInsets, ringerMode, startNative } from "../ui/android/native.js";
+import { MOTION } from "../ui/kit/motion.js";
+
+const file = path => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const INSETS = { top: 52, right: 0, bottom: 24, left: 0, keyboard: 0 };
@@ -82,4 +86,26 @@ test("insets become CSS variables and the focused field is scrolled into view ab
   assert.equal(scrolled, 2);
   page.push(INSETS);
   assert.ok(!page.classes.has("ll-keyboard-open"));
+});
+
+// A wrong name anywhere on the way is silent on the device: the plugin answers, and nothing is felt.
+test("every haptic the kit uses has its branch in the plugin, under the names Rust sends", () => {
+  const kotlin = file("src-tauri/android/src/main/java/ShellPlugin.kt");
+  const branches = kotlin.slice(kotlin.indexOf("fun haptic("), kotlin.indexOf("fun ringerMode("));
+  const used = new Set(Object.values(MOTION).flatMap(motion => Object.values(motion.haptic)));
+  assert.ok(used.size >= 5);
+  for (const type of used) {
+    assert.match(branches, new RegExp(`"${type}" ->[^"]*?HapticFeedbackConstants\\.${type}\\b`), type);
+  }
+  const rust = file("src-tauri/src/mobile/shell.rs");
+  const [, key] = rust.match(/call\(shell, "haptic", json!\(\{ "(\w+)": kind \}\)\)/);
+  assert.match(kotlin, new RegExp(`class HapticArgs \\{\\s*var ${key}: String`));
+  assert.match(branches, new RegExp(`parseArgs\\(HapticArgs::class\\.java\\)\\.${key}\\)`));
+});
+
+test("the Back hook the plugin calls on a replaced Activity is the one the page sets", () => {
+  const kotlin = file("src-tauri/android/src/main/java/ShellPlugin.kt");
+  const [, hook] = kotlin.match(/typeof window\.(\w+) === 'function' && \(window\.\1\(\), true\)/);
+  assert.match(file("ui/android-back-dom.js"), new RegExp(`win\\.${hook} = handler;`));
+  assert.match(kotlin, /if \(activity === current\) return/, "never a second callback on the Activity that has Tauri's");
 });

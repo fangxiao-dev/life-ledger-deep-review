@@ -117,6 +117,8 @@ Then check the parts that touch the system. "No error" is not a pass for any of 
 
 With the app installed in a booted emulator, `node scripts/android-native-check.mjs` checks Back, haptics, the ringer mode, the insets and the keyboard, and puts the system settings it changed back.
 
+Known limitation: on Android 12 to 15 new wallpaper colours (any system resource overlay) recreate the Activity, and no manifest entry stops that (`assetsPaths` is from Android 16). The shell plugin reconnects Back and the insets, but the page reloads, so unsaved input in the old sheets is lost. All other configuration changes are handled by the running Activity (`scripts/android-manifest.mjs`).
+
 For page errors, forward the debug WebView and open `chrome://inspect` in Chrome:
 
 ```bash

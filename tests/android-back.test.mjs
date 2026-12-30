@@ -48,7 +48,7 @@ test("R9: within a level the later opened closes first", () => {
 // The native side as app.tauri.AppPlugin does it: with a listener Back only raises the event, without one the
 // system default runs (the app leaves). register/unregister resolve later, like the real IPC round trip.
 function rig(names = [], view = "today") {
-  const state = { layers: [], view, refuse: new Set(), registrations: 0, failListen: 0, failRead: 0, gate: null };
+  const state = { layers: [], view, refuse: new Set(), registrations: 0, failListen: 0, failRead: 0, hold: null };
   const native = new Set();
   const performed = [];
   const turn = () => new Promise(resolve => setImmediate(resolve));
@@ -57,7 +57,6 @@ function rig(names = [], view = "today") {
     item.key = item; // one instance per opening
     item.close = async () => {
       performed.push(item.name);
-      if (state.gate) await state.gate;
       if (!state.refuse.has(item.name)) state.layers = state.layers.filter(other => other !== item);
     };
     state.layers.push(item);
@@ -77,7 +76,8 @@ function rig(names = [], view = "today") {
       return [state.layers, state.view];
     },
     goHome: () => { performed.push("home"); state.view = "today"; },
-    wait: turn,
+    // `hold` keeps the controller inside its wait for a layer to go, for as long as a test wants.
+    wait: () => state.hold ?? turn(),
   });
   // No awaiting inside: presses can follow each other faster than anything the page does.
   const press = () => {
@@ -117,13 +117,15 @@ test("a press that arrives while a layer is closing waits its turn and the liste
   const r = rig(["sheet"], "ledger");
   await r.sync();
   let release;
-  r.state.gate = new Promise(resolve => { release = resolve; });
+  r.state.hold = new Promise(resolve => { release = resolve; });
+  r.state.refuse.add("sheet:old"); // it leaves when the test says so
   r.press();
   r.closeByItself(r.state.layers[0]);
   r.state.view = "today"; // nothing left to close while the first press is still being handled
   await r.sync();
   assert.equal(r.press(), "handled");
   r.state.view = "ledger";
+  r.state.hold = null;
   release();
   await r.idle();
   assert.deepEqual(r.performed, ["sheet:old", "home"]);
@@ -199,7 +201,7 @@ test("a tab opened right after a Back to Today is still served (no 300ms window)
   r.press();
   await r.turn(); // the next tap is a new task, long before 300 ms
   r.state.view = "habits";
-  await r.idle();
+  await r.sync(); // what the page observer does
   assert.equal(r.press(), "handled");
   await r.idle();
   assert.deepEqual(r.performed, ["home", "home"]);
@@ -219,6 +221,27 @@ test("a layer that takes a while to close is not counted as refusing: a second p
   assert.equal(r.press(), "handled", "still listening while it closes");
   await r.idle();
   assert.deepEqual(r.performed, ["slow"]);
+  assert.equal(r.native.size, 0);
+});
+
+test("a close() whose promise never settles cannot hold Back", async () => {
+  const r = rig(["sheet"], "ledger");
+  const stuck = r.open("dialog");
+  stuck.close = () => { r.performed.push("hung"); return new Promise(() => {}); };
+  await r.sync();
+  r.press(); r.press(); r.press();
+  await r.idle();
+  assert.deepEqual(r.performed, ["hung", "sheet:old", "home"]);
+  assert.equal(r.press(), "exit");
+});
+
+test("a close() whose promise rejects counts as a refusal", async () => {
+  const r = rig(["sheet", "dialog"]);
+  r.state.layers[1].close = () => { r.performed.push("rejects"); return Promise.reject(new Error("save failed")); };
+  await r.sync();
+  r.press(); r.press();
+  await r.idle();
+  assert.deepEqual(r.performed, ["rejects", "sheet:old"]);
   assert.equal(r.native.size, 0);
 });
 
@@ -271,7 +294,7 @@ test("release() while a layer is closing is not undone by the sync that follows"
   const r = rig(["sheet", "sheet"]);
   await r.sync();
   let open;
-  r.state.gate = new Promise(resolve => { open = resolve; });
+  r.state.hold = new Promise(resolve => { open = resolve; });
   r.press();
   r.controller.release();
   open();

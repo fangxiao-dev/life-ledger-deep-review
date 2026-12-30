@@ -164,7 +164,7 @@ function installRig(enabled, { stored = null } = {}) {
   class MO { constructor(callback) { mutate = callback; observed.push("created"); } observe(target, opts) { observed.push(opts); } }
   const switchToView = view => { doc.body.dataset.activeView = view; };
   const install = () => installAndroidBack({ enabled, doc, win, closeDrawer() {}, switchToView, MutationObserverCtor: MO });
-  return { doc, install, native, sent, storage, listeners, observed, history, mutate: () => mutate([]) };
+  return { doc, install, win, native, sent, storage, listeners, observed, history, mutate: () => mutate([]) };
 }
 const settled = () => new Promise(resolve => setImmediate(resolve));
 
@@ -221,4 +221,20 @@ test("installAndroidBack: a popup appearing in the page, or a new layer, registe
   off();
   await settled();
   assert.equal(r.native.size, 0);
+});
+
+test("installAndroidBack: the hook for a replaced Activity is there exactly while the page listens", async () => {
+  const r = installRig(true);
+  r.install();
+  await settled();
+  assert.equal(r.win.lifeLedgerBack, undefined);
+  r.doc.body.dataset.activeView = "ledger";
+  r.mutate();
+  await settled();
+  assert.equal(typeof r.win.lifeLedgerBack, "function");
+  r.win.lifeLedgerBack(); // what ShellPlugin.kt runs on a Back press
+  await settled();
+  await settled();
+  assert.equal(r.doc.body.dataset.activeView, "today");
+  assert.equal(r.win.lifeLedgerBack, undefined);
 });

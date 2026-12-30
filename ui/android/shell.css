@@ -25,6 +25,12 @@ html.ll-keyboard-open .ll-android-nav { display: none; }
 #moneyPickerPanel.is-sheet { padding-bottom: calc(12px + var(--mobile-nav-safe-bottom, 0px)); }
 /* The kit's sheet too: its own sheet may only use tokens. */
 .kit-sheet .kit-sheet-body { padding-bottom: calc(var(--space-4) + var(--mobile-nav-safe-bottom, env(safe-area-inset-bottom, 0px))); }
+/* The day drawer is fixed to the screen edges: keep its header and footer clear of the system bars. */
+.day-drawer { height: auto;
+  top: calc(12px + var(--ll-safe-top, env(safe-area-inset-top, 0px)));
+  right: calc(12px + var(--ll-safe-right, env(safe-area-inset-right, 0px)));
+  bottom: calc(12px + var(--mobile-nav-safe-bottom, env(safe-area-inset-bottom, 0px))); }
+.day-drawer:not(.open) { transform: translate3d(calc(100% + 24px + var(--ll-safe-right, env(safe-area-inset-right, 0px))), 0, 0); }
 /* The wide Money page's right column sticks below the top bar, not behind it. */
 @media (min-width: 1200px) {
   .money-dashboard-side { top: calc(48px + var(--space-2) + var(--ll-safe-top, env(safe-area-inset-top, 0px))); }

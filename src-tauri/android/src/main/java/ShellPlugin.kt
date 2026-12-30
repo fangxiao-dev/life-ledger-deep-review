@@ -8,8 +8,11 @@ import android.media.AudioManager
 import android.os.Build
 import android.view.HapticFeedbackConstants
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
 import android.webkit.WebView
+import androidx.activity.OnBackPressedCallback
+import androidx.appcompat.app.AppCompatActivity
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -27,29 +30,66 @@ class HapticArgs {
 
 // The native side of the page shell: haptics, ringer mode and safe-area insets. No permission is needed.
 @TauriPlugin
-class ShellPlugin(private val activity: Activity) : Plugin(activity) {
-    private var webView: WebView? = null
+class ShellPlugin(activity: Activity) : Plugin(activity) {
+    // The system can replace the Activity (new wallpaper colours before Android 16). The plugin object stays, so
+    // everything goes through the Activity that is on screen now.
+    private var current: Activity = activity
     private var pushed: String? = null
 
     override fun load(webView: WebView) {
-        this.webView = webView
-        webView.post {
-            @Suppress("DEPRECATION") // still what makes the system report the keyboard as an inset
-            activity.window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
-            val decor = activity.window.decorView
-            ViewCompat.setOnApplyWindowInsetsListener(decor) { view, insets ->
-                // The app draws edge to edge, so the keyboard would cover the page. Shrink the WebView's parent
-                // instead, and hand the keyboard inset on as zero so that a newer WebView does not make room twice.
-                activity.findViewById<View>(android.R.id.content)?.setPadding(0, 0, 0, keyboardHeight(insets))
-                push(values(insets))
-                val handled = WindowInsetsCompat.Builder(insets)
-                    .setInsets(WindowInsetsCompat.Type.ime(), Insets.NONE)
-                    .build()
-                ViewCompat.onApplyWindowInsets(view, handled)
+        webView.post { bind(current) }
+    }
+
+    override fun onResume(activity: AppCompatActivity) {
+        if (activity === current) return
+        current = activity
+        bind(activity)
+        // Tauri's app plugin put its Back callback on the first Activity only, so it went away with that one.
+        activity.onBackPressedDispatcher.addCallback(activity, backTo(activity))
+    }
+
+    private fun bind(activity: Activity) {
+        pushed = null
+        @Suppress("DEPRECATION") // still what makes the system report the keyboard as an inset
+        activity.window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        val decor = activity.window.decorView
+        ViewCompat.setOnApplyWindowInsetsListener(decor) { view, insets ->
+            // The app draws edge to edge, so the keyboard would cover the page. Shrink the WebView's parent
+            // instead, and hand the keyboard inset on as zero so that a newer WebView does not make room twice.
+            activity.findViewById<View>(android.R.id.content)?.setPadding(0, 0, 0, keyboardHeight(insets))
+            push(values(insets))
+            val handled = WindowInsetsCompat.Builder(insets)
+                .setInsets(WindowInsetsCompat.Type.ime(), Insets.NONE)
+                .build()
+            ViewCompat.onApplyWindowInsets(view, handled)
+        }
+        ViewCompat.requestApplyInsets(decor)
+    }
+
+    // What the app plugin does for Back, through the page: its hook is there exactly while it listens.
+    private fun backTo(activity: AppCompatActivity) = object : OnBackPressedCallback(true) {
+        override fun handleOnBackPressed() {
+            val callback = this
+            val leave = {
+                callback.isEnabled = false
+                activity.onBackPressedDispatcher.onBackPressed()
+                callback.isEnabled = true
             }
-            ViewCompat.requestApplyInsets(decor)
+            val web = webView()
+            if (web == null) {
+                leave()
+            } else {
+                web.evaluateJavascript("typeof window.lifeLedgerBack === 'function' && (window.lifeLedgerBack(), true)") {
+                    if (it != "true") leave()
+                }
+            }
         }
     }
+
+    private fun webView(view: View = current.window.decorView): WebView? =
+        view as? WebView ?: (view as? ViewGroup)?.let { group ->
+            (0 until group.childCount).firstNotNullOfOrNull { webView(group.getChildAt(it)) }
+        }
 
     private fun keyboardHeight(insets: WindowInsetsCompat): Int =
         if (insets.isVisible(WindowInsetsCompat.Type.ime())) insets.getInsets(WindowInsetsCompat.Type.ime()).bottom else 0
@@ -58,7 +98,7 @@ class ShellPlugin(private val activity: Activity) : Plugin(activity) {
     private fun values(insets: WindowInsetsCompat): JSObject {
         val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
         val keyboard = keyboardHeight(insets)
-        val density = activity.resources.displayMetrics.density.toDouble()
+        val density = current.resources.displayMetrics.density.toDouble()
         val result = JSObject()
         result.put("top", bars.top / density)
         result.put("right", bars.right / density)
@@ -72,15 +112,16 @@ class ShellPlugin(private val activity: Activity) : Plugin(activity) {
     private fun push(values: JSObject) {
         val json = values.toString()
         if (json == pushed) return
+        val web = webView() ?: return
         pushed = json
-        webView?.evaluateJavascript("window.dispatchEvent(new CustomEvent('life-ledger-insets',{detail:$json}))", null)
+        web.evaluateJavascript("window.dispatchEvent(new CustomEvent('life-ledger-insets',{detail:$json}))", null)
     }
 
     @Command
     fun insets(invoke: Invoke) {
-        activity.runOnUiThread {
-            val current = ViewCompat.getRootWindowInsets(activity.window.decorView)
-            if (current == null) invoke.reject("insets-unavailable") else invoke.resolve(values(current))
+        current.runOnUiThread {
+            val root = ViewCompat.getRootWindowInsets(current.window.decorView)
+            if (root == null) invoke.reject("insets-unavailable") else invoke.resolve(values(root))
         }
     }
 
@@ -103,8 +144,8 @@ class ShellPlugin(private val activity: Activity) : Plugin(activity) {
                 else null
             else -> null
         }
-        activity.runOnUiThread {
-            if (constant != null) webView?.performHapticFeedback(constant)
+        current.runOnUiThread {
+            if (constant != null) webView()?.performHapticFeedback(constant)
             invoke.resolve(JSObject())
         }
     }
@@ -113,8 +154,8 @@ class ShellPlugin(private val activity: Activity) : Plugin(activity) {
     @Command
     fun ringerMode(invoke: Invoke) {
         val mode = try {
-            val notifications = activity.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            val audio = activity.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            val notifications = current.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            val audio = current.getSystemService(Context.AUDIO_SERVICE) as AudioManager
             when (notifications.currentInterruptionFilter) {
                 NotificationManager.INTERRUPTION_FILTER_UNKNOWN -> "unknown"
                 NotificationManager.INTERRUPTION_FILTER_ALL -> when (audio.ringerMode) {

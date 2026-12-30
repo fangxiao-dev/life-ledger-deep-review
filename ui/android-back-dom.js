@@ -52,7 +52,11 @@ export function createAndroidBackDom({ doc, closeDrawer, switchToView, KeyboardE
 // window.__TAURI__.app.onBackButtonPress with the channel id in hand before the registration is sent, so that a
 // page reloaded while it is in flight can still take the old listener down.
 const CHANNEL_KEY = "life-ledger-android-back-channel";
-function nativeBack({ invoke, Channel }, storage) {
+// win.lifeLedgerBack is there while the page listens: ShellPlugin.kt calls it on an Activity the system put in place
+// of the first one, where Tauri's own Back callback is missing.
+function nativeBack(win) {
+  const { invoke, Channel } = win.__TAURI__.core;
+  const storage = win.sessionStorage;
   const remove = channelId => invoke("plugin:app|remove_listener", { event: "back-button", channelId });
   const stale = Number(storage.getItem(CHANNEL_KEY));
   if (stale) Promise.resolve(remove(stale)).catch(() => {});
@@ -62,7 +66,8 @@ function nativeBack({ invoke, Channel }, storage) {
     const args = { event: "back-button", handler: channel };
     // Both spellings, as Tauri's addPluginListener does.
     await invoke("plugin:app|register_listener", args).catch(() => invoke("plugin:app|registerListener", args));
-    return { unregister: () => remove(channel.id) };
+    win.lifeLedgerBack = handler;
+    return { unregister: async () => { delete win.lifeLedgerBack; await remove(channel.id); } };
   };
 }
 
@@ -70,7 +75,7 @@ function nativeBack({ invoke, Channel }, storage) {
 export function installAndroidBack({ enabled, doc, win, closeDrawer, switchToView, MutationObserverCtor = globalThis.MutationObserver, raf = cb => win.requestAnimationFrame(cb) }) {
   if (!enabled) return null;
   const { read, goHome } = createAndroidBackDom({ doc, closeDrawer, switchToView, KeyboardEventCtor: win.KeyboardEvent });
-  const controller = createBackController({ listen: nativeBack(win.__TAURI__.core, win.sessionStorage), read, goHome });
+  const controller = createBackController({ listen: nativeBack(win), read, goHome });
   win.addEventListener("pagehide", controller.release);
   let queued = false;
   const changed = () => {
