@@ -27,7 +27,7 @@ const { version } = JSON.parse(await readFile(new URL("../package.json", import.
 async function assertStyleSheets(dist) {
   const built = await access(join(dist, "ui/index.css")).then(() => true, () => false);
   assert.deepEqual(styleSheets(await readFile(join(dist, "index.html"), "utf8")),
-    [`./android/fonts.css?v=${version}`, ...await sharedSheets(), ...(built ? [`./ui/index.css?v=${version}`] : [])]);
+    [...(await sharedSheets()).flatMap(href => href.includes("tokens.css") ? [href, `./android/fonts.css?v=${version}`] : [href]), ...(built ? [`./ui/index.css?v=${version}`] : [])]);
 }
 
 // Stands in for a style sheet of an Android screen, without writing one into ui/: the Android root "imports" it.

@@ -93,6 +93,8 @@ test("R16: the Android product flags itself before painting, ships the font and 
     const html = await readFile(join(dist, "index.html"), "utf8");
     assert.match(html, /<html lang="en" data-android-app>/);
     assert.doesNotMatch(html, /data-desktop/);
+    // The sheet that states the layer order must still be first: an earlier @layer would reorder the layers.
+    assert.match(html.match(/<link rel="stylesheet" href="([^"]+)"/)[1], /^\.\/tokens\.css/);
     assert.ok(html.indexOf("./android/display.js") > 0 && html.indexOf("./android/display.js") < html.indexOf("</head>"));
     for (const name of ["fonts.css", "display.js", "OFL.txt", "plus-jakarta-sans-latin-wght-normal.woff2"]) await access(join(dist, "android", name));
   } finally {

@@ -23,7 +23,7 @@ const appStyles = async () => [...(await readFile(resolve(root, "public/index.ht
 const html = (lang, theme, styles) => `<!DOCTYPE html>
 <html data-android-app data-default-lang="${lang}" data-theme="${theme}"${styles.length ? ' data-styles="app"' : ""}>
 <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Android preview</title><link rel="icon" href="data:,"><link rel="stylesheet" href="/android/fonts.css">${styles.map(name => `<link rel="stylesheet" href="/app/${name}">`).join("")}<link rel="stylesheet" href="/entry.css"></head>
+<title>Android preview</title><link rel="icon" href="data:,">${styles.map(name => `<link rel="stylesheet" href="/app/${name}">`).join("")}<link rel="stylesheet" href="/entry.css"><link rel="stylesheet" href="/android/fonts.css"></head>
 <body data-active-view="today"><div id="root"></div><script type="module" src="/entry.js"></script></body>
 </html>`;
 
