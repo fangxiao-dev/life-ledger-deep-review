@@ -43,9 +43,9 @@ export const pending = [
   "confirm key check: --paper instead of the approved amber",
   "confirm key label: differs from the approved green",
   "--coral #C85A3F → --coral (#b86b3d)",
-  "--shadow-bubble / --shadow-key / sheet / FAB shadows → --desk-shadow (body[data-active-view] only)",
+  "--shadow-bubble / --shadow-key / sheet / FAB shadows → none until the platform layer has a stable variable",
   "radius 18 / 21 / 28 px → --radius-2xl (14px)",
   "spacing 5–11 / 14 / 18 px → --space-1…6",
-  "scrim → color-mix(--ink 50%)",
+  "scrim → color-mix(--ink 50%); dark: color-mix(--paper 50%) plus a --line edge on the panels",
   "Plus Jakarta Sans → --font-body",
 ];

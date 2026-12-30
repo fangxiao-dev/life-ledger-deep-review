@@ -27,7 +27,7 @@ async function read(page, state, locator) {
   return rows.map(([key, values]) => [`${state} ${key}`, values]);
 }
 
-async function walk(page, t) {
+export async function walk(page, t) {
   const rows = [...await read(page, "default")];
   const buttons = async (scope, name) => {
     const all = page.locator(`${scope} button[data-kit], ${scope} button.kit-handle, ${scope} button.kit-action`);
@@ -61,6 +61,17 @@ async function walk(page, t) {
   return rows;
 }
 
+// before and after: what walk() returned, as Maps.
+export function compare(before, after) {
+  const diffs = [];
+  for (const [key, values] of before) {
+    const other = after.get(key);
+    if (!other) diffs.push(`${key}: missing under app styles`);
+    else values.forEach((value, i) => { if (value !== other[i]) diffs.push(`${key}: ${PROPS[i]} ${value} -> ${other[i]}`); });
+  }
+  return { compared: before.size, extra: [...after.keys()].filter(key => !before.has(key)).length, diffs };
+}
+
 export async function styleDiff(browser, url, t, { lang, width, theme, ...context }) {
   const results = [];
   const sheets = [];
@@ -74,12 +85,5 @@ export async function styleDiff(browser, url, t, { lang, width, theme, ...contex
     results[mode] = new Map(await walk(page, t));
     await page.close();
   }));
-  const [before, after] = results;
-  const diffs = [];
-  for (const [key, values] of before) {
-    const other = after.get(key);
-    if (!other) diffs.push(`${key}: missing under app styles`);
-    else values.forEach((value, i) => { if (value !== other[i]) diffs.push(`${key}: ${PROPS[i]} ${value} -> ${other[i]}`); });
-  }
-  return { sheets, compared: before.size, extra: [...after.keys()].filter(key => !before.has(key)).length, diffs };
+  return { sheets, ...compare(...results) };
 }

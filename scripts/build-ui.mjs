@@ -4,13 +4,24 @@ import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
-// offline: the Android build (no cloud, no updater, no service worker); those branches are compiled out.
-export async function buildUI({ offline = false, outdir = "public/ui", metafile = false } = {}) {
+// Outside Android the Android root is swapped for a stub. Tree shaking is not enough: esbuild bundles every style
+// sheet the import graph reaches, used or not.
+const withoutAndroid = {
+  name: "without-android",
+  setup(b) {
+    b.onResolve({ filter: /\/android\/AndroidApp\.jsx$/ }, () => ({ path: "AndroidApp", namespace: "without-android" }));
+    b.onLoad({ filter: /./, namespace: "without-android" }, () => ({ contents: "export const AndroidApp = null;" }));
+  },
+};
+// offline: no cloud, no updater, no service worker; those branches are compiled out.
+// android: mount the Android page tree (ui/android/). Separate from offline: what the app shows and whether
+// it may use the network change independently.
+export async function buildUI({ offline = false, android = false, outdir = "public/ui", metafile = false, plugins = [] } = {}) {
   // One shared file preserves the existing service-worker precache contract.
   return build({
-    absWorkingDir: root, entryPoints: { index: "ui/bootstrap.jsx" }, outdir,
+    absWorkingDir: root, entryPoints: { index: "ui/bootstrap.jsx" }, outdir, metafile, plugins: [...(android ? [] : [withoutAndroid]), ...plugins],
     bundle: true, splitting: false, format: "esm", minify: true, target: "es2022", jsx: "automatic",
-    define: { "process.env.NODE_ENV": '"production"', __LL_OFFLINE__: String(offline) }, legalComments: "linked", write: false, metafile,
+    define: { "process.env.NODE_ENV": '"production"', __LL_OFFLINE__: String(offline), __LL_ANDROID__: String(android) }, legalComments: "linked", write: false,
   });
 }
 // The data core (core/): one classic script, global LifeLedgerCore, loaded before the old page scripts.

@@ -1,4 +1,9 @@
-export { mount } from "./app.jsx";
+/* global __LL_ANDROID__ */
+import { App, mount as mountRoot } from "./app.jsx";
+import { AndroidApp } from "./android/AndroidApp.jsx";
+
+// Each build has one root; the flag is constant, so the other tree is dropped from the bundle.
+export const mount = () => mountRoot(__LL_ANDROID__ ? AndroidApp : App);
 export { runtime } from "./start.js";
 import { mountToday, mountWeek, mountReview } from "./index.jsx";
 

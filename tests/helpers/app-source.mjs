@@ -38,7 +38,7 @@ export function moneySource({ markup = false } = {}) {
     stdin: { loader: "jsx", resolveDir: dir, contents: `import * as M from "./ui/money-ui.js"; import * as P from "./ui/views/MoneyPage.jsx"; import { createElement } from "react";
       ${markup ? 'import { renderToStaticMarkup as html } from "react-dom/server.browser";' : "const html = undefined;"}
       globalThis.LifeLedgerMoneyModule = { ...M, ...P, html, createElement };` },
-    define: { __LL_OFFLINE__: "false", "process.env.NODE_ENV": '"production"' },
+    define: { __LL_OFFLINE__: "false", __LL_ANDROID__: "false", "process.env.NODE_ENV": '"production"' },
   }).outputFiles[0].text;
   return moneyText[markup];
 }
@@ -53,7 +53,7 @@ export function renderedIndex() {
   const root = fileURLToPath(new URL("../../", import.meta.url));
   const out = buildSync({
     absWorkingDir: root, entryPoints: ["ui/app.jsx"], bundle: true, format: "cjs", platform: "node", jsx: "automatic",
-    write: false, external: ["react", "react-dom", "motion"], define: { __LL_OFFLINE__: "false" },
+    write: false, external: ["react", "react-dom", "motion"], define: { __LL_OFFLINE__: "false", __LL_ANDROID__: "false" },
   });
   const dir = new URL("../../node_modules/.cache/", import.meta.url);
   mkdirSync(dir, { recursive: true });

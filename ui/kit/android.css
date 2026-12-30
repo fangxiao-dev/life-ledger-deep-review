@@ -1,16 +1,21 @@
-/* Android kit looks. Colour, radius, spacing and shadow come from public/tokens.css only; where the approved
-   design has no matching variable the nearest one is used (listed on the preview page, pending #110). */
+/* Android kit looks. Colour, radius and spacing come from public/tokens.css only; where the approved design has no
+   matching variable the nearest one is used (listed on the preview page, pending #110).
+   The kit must look the same on every page of the app, so what the old pages' style sheets (all in the lower
+   `legacy` layer) set per page or per language is declared here: letter spacing, press scale, inherited colour.
+   No shadows: --desk-shadow changes with body[data-active-view], and no token is stable across pages. */
 @layer components {
-[data-kit], .kit-handle, .kit-action { font-family: var(--font-body); box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+[data-kit], .kit-handle, .kit-action { font-family: var(--font-body); box-sizing: border-box; -webkit-tap-highlight-color: transparent; box-shadow: none; }
+[data-kit], .kit-handle, .kit-action, .kit-scrim { letter-spacing: normal; }
 :is(.kit-card, .kit-row, .kit-pill, .kit-key, .kit-add, .kit-tab, .kit-handle, .kit-action) { margin: 0; color: var(--ink); cursor: pointer; }
 :is(.kit-card, .kit-row, .kit-pill, .kit-key, .kit-add, .kit-tab, .kit-handle, .kit-action)[data-focus-visible] { outline: 2px solid var(--accent); }
 :is(.kit-card, .kit-row, .kit-pill, .kit-key, .kit-add, .kit-tab, .kit-action)[data-pressed] { filter: brightness(0.94); }
+:is(.kit-card, .kit-row, .kit-pill, .kit-key, .kit-add, .kit-tab, .kit-handle, .kit-action):active { transform: none; }
 [data-kit][data-disabled] { opacity: 0.5; }
 
 .kit-card { display: block; width: 100%; min-width: 0; text-align: start; font-size: 14px; padding: var(--space-3) var(--space-4);
-  background: var(--ll-surface-float); border: 1px solid var(--line); border-radius: var(--radius-2xl); box-shadow: var(--desk-shadow, none); }
+  background: var(--ll-surface-float); border: 1px solid var(--line); border-radius: var(--radius-2xl); }
 .kit-card-head { display: flex; align-items: center; gap: var(--space-2); margin-bottom: var(--space-2); }
-.kit-card-title { font-size: 15px; font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+.kit-card-title { font-size: 15px; font-weight: 600; letter-spacing: -0.01em; min-width: 0; overflow-wrap: anywhere; }
 .kit-card-meta { margin-inline-start: auto; flex-shrink: 0; font-size: 12px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
 .kit-icon-chip { display: flex; flex-shrink: 0; align-items: center; justify-content: center; width: 32px; height: 32px;
   border-radius: var(--radius-lg); background: var(--sage-light); color: var(--sage-dark); }
@@ -33,12 +38,12 @@
 
 .kit-key { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-1); min-width: 48px; min-height: 56px;
   padding: 0; border-radius: var(--radius-2xl); background: var(--ll-surface-float); border: 1px solid var(--line);
-  box-shadow: var(--desk-shadow, none); font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .kit-key svg { width: 22px; height: 22px; }
 .kit-key-op { background: var(--paper-deep); }
-.kit-key-confirm { background: var(--ink); border-color: var(--ink); color: var(--paper); box-shadow: none; font-size: 11px; }
+.kit-key-confirm { background: var(--ink); border-color: var(--ink); color: var(--paper); font-size: 11px; }
 
-.kit-tabbar { display: grid; grid-template-columns: 1fr 1fr 72px 1fr 1fr; align-items: center; width: 100%;
+.kit-tabbar { color: var(--ink); display: grid; grid-template-columns: 1fr 1fr 72px 1fr 1fr; align-items: center; width: 100%;
   padding: var(--space-2) var(--space-2) var(--space-3); background: var(--ll-surface-float); border-top: 1px solid var(--line); }
 .kit-tab { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-1); min-width: 0; min-height: 56px;
   padding: 0; background: none; border: 0; color: var(--muted); font-size: 11px; font-weight: 600; white-space: nowrap; }
@@ -50,25 +55,29 @@
 .kit-tab[aria-current="page"] .kit-tab-pill { background: var(--sage-light); }
 .kit-add-slot { display: flex; justify-content: center; }
 .kit-add { color: var(--paper); font-size: 14px; display: flex; align-items: center; justify-content: center; width: 56px; height: 56px; padding: 0; border: 0;
-  border-radius: var(--radius-2xl); background: var(--amber); box-shadow: var(--desk-shadow, none); }
+  border-radius: var(--radius-2xl); background: var(--amber); }
 .kit-add-slot .kit-add { position: relative; top: calc(-1 * var(--space-4)); }
 .kit-add svg { width: 26px; height: 26px; }
 
 .kit-scrim { position: fixed; inset: 0; z-index: 100; display: flex; justify-content: center; background: color-mix(in srgb, var(--ink) 50%, transparent); }
+/* --ink is light in the dark theme and would brighten the page: mix the dark --paper there. The panels are --paper
+   themselves, so their edge needs a line. */
+html[data-theme="dark"] .kit-scrim { background: color-mix(in srgb, var(--paper) 50%, transparent); }
+html[data-theme="dark"] :is(.kit-sheet, .kit-confirm) { border: 1px solid var(--line); }
 .kit-scrim-sheet { align-items: flex-end; }
 .kit-scrim-dialog { align-items: center; padding: var(--space-6); }
 /* The extra bottom padding hangs below the screen, so the overshoot of the opening spring shows no gap. */
 .kit-sheet { width: 100%; max-height: calc(92dvh + var(--space-6)); margin-bottom: calc(-1 * var(--space-6)); padding-bottom: var(--space-6); overflow: auto; background: var(--paper); color: var(--ink);
-  border-radius: var(--radius-2xl) var(--radius-2xl) 0 0; box-shadow: var(--desk-shadow, none); }
+  border-radius: var(--radius-2xl) var(--radius-2xl) 0 0; }
 /* touch-action: the drag zone must not scroll the page under the finger. */
 .kit-grab { touch-action: none; }
 .kit-sheet-body { padding: 0 var(--space-4) calc(var(--space-4) + env(safe-area-inset-bottom, 0px)); outline: none; }
 .kit-handle { font-size: 14px; display: flex; align-items: center; justify-content: center; width: 48px; height: 48px; margin: 0 auto calc(-1 * var(--space-3));
   padding: 0; background: none; border: 0; border-radius: 999px; }
 .kit-handle span { width: 38px; height: 4px; border-radius: 999px; background: var(--muted); opacity: 0.4; }
-.kit-title { margin: 0 0 var(--space-3); font-family: var(--font-display); font-size: 20px; font-weight: 700; }
+.kit-title { margin: 0 0 var(--space-3); font-family: var(--font-display); font-size: 20px; font-weight: 700; letter-spacing: -0.02em; }
 .kit-confirm { width: 100%; max-width: 360px; max-height: calc(100dvh - 2 * var(--space-6)); overflow: auto; background: var(--ll-surface-float); color: var(--ink);
-  border-radius: var(--radius-2xl); box-shadow: var(--desk-shadow, none); }
+  border-radius: var(--radius-2xl); }
 .kit-confirm-body { padding: var(--space-5); outline: none; }
 .kit-confirm-text { margin: 0 0 var(--space-5); font-size: 14px; line-height: 1.55; color: var(--muted); }
 .kit-confirm-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
