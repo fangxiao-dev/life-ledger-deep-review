@@ -178,6 +178,19 @@ test("R3: starting empty after a failed import drops the photos that import wrot
   };
 }) }));
 
+test("R3: another backup after a failed import does not keep the first one's photos", { skip }, () => onFirstRun(async page => {
+  await toScreen2(page);
+  await pick(page, "full.llmedia", files["j12-full.llmedia"]);
+  await page.evaluate(() => sessionStorage.setItem("fail", "1"));
+  await confirm(page);
+  await notice(page, "没能存到这台手机上");
+  assert.equal(await photos(page), 2);
+  await pick(page, "other.json", files["j2-three-habits.json"]);
+  await confirm(page);
+  await appReady(page);
+  assert.equal(await photos(page), 0);
+}, { expectErrors: true }));
+
 test("spec 5: in the app without the file bridge, import says it is unavailable", { skip }, () => onFirstRun(async page => {
   await toScreen2(page);
   await button(page, "导入备份").click();
