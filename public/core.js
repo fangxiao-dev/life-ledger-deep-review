@@ -8825,7 +8825,6 @@ var LifeLedgerCore = (() => {
   __export(navigation_exports, {
     BACK_ORDER: () => BACK_ORDER,
     NAV_ORDER_KEY: () => NAV_ORDER_KEY,
-    PHONE_DEFAULT_TABS: () => PHONE_DEFAULT_TABS,
     createBackGuard: () => createBackGuard,
     move: () => move,
     navOrder: () => navOrder,
@@ -8834,7 +8833,6 @@ var LifeLedgerCore = (() => {
     resolveBack: () => resolveBack
   });
   var NAV_ORDER_KEY = "life-ledger-nav-order";
-  var PHONE_DEFAULT_TABS = ["today", "week", "timeline", "ledger"];
   function readSavedOrder(storage2) {
     try {
       const saved = JSON.parse(storage2.getItem(NAV_ORDER_KEY) || "[]");
@@ -8857,8 +8855,8 @@ var LifeLedgerCore = (() => {
     for (const id of pages) if (!order.includes(id)) order.push(id);
     return hosted ? order : order.filter((id) => id !== "insights");
   }
-  function phoneTabs(saved, order) {
-    return (saved.length ? order : PHONE_DEFAULT_TABS).filter((id) => order.includes(id)).slice(0, 4);
+  function phoneTabs(saved, order, defaults) {
+    return (saved.length ? order : defaults).filter((id) => order.includes(id)).slice(0, 4);
   }
   function move(order, id, step) {
     const from = order.indexOf(id), to = from + step;

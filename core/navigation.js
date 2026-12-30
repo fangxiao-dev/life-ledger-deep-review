@@ -1,7 +1,6 @@
 // Page navigation rules shared by every edition: the user's page order (Settings → page order) and which
 // pages get a phone tab. Pure functions over the saved order; no DOM.
 export const NAV_ORDER_KEY = "life-ledger-nav-order";
-export const PHONE_DEFAULT_TABS = ["today", "week", "timeline", "ledger"];
 
 export function readSavedOrder(storage) {
   try {
@@ -30,9 +29,9 @@ export function navOrder(saved, pages, hosted) {
 }
 
 // Phone tab bar (HIG/Material: at most 5 tabs): the first four of the user's order, the rest behind "More".
-// Without a saved order the phone keeps the daily pages up front.
-export function phoneTabs(saved, order) {
-  return (saved.length ? order : PHONE_DEFAULT_TABS).filter(id => order.includes(id)).slice(0, 4);
+// Without a saved order the phone shows the platform's `defaults`.
+export function phoneTabs(saved, order, defaults) {
+  return (saved.length ? order : defaults).filter(id => order.includes(id)).slice(0, 4);
 }
 
 export function move(order, id, step) {

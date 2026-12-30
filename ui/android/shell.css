@@ -1,0 +1,20 @@
+/* Android shell layout: the old pages get the margins the desktop shell used to give them. */
+@layer components {
+/* The sticky bar (48px plus the status bar) must not cover what the old pages scroll to the top. */
+html { scroll-padding-top: calc(48px + env(safe-area-inset-top, 0px)); }
+.ll-android { min-height: 100dvh; }
+.ll-android-bar { position: sticky; top: 0; z-index: 25; display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2);
+  padding: env(safe-area-inset-top, 0px) max(var(--space-3), env(safe-area-inset-right, 0px)) 0 var(--space-3); background: var(--paper); }
+.ll-android-gear { display: flex; align-items: center; justify-content: center; width: 48px; height: 48px; padding: 0; border: 0;
+  border-radius: 999px; background: none; color: var(--ink); }
+.ll-android-gear svg { width: 22px; height: 22px; }
+.ll-android-back-today { min-height: 48px; padding: 0 var(--space-4); border: 1px solid var(--line); border-radius: 999px;
+  background: var(--sage-light); color: var(--sage-dark); font-size: 13px; font-weight: 600; }
+.ll-android .main-content { padding-top: var(--space-2); padding-bottom: calc(110px + var(--mobile-nav-safe-bottom, 0px)); }
+.ll-android-nav { position: fixed; z-index: 30; left: 0; right: 0; bottom: 0; }
+.ll-android-nav .kit-tabbar { padding-bottom: calc(var(--space-3) + var(--mobile-nav-safe-bottom, 0px)); }
+/* Floating pieces of the old pages keep clear of the tab bar (their wide-screen rules assume there is none). */
+.toast { bottom: calc(92px + var(--mobile-nav-safe-bottom, 0px)); }
+.tc-edit-toggle, .tc-bar { bottom: calc(96px + var(--mobile-nav-safe-bottom, 0px)); }
+.tc-onboard-hint { bottom: calc(160px + var(--mobile-nav-safe-bottom, 0px)); }
+}

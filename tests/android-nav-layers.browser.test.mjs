@@ -1,0 +1,103 @@
+// Android shell, R30 (S4, S5, S6, S17): toasts and dialogs still have someone drawing them, and pages clear the bar.
+import test, { before } from "node:test";
+import assert from "node:assert/strict";
+import { hasPlaywright } from "./playwright-resolve.mjs";
+import { assertAndroidDistFresh } from "./helpers/android-dist.mjs";
+import { onAndroid, openTab, TABS } from "./helpers/android-page.mjs";
+
+before(assertAndroidDistFresh);
+const skip = !hasPlaywright;
+
+test("S4: an aborted save shows a toast", { skip }, () => onAndroid(async page => {
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (...args) {
+      const request = put.apply(this, args);
+      this.transaction.abort();
+      return request;
+    };
+  });
+  await page.locator("#todayHabits .habit-card").first().click();
+  // The habit's own toast comes first; the failure arrives when the transaction has aborted.
+  await page.locator("#toast.show p", { hasText: "保存失败" }).waitFor({ timeout: 5000 });
+}));
+
+test("S4: deleting a habit can be undone from the toast", { skip }, () => onAndroid(async (page, { errors }) => {
+  page.on("dialog", dialog => dialog.accept());
+  const ids = () => page.evaluate(() => LifeLedgerData.read().habits.map(habit => habit.id));
+  await openTab(page, "habits");
+  const before = await ids();
+  await page.locator(`#habitsView .habit-settings-main[data-id="${before[1]}"]`).click();
+  await page.locator("#inspectorDeleteHabitButton").click();
+  await page.locator("#toast.show.has-action").waitFor();
+  assert.equal((await ids()).includes(before[1]), false);
+  await page.locator("#toastAction").click();
+  assert.deepEqual(await ids(), before);
+  assert.deepEqual(errors, []);
+}));
+
+test("S5 + S6: every dialog, the day drawer, settings and backup open", { skip }, () => onAndroid(async (page, { errors }) => {
+  const open = async (click, shown) => {
+    await page.locator(click).first().click();
+    await page.locator(shown).waitFor({ timeout: 5000 });
+    await page.evaluate(() => {
+      document.querySelectorAll("dialog[open]").forEach(dialog => dialog.close());
+      document.querySelector(".day-drawer.open #closeDrawer")?.click();
+    });
+  };
+  await page.evaluate(() => LifeLedgerData.update(data => { data.logs["2026-01-02"] = { completed: [], note: "占位" }; }));
+  await open('#todayView [data-mood="很好"]', "#moodReasonDialog[open]");
+  // Its button is hidden in every edition (v202.css drops the focus page of the Today card): only the dialog is checked.
+  await page.locator("#openFocusTimer").dispatchEvent("click");
+  await page.locator("#focusDialog[open]").waitFor({ timeout: 5000 });
+  await page.evaluate(() => document.querySelector("#focusDialog").close());
+  await openTab(page, "timeline");
+  await open("[data-feed-open]", "#dayDrawer.open");
+  await openTab(page, "habits");
+  await open("#addHabitButton", "#habitDialog[open]");
+  await open("#habitReminderCard", "#reminderDialog[open]");
+  await open(".ll-android-gear", "#settingsDialog[open]");
+  assert.equal(await page.locator("#settingsNavTitle").count(), 0);
+  await page.click(".ll-android-gear");
+  await open("#settingsBackup", "#exportDialog[open] #exportSectionTitle");
+  assert.deepEqual(errors, []);
+}));
+
+test("S17: at the bottom of each page the last control is above the tab bar", { skip }, () => onAndroid(async (page, { errors }) => {
+  for (const tab of TABS) {
+    await openTab(page, tab);
+    await page.waitForTimeout(600);
+    await page.evaluate(() => scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" }));
+    await page.waitForTimeout(300);
+    const { lowest, bar, overflow } = await page.evaluate(() => ({
+      lowest: Math.max(...[...document.querySelectorAll(".view.active :is(button, a[href], input, select, textarea, summary)")]
+        .filter(node => node.getClientRects().length).map(node => node.getBoundingClientRect().bottom)),
+      bar: document.querySelector(".ll-android-nav .kit-tabbar").getBoundingClientRect().top,
+      overflow: document.documentElement.scrollWidth - innerWidth,
+    }));
+    assert.ok(lowest <= bar, `${tab}: ${lowest} under the bar at ${bar}`);
+    assert.equal(overflow, 0, tab);
+  }
+  assert.deepEqual(errors, []);
+}));
+
+test("S17: what the old pages scroll to the top stays below the sticky bar", { skip }, () => onAndroid(async (page, { errors }) => {
+  const below = async title => {
+    await page.waitForTimeout(1200); // smooth scrolling
+    const [top, bar] = await page.evaluate(selector => [document.querySelector(selector).getBoundingClientRect().top,
+      document.querySelector(".ll-android-bar").getBoundingClientRect().bottom], title);
+    assert.ok(top >= bar - 1, /* sub-pixel scroll positions */ `${title}: top ${top}, bar ends at ${bar}`);
+  };
+  await openTab(page, "timeline");
+  await page.locator("#timelineView").getByText("日历", { exact: true }).click();
+  await page.locator("#journalCalendarGrid button:not([disabled])", { hasText: /^1$/ }).first().click();
+  await below("#timelineDetail :is(h2, h3)");
+  await openTab(page, "habits");
+  await page.locator("#habitsView .habit-settings-main").nth(1).click();
+  await below("#habitEditorKicker");
+  await openTab(page, "ledger");
+  // The call ui/money-ui.js makes when it jumps to the list.
+  await page.evaluate(() => document.querySelector("#moneyListCard").scrollIntoView({ block: "start" }));
+  await below("#moneyListCard :is(h2, h3)");
+  assert.deepEqual(errors, []);
+}));

@@ -26,7 +26,7 @@ function macShell({ js, css }) {
   });
 }
 
-async function onPhone(mac, run) {
+async function onPhone(mac, run, init) {
   const server = await serve(join(repoRoot, "public"));
   const pw = await import(pathToFileURL(join(playwrightRoot, "index.mjs")));
   // "chromium" channel: the full browser, so no separate headless shell is needed.
@@ -35,6 +35,7 @@ async function onPhone(mac, run) {
     const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
     if (mac) await context.addInitScript(macShell, SHELL);
     await context.addInitScript(() => localStorage.setItem("life-ledger-language", "zh"));
+    if (init) await context.addInitScript(init);
     const page = await context.newPage();
     const errors = [];
     page.on("pageerror", error => errors.push(error.message));
@@ -84,4 +85,11 @@ for (const mac of [false, true]) {
     await rows.first().waitFor();
     assert.deepEqual(await rows.evaluateAll(nodes => nodes.map(node => [node.dataset.id, node.querySelector(".habit-settings-main strong").innerText.trim()])), STARTERS);
   }));
+}
+
+// Added by TKT-30, run before its changes: a saved page order (Settings) still decides the phone tabs.
+for (const mac of [false, true]) {
+  test(`${mac ? "Mac shell" : "Web"}: a saved page order decides the phone tabs`, { skip: !hasPlaywright }, () => onPhone(mac, async page => {
+    assert.deepEqual(await visibleButtons(page, ".main-nav > .nav-item"), ["ledger:记账", "review:复盘", "timeline:时间轴", "today:今日", "more:更多"]);
+  }, () => localStorage.setItem("life-ledger-nav-order", JSON.stringify(["ledger", "review", "timeline", "today", "week", "longrange"]))));
 }
