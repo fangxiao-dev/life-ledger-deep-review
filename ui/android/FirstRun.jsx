@@ -157,7 +157,8 @@ function FirstRun() {
     setPreview(null);
     void once(async () => {
       const commit = records => firstRecord("first-import", () => withLedger(records, lang));
-      await markPhotos();
+      // What an earlier, failed import wrote goes first: another backup must not inherit it.
+      await markPhotos().then(dropImportedPhotos);
       const result = await restorePendingImport({ commit });
       if (!result?.ok) return setNotice(result?.message || t.failed);
       setPref(PHOTOS_BEFORE, null);
