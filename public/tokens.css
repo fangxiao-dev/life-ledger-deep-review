@@ -343,6 +343,7 @@ html[data-theme="dark"] {
    screen HTML, which wins). Only the Android product sets data-android-app, so Web and Mac never match. Names
    that already exist are overridden; the old pages read them too. */
 html[data-android-app] {
+  font-synthesis: none; /* SPEC d.2: no faked bold or italic */
   --paper: #f5f6f8;
   --paper-deep: #eceff3;
   --card: #ffffff;
@@ -385,6 +386,7 @@ html[data-android-app] {
   --shadow-bubble: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 2px 8px rgba(20, 30, 26, 0.035), 0 8px 22px rgba(20, 30, 26, 0.025);
   --shadow-key: 0 2px 6px rgba(20, 30, 26, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.95);
   --shadow-sheet: 0 -10px 36px rgba(0, 0, 0, 0.24);
+  --shadow-confirm: 0 8px 18px rgba(30, 39, 35, 0.25);
   --shadow-fab: 0 8px 20px rgba(227, 149, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.45);
   --radius-key: 18px;
   --radius-card: 21px;
@@ -448,6 +450,7 @@ html[data-android-app][data-theme="dark"] {
   --shadow-bubble: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 4px 16px rgba(0, 0, 0, 0.28);
   --shadow-key: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 2px 6px rgba(0, 0, 0, 0.28); /* dark-derived */
   --shadow-sheet: 0 -10px 36px rgba(0, 0, 0, 0.5); /* dark-derived */
+  --shadow-confirm: 0 8px 18px rgba(0, 0, 0, 0.4); /* dark-derived */
   --shadow-fab: 0 8px 24px rgba(245, 180, 51, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.4);
 }
 }
