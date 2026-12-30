@@ -48,4 +48,6 @@ export const pending = [
   "spacing 5–11 / 14 / 18 px → --space-1…6",
   "scrim → color-mix(--ink 50%); dark: color-mix(--paper 50%) plus a --line edge on the panels",
   "Plus Jakarta Sans → --font-body",
+  "welcome: --amber-soft / --violet-soft / --sky-soft → --paper-deep; --violet / --sky → --blue",
+  "welcome: page and art-card gradients → flat --paper / --ll-surface-float; radius 26 / 22 / 20 px → --radius-2xl",
 ];
