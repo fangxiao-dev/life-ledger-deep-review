@@ -20,8 +20,10 @@ before(async () => {
   const { chromium } = await import(pathToFileURL(join(playwrightRoot, "index.mjs")));
   browser = await chromium.launch({ headless: true, channel: "chromium" });
 });
-after(async () => {
-  await browser?.close();
+after(() => {
+  // Not awaited: the full Chromium can take over a minute to shut down on Windows. With --test-force-exit the file
+  // ends at once and Playwright kills the browser on exit; without it Node still waits for the close.
+  void browser?.close();
   server?.close();
 });
 
