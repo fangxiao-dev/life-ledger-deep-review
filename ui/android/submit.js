@@ -97,13 +97,13 @@ export function revert(before, after, current) {
   return out;
 }
 
-// An entry put back may name a category or account deleted meanwhile: that one, and its group, comes back too.
+// An entry, recurring item or budget put back may name a category or account deleted meanwhile: that one, and its group, comes back too.
 function withUsedNames(ledger, before) {
   const out = { ...ledger };
   for (const [name, field] of [["categories", "categoryId"], ["accounts", "accountId"]]) {
     const old = new Map((before?.[name] || []).map(item => [item.id, item]));
     const have = new Set((out[name] || []).map(item => item.id));
-    const used = (out.transactions || []).map(entry => entry[field]);
+    const used = [out.transactions, out.recurring, out.budgets].flatMap(list => list || []).map(entry => entry[field]);
     for (const id of used) { // grows: a category brings its parent group
       if (have.has(id) || !old.has(id)) continue;
       have.add(id);
@@ -152,6 +152,8 @@ function revertObject(before, after, current, path) {
 // Items are matched by id, else by start date (habit versions), else by their whole content, counting repeats.
 // shortcut: an item without id or date that was edited here and edited again since comes back next to the later
 // text; give such items an id if that ever matters.
+// Budgets and fixed income are unique by a business key, but matched here by id or whole content: rewriting one
+// without its old id leaves two, so a budget screen has to submit with the old id.
 function keyed(list) {
   const seen = new Map();
   return new Map(list.map(value => {
