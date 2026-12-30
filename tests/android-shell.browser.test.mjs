@@ -73,8 +73,9 @@ test("R1: Web and Mac bundles hold no Android page code", async () => {
 test("R1: the Android product has no cloud sync files, calendar API, updater or service worker", async () => {
   for (const name of REMOVE_FILES) await assert.rejects(access(join(androidDist, name)), name);
   const shipped = `${await read("index.html")}\n${await read("ui/index.js")}\n${await read("core.js")}`;
-  // Not covered: the bring-your-own-key AI and voice code, which this build still carries.
-  for (const marker of ["cloudbase-sync.js", "_init_tcb-env.js", "cloudbase-sdk", "./api/state", "/api/calendar/", "check_for_updates", "mac-updates", "./sw.js"]) {
+  // Not covered: the bring-your-own-key AI code (core.js) and the voice check-in (/api/voice-review), which this
+  // build still carries.
+  for (const marker of ["cloudbase-sync.js", "_init_tcb-env.js", "cloudbase-sdk", "./api/state", "/api/calendar/", "/api/photos", "/api/wall", "check_for_updates", "mac-updates", "./sw.js"]) {
     assert.equal(shipped.split(marker).length - 1, 0, marker);
   }
 });

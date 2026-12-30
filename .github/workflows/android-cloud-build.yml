@@ -8,6 +8,9 @@ on:
     paths:
       - "src-tauri/**"
       - "public/**"
+      - "ui/**"
+      - "core/**"
+      - "scripts/build-ui.mjs"
       - "scripts/android-*.mjs"
       - "tests/android-*.test.mjs"
       - "package.json"

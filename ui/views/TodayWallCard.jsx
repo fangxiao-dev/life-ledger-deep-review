@@ -1,5 +1,6 @@
 // Photo walls on Today (any number of instances, user 10/21: wall, wall2, wall3), converted from
 // public/today-widgets.js (858ede8 today-extras wall). Each wall has its own store and prefs (suffix "", "-2", "-3").
+/* global __LL_OFFLINE__ */
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { readData, renderView, updateData, useViewTick } from "../data-store.js";
 import { pageState } from "../page.js";
@@ -25,7 +26,7 @@ function makeWall(id, suffix) {
   // Cloud edition (user 10/28): files in your own R2 (/api/wall/<id>), the list in the synced record (wallMedia),
   // so every device shows the same wall. The first device that opens with photos in its browser brings them up.
   const cloudOn = () => !NS() && pageState.cloudMode && pageState.cloudProvider === "cloudflare";
-  const cloud = (() => {
+  const cloud = __LL_OFFLINE__ ? null : (() => {
     const blobs = new Map();
     const list = () => (Array.isArray(readData().wallMedia?.[id]) ? readData().wallMedia[id] : null);
     const writeList = rows => { updateData(data => { data.wallMedia = { ...(data.wallMedia || {}), [id]: rows.map(({ blob, ...row }) => row) }; }); };
