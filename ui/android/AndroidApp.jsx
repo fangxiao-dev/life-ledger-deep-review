@@ -11,6 +11,8 @@ import { HabitsView } from "../views/Habits.jsx";
 import { AndroidTopBar, AndroidTabBar, AndroidDemoNotice } from "./AndroidNav.jsx";
 import "./shell.css";
 
+export { firstRun } from "./FirstRun.jsx";
+
 // The four old pages stay mounted (start-up code looks for their nodes); no desktop sidebar, top bar or pages.
 // `main-content` keeps the shared page padding rules; `.app-shell` is left out, it reserves a sidebar column.
 export function AndroidApp() {

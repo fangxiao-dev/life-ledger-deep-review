@@ -22,6 +22,7 @@ async function commit(change) {
   try {
     const { store, config } = globalThis.LifeLedgerCore;
     const before = config.cloneData(store.getState());
+    const existed = store.stateStorage.getItem(config.STORAGE_KEY) != null;
     let after;
     try {
       change(store.getState());
@@ -35,7 +36,14 @@ async function commit(change) {
     }
     const error = await write(store);
     if (!error) return { ok: true };
+    const untouched = same({ ...store.getState(), meta: null }, { ...after, meta: null }); // save() stamps meta
     store.replaceState(revert(before, after, store.getState()));
+    // A first record: none is left behind. Saved as usual, the blank one would make a new install look used.
+    if (!existed && untouched) {
+      await store.discardRecord();
+      store.notify();
+      return { ok: false, error };
+    }
     // Saved again so the value the failed write left queued is replaced by the reverted one.
     // Limit: if a save made elsewhere failed after ours reached the disk and this one fails too, the disk keeps the
     // change although the answer is "not ok"; the next save that succeeds corrects it.

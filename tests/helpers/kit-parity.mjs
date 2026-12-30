@@ -4,6 +4,7 @@
 // The sheet and the dialog portal to <body>; they follow only the page that is open.
 // The cases are spread over several test files because one file may not take longer than a minute.
 // LL_PARITY_SHOTS=<folder> also saves screenshots of both sides.
+import { existingUser } from "./existing-user.mjs";
 import test, { after, before } from "node:test";
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
@@ -121,6 +122,7 @@ export function kitParity(variant, cases, where) {
       localStorage.setItem("life-ledger-language", values.lang);
       localStorage.setItem("life-ledger-theme", values.theme);
     }, { lang, theme });
+    await existingUser(context);
     await page.goto(app.url);
     await page.waitForFunction(() => window.LifeLedgerUI && window.LifeLedgerTodayWidgets && window.__showKit);
     // The first-run hint lies over everything on Today and would take the pointer.
