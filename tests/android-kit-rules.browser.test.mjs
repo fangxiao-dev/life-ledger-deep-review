@@ -130,7 +130,7 @@ test("R19: screens come from ui/, and no look is hard-coded", async () => {
   const tokens = await readFile(new URL("public/tokens.css", root), "utf8");
   const defined = new Set([...tokens.matchAll(/(--[\w-]+)\s*:/g)].map(match => match[1]));
   const bad = [];
-  for (const [file, code] of [...await sources("ui/kit/"), ...await sources("tests/preview/")]) {
+  for (const [file, code] of [...await sources("ui/kit/"), ...await sources("ui/android/"), ...await sources("tests/preview/")]) {
     if (!/\.(css|jsx)$/.test(file)) continue;
     // Popover.jsx is the Web kit that was here before; it is not an Android component.
     if (file.endsWith("Popover.jsx")) continue;
