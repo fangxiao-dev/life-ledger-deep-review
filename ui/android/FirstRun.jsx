@@ -11,16 +11,35 @@ import { pageState } from "../page.js";
 import { initRuntime } from "../runtime.js";
 import { init as initBackup, clearImportSelection, previewImportFile, previewAndroidImport, restorePendingImport } from "../backup.js";
 import { initPhotoMemories } from "../today-actions.js";
+import { finishPendingWipe } from "../demo.js";
+import { localStore } from "../photo-media.js";
 
 // core/config.js STORAGE_KEY; the data core is not loaded when this is read.
 const RECORD_KEY = "life-ledger-v1";
 
 export function recordVerdict(storage) {
+  // The store did not open (spec 2.2): stop, even when an old copy of the records is still in localStorage.
+  if (storage.backend !== "indexeddb") return "broken";
   let raw;
   try { raw = storage.getItem(RECORD_KEY); } catch { return "broken"; }
-  // Without IndexedDB the records may be there and out of reach: never treat that as a new user.
-  if (raw == null) return storage.backend === "indexeddb" ? "new" : "broken";
+  if (raw == null) return "new";
   try { return Array.isArray(JSON.parse(raw)?.habits) ? "existing" : "broken"; } catch { return "broken"; }
+}
+
+// The ids of the photos that were here before the first import of these welcome screens. Kept on the device, so
+// that an import cut off by a kill is cleaned up too.
+const PHOTOS_BEFORE = "life-ledger-android-photos-before-import";
+const setPref = (key, value) => window.LifeLedgerCore.devicePrefs.setPref(key, value);
+const photoIds = async store => (await store.list("", "\uffff")).map(photo => photo.id);
+async function markPhotos() {
+  if (localStorage.getItem(PHOTOS_BEFORE) == null) setPref(PHOTOS_BEFORE, JSON.stringify(await photoIds(localStore())));
+}
+// Starting empty: the photos a failed import wrote go, the ones from before stay.
+async function dropImportedPhotos() {
+  const before = JSON.parse(localStorage.getItem(PHOTOS_BEFORE) || "null");
+  if (!before) return;
+  const store = localStore();
+  for (const id of await photoIds(store)) if (!before.includes(id)) await store.remove(id);
 }
 
 const language = () => {
@@ -55,6 +74,7 @@ export const firstRun = {
   runtime() {
     initRuntime();
     initBackup();
+    finishPendingWipe();
     initPhotoMemories();
     coreReady();
   },
@@ -75,6 +95,7 @@ async function firstRecord(key, records) {
   const { config } = window.LifeLedgerCore;
   const result = await submit(key, data => {
     const next = config.cloneData(records(data));
+    next.meta = { ...data.meta, ...next.meta }; // a backup carries no meta (starterPackVersion)
     for (const name of Object.keys(data)) delete data[name];
     Object.assign(data, next);
   });
@@ -105,8 +126,10 @@ function FirstRun() {
   };
 
   const start = () => once(async () => {
-    if (await firstRecord("first-start", data => withLedger(data, lang))) location.reload();
-    else setNotice(t.failed);
+    await dropImportedPhotos();
+    if (!await firstRecord("first-start", data => withLedger(data, lang))) return setNotice(t.failed);
+    setPref(PHOTOS_BEFORE, null);
+    location.reload();
   });
 
   const picked = () => {
@@ -117,7 +140,8 @@ function FirstRun() {
   };
   const choose = () => {
     if (window.LifeLedgerAndroidBackup?.pickImport) void once(async () => { await previewAndroidImport(); picked(); });
-    else file.current.click();
+    else if (window.__TAURI__) setNotice(t.noBridge); // the app without its native file bridge (spec 5)
+    else file.current.click(); // a plain browser: the tests
   };
   const readFile = event => {
     const chosen = event.target.files?.[0];
@@ -133,9 +157,11 @@ function FirstRun() {
     setPreview(null);
     void once(async () => {
       const commit = records => firstRecord("first-import", () => withLedger(records, lang));
+      await markPhotos();
       const result = await restorePendingImport({ commit });
-      if (result?.ok) location.reload();
-      else setNotice(result?.message || t.failed);
+      if (!result?.ok) return setNotice(result?.message || t.failed);
+      setPref(PHOTOS_BEFORE, null);
+      location.reload();
     });
   };
 

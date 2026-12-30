@@ -70,6 +70,16 @@ export function stripDemoCalendarPhotos() {
   });
 }
 
+// "Clear this device" ends here when its reload was cut off: whatever it meant to remove goes now. The Android welcome
+// screens call this before the first record, so that it cannot take that record along later.
+export function finishPendingWipe() {
+  if (localStorage.getItem(pageState.LOCAL_EDITION_KEY) !== "wipe") return;
+  wipeLocalRecords(); // finishing "清除本机数据": photos go here, before anything reopens them
+  setFlag(demoDismissedStorageKey(), "1"); // the user chose a blank start
+  setFlag(pageState.LOCAL_EDITION_KEY, pageState.LOCAL_EDITION);
+  store().replaceState(store().loadState());
+}
+
 export function maybeApplyDemoWorkspace() {
   const api = demoWorkspaceApi();
   if (!api) return;
@@ -85,12 +95,7 @@ export function maybeApplyDemoWorkspace() {
   const macLocal = pageState.desktopMode === "tauri-local";
   const showcase = Boolean(api.isPreviewShowcaseEligible?.(pageState.previewName));
   const localEdition = macLocal || api.isLocalOnlyEligible({ deploymentMode: pageState.deploymentMode, cloudBaseConfigured: pageState.cloudBaseConfigured });
-  if (!showcase && localEdition && localStorage.getItem(pageState.LOCAL_EDITION_KEY) === "wipe") {
-    wipeLocalRecords(); // finishing "清除本机数据": photos go here, before anything reopens them
-    setFlag(demoDismissedStorageKey(), "1"); // the user chose a blank start
-    setFlag(pageState.LOCAL_EDITION_KEY, pageState.LOCAL_EDITION);
-    store().replaceState(store().loadState());
-  }
+  if (!showcase && localEdition) finishPendingWipe();
   // No edition shows the fictional sample by itself any more (user 12/01: friends took the sample persona for the
   // owner's own leaked records). It is kept only behind ?local-preview=demo-showcase-v1, in its own storage key.
   // A device that still holds the sample drops it once at boot; the pre-sample backup in Settings stays.

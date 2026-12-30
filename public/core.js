@@ -4877,7 +4877,7 @@ var LifeLedgerCore = (() => {
   });
   var stateStorage = globalThis.LifeLedgerStateStore || globalThis.localStorage;
   function migrateLocalStarterPack(stored) {
-    if (requestedMode === "cloudflare" || cloudBaseConfigured) return stored;
+    if (globalThis.LifeLedgerBlankStart || requestedMode === "cloudflare" || cloudBaseConfigured) return stored;
     if ((stored.meta?.starterPackVersion || 0) >= STARTER_PACK_VERSION) return stored;
     const habits = Array.isArray(stored.habits) ? stored.habits : [];
     const ids = new Set(habits.map((habit) => habit.id));

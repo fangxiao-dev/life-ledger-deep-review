@@ -17,6 +17,7 @@ export const welcomeText = {
     ],
     start: "开始使用", import: "导入备份",
     confirmTitle: "导入这份备份？", confirm: "导入", cancel: "取消", cancelled: "没有导入任何内容。", failed: "没能存到这台手机上，请再试一次。",
+    noBridge: "暂时无法导入：应用连不上系统的文件选择器。请重新打开应用再试。",
     unreadable: "暂时打不开本机记录。记录没有被改动。", reload: "重新打开",
   },
   en: {
@@ -36,6 +37,7 @@ export const welcomeText = {
     ],
     start: "Get started", import: "Import backup",
     confirmTitle: "Import this backup?", confirm: "Import", cancel: "Cancel", cancelled: "Nothing was imported.", failed: "Could not save on this phone. Please try again.",
+    noBridge: "Import is unavailable: the app cannot reach the system file picker. Reopen the app and try again.",
     unreadable: "Your records could not be opened just now. They have not been changed.", reload: "Reload",
   },
   de: {
@@ -55,6 +57,7 @@ export const welcomeText = {
     ],
     start: "Loslegen", import: "Sicherung importieren",
     confirmTitle: "Diese Sicherung importieren?", confirm: "Importieren", cancel: "Abbrechen", cancelled: "Es wurde nichts importiert.", failed: "Speichern auf diesem Handy fehlgeschlagen. Bitte erneut versuchen.",
+    noBridge: "Import ist nicht verfügbar: Die App erreicht die Dateiauswahl des Systems nicht. Bitte die App neu öffnen.",
     unreadable: "Deine Einträge konnten gerade nicht geöffnet werden. Sie wurden nicht verändert.", reload: "Neu laden",
   },
 };

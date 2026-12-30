@@ -48,7 +48,9 @@ export function smallDisk() {
   };
 }
 
-export async function onApp(run, disk = failingDisk) {
+export const webDist = fileURLToPath(new URL("../../public/", import.meta.url));
+
+export async function onApp(run, { disk = failingDisk, dist } = {}) {
   const context = await browser.newContext({ viewport: { width: 412, height: 915 } });
   try {
     await context.route(url => url.hostname !== "127.0.0.1", route => route.fulfill({ contentType: "text/css", body: "" }));
@@ -78,7 +80,10 @@ export async function onApp(run, disk = failingDisk) {
         window.habit = habit;
       });
     };
-    await page.goto(server.url, { waitUntil: "load" });
+    const own = dist && await serve(dist);
+    if (own) context.on("close", () => own.close());
+    const url = own ? `${own.url}/index.html?mode=local` : server.url;
+    await page.goto(url, { waitUntil: "load" });
     await load();
     await page.evaluate(async () => {
       window.LifeLedgerData.update(data => { data.habits = ["a", "b", "c"].map(window.habit); });

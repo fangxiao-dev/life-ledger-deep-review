@@ -9,7 +9,9 @@ import {
 export const stateStorage = globalThis.LifeLedgerStateStore || globalThis.localStorage;
 
 export function migrateLocalStarterPack(stored) {
-  if (requestedMode === "cloudflare" || cloudBaseConfigured) return stored;
+  // Android has no starter habits to upgrade to: there these ids are the user's own, restored from a backup. A record
+  // the 2001002 release kept was already upgraded by that release's own start-up.
+  if (globalThis.LifeLedgerBlankStart || requestedMode === "cloudflare" || cloudBaseConfigured) return stored;
   if ((stored.meta?.starterPackVersion || 0) >= STARTER_PACK_VERSION) return stored;
 
   const habits = Array.isArray(stored.habits) ? stored.habits : [];

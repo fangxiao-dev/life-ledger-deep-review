@@ -48,7 +48,8 @@ function probe() {
 
 // run(page, { errors, url, open }) on a phone page. record: the stored main record string before the first load;
 // locale: the system language; init: extra init script.
-export async function onFirstRun(run, { record, locale = "zh-CN", init, arg, expectErrors = false, theme } = {}) {
+// seed(page, arg): runs on an empty page of the same origin, before the app has ever started.
+export async function onFirstRun(run, { record, locale = "zh-CN", init, arg, seed, expectErrors = false, theme } = {}) {
   const context = await browser.newContext({ viewport: { width: 412, height: 915 }, hasTouch: true, locale });
   try {
     await context.route(url => url.hostname !== "127.0.0.1", route => route.fulfill({ contentType: "text/css", body: "" }));
@@ -65,6 +66,11 @@ export async function onFirstRun(run, { record, locale = "zh-CN", init, arg, exp
     page.on("pageerror", error => errors.push(error.message));
     page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
     page.on("dialog", dialog => dialog.accept());
+    if (seed) {
+      await page.route("**/seed-page", route => route.fulfill({ contentType: "text/html", body: "<p>seed</p>" }));
+      await page.goto(`${server.url}/seed-page`);
+      await page.evaluate(seed, arg);
+    }
     // "commit": on the unreadable-record screen the start is held on purpose and goto never reports "load".
     await page.goto(server.url, { waitUntil: "commit" });
     await run(page, { errors, url: server.url, context });
