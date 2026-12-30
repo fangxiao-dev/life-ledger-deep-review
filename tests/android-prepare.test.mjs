@@ -286,3 +286,10 @@ test("android test and release variants have their own ids and share one version
   assert.match(lib, /#\[cfg\(mobile\)\]\s*mod mobile/);
   assert.match(await readFile(resolve(root, "src-tauri/src/mobile/mod.rs"), "utf8"), /pub fn run\(\)/);
 });
+
+test("android cloud build runs for pull requests that change the page sources", async () => {
+  const workflow = await readFile(resolve(root, ".github/workflows/android-cloud-build.yml"), "utf8");
+  for (const path of ["public/**", "ui/**", "core/**", "scripts/build-ui.mjs"]) {
+    assert.ok(workflow.includes(`- "${path}"`), path);
+  }
+});

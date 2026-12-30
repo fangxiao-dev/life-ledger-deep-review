@@ -1,6 +1,7 @@
 // Insight screenshots: content-addressed ids (re-importing a week stores nothing twice), shrinking of photo-sized
 // files, and storage where the photo wall keeps media: the cloud edition → private R2 (/api/wall/<id>), local web
 // and the Mac app → this device's IndexedDB.
+/* global __LL_OFFLINE__ */
 import { pageState } from "./page.js";
 
 const BIG = 1024 * 1024; // screenshots are tens to hundreds of KB; bigger files are likely photos
@@ -42,12 +43,12 @@ const run = (space, mode, fn) => open(space).then(d => new Promise((ok, no) => {
 }));
 
 async function put(id, blob) {
-  if (!cloud()) return run(ns(), "readwrite", s => s.put({ id, blob }));
+  if (__LL_OFFLINE__ || !cloud()) return run(ns(), "readwrite", s => s.put({ id, blob }));
   const r = await fetch(`/api/wall/${id}`, { method: "PUT", headers: { "content-type": blob.type || "image/jpeg" }, body: blob, credentials: "same-origin" });
   if (!r.ok) throw new Error("upload " + r.status);
 }
 async function get(id) {
-  if (!cloud()) return run(ns(), "readonly", s => s.get(id)).then(r => r?.blob || null);
+  if (__LL_OFFLINE__ || !cloud()) return run(ns(), "readonly", s => s.get(id)).then(r => r?.blob || null);
   const r = await fetch(`/api/wall/${id}`, { credentials: "same-origin" });
   return r.ok ? r.blob() : null;
 }
