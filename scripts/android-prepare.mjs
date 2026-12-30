@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { assertUIBuilt, buildUI } from "./build-ui.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const dist = resolve(root, "android-dist");
+const defaultDist = resolve(root, "android-dist");
 const publicDir = resolve(root, "public");
 
 // The Kotlin package is the same in the test and release variants; only the application id differs.
@@ -58,7 +58,8 @@ function replaceExact(source, from, to, label) {
   return source.replace(from, to);
 }
 
-export async function prepare() {
+// uiPlugins: extra esbuild plugins for the page code (tests add a fixture with them).
+export async function prepare(dist = defaultDist, { uiPlugins = [] } = {}) {
   await assertUIBuilt();
   await rm(dist, { recursive: true, force: true });
   await mkdir(dist, { recursive: true });
@@ -69,7 +70,6 @@ export async function prepare() {
   const { version } = JSON.parse(await readFile(resolve(root, "package.json"), "utf8"));
   html = replaceExact(html, `\n    <script src="./_init_tcb-env.js?v=${version}"></script>`, "", "index tcb env");
   html = replaceExact(html, `\n    <script src="./cloudbase-sync.js?v=${version}"></script>`, "", "index cloudbase");
-  await writeFile(resolve(dist, "index.html"), html);
   await writeFile(resolve(dist, "deployment-mode.js"), LOCAL_MODE_SOURCE);
 
 
@@ -77,11 +77,19 @@ export async function prepare() {
   // The offline Android build has no cloud: the data core's API address is emptied.
   const core = await readFile(resolve(dist, "core.js"), "utf8");
   await writeFile(resolve(dist, "core.js"), replaceExact(core, 'var CLOUD_API = "./api/state";', 'var CLOUD_API = "";', "cloud api"));
-  // The page code is rebuilt without its online parts (calendar API, Mac updater, service worker).
+  // The page code is rebuilt for Android, without its online parts (calendar API, Mac updater, service worker).
   const distUi = resolve(dist, "ui");
   await rm(distUi, { recursive: true, force: true });
   await mkdir(distUi, { recursive: true });
-  for (const file of (await buildUI({ offline: true, outdir: distUi })).outputFiles) await writeFile(file.path, file.contents);
+  const ui = (await buildUI({ offline: true, android: true, outdir: distUi, plugins: uiPlugins })).outputFiles;
+  for (const file of ui) await writeFile(file.path, file.contents);
+  // Style sheets imported by the Android screens come out as ui/index.css; it goes last so it wins over the
+  // shared sheets. index.html is written only here, after it is known whether that file exists.
+  if (ui.some(file => file.path.endsWith("index.css"))) {
+    const last = html.match(/<link rel="stylesheet" href="[^"]*" \/>/g).at(-1);
+    html = replaceExact(html, last, `${last}\n    <link rel="stylesheet" href="./ui/index.css?v=${version}" />`, "index ui css");
+  }
+  await writeFile(resolve(dist, "index.html"), html);
 
   for (const relative of REMOVE_FILES) {
     await rm(resolve(dist, relative), { force: false });
