@@ -94,8 +94,31 @@ export function backupPrefPhotoFrames(value) {
   }
   return Object.keys(result).length ? result : undefined;
 }
+// The phone app's own settings: which Today cards it shows, its display options, its opening quote. Other editions
+// only carry them along, so a phone backup can go through a computer.
+export const BACKUP_PREF_ANDROID_CARDS = Object.freeze(["quote", "weather", "mood", "habits", "focusSpend", "wall", "rhythm"]);
+export const BACKUP_PREF_SPLASH_FREQUENCIES = Object.freeze(["daily", "always", "off"]);
+export function backupPrefAndroidDisplay(value) {
+  if (!backupPrefIsRecord(value)) return undefined;
+  return { fontScale: value.fontScale === "large" ? "large" : "normal", reducedMotion: value.reducedMotion === true };
+}
+export function backupPrefAndroidSplash(value) {
+  if (!backupPrefIsRecord(value)) return undefined;
+  return {
+    frequency: BACKUP_PREF_SPLASH_FREQUENCIES.includes(value.frequency) ? value.frequency : "daily",
+    musicEnabled: value.musicEnabled === true,
+    activeImageId: backupPrefText(value.activeImageId, 120),
+    activeAudioId: backupPrefText(value.activeAudioId, 120),
+  };
+}
+// lastShownDate belongs to this device: it is never exported, and writing the other values keeps it.
+export function backupPrefWriteAndroidSplash(value, currentRaw) {
+  const shown = backupPrefRawJson(currentRaw)?.lastShownDate;
+  return JSON.stringify({ ...value, lastShownDate: /^\d{4}-\d{2}-\d{2}$/.test(shown) ? shown : "" });
+}
 // name: key inside the envelope · key: localStorage key · suffixed: key carries the preview-workspace suffix ·
-// parse: stored string → candidate · clean: candidate → normalised value or undefined · write: value → stored string
+// parse: stored string → candidate · clean: candidate → normalised value or undefined · write: value, stored string now → stored string ·
+// keepIfAbsent: a file from before this setting existed says nothing about it (see applyBackupPreferences)
 export const backupPrefJson = value => JSON.stringify(value);
 export const BACKUP_PREFERENCE_FIELDS = Object.freeze([
   { name: "language", key: "life-ledger-language", parse: backupPrefRawText, clean: backupPrefChoice(BACKUP_PREF_LANGUAGES), write: String },
@@ -116,6 +139,9 @@ export const BACKUP_PREFERENCE_FIELDS = Object.freeze([
   { name: "wallPrefs2", key: "life-ledger-wall-prefs-2", suffixed: true, parse: backupPrefRawJson, clean: backupPrefWallPrefs, write: backupPrefJson },
   { name: "wallPrefs3", key: "life-ledger-wall-prefs-3", suffixed: true, parse: backupPrefRawJson, clean: backupPrefWallPrefs, write: backupPrefJson },
   { name: "photoFrames", key: "life-ledger-photo-frames", parse: backupPrefRawJson, clean: backupPrefPhotoFrames, write: backupPrefJson },
+  { name: "androidTodayCards", key: "life-ledger-android-today-cards-v1", keepIfAbsent: true, parse: backupPrefRawJson, clean: backupPrefList(BACKUP_PREF_ANDROID_CARDS), write: backupPrefJson },
+  { name: "androidDisplay", key: "life-ledger-android-display-v1", keepIfAbsent: true, parse: backupPrefRawJson, clean: backupPrefAndroidDisplay, write: backupPrefJson },
+  { name: "androidSplash", key: "life-ledger-android-splash-v1", keepIfAbsent: true, parse: backupPrefRawJson, clean: backupPrefAndroidSplash, write: backupPrefWriteAndroidSplash },
 ]);
 export function backupPreferenceStorageKey(field, suffix = "") {
   return field.key + (field.suffixed ? suffix : "");
@@ -169,7 +195,8 @@ export function importedBackupPreferences(raw) {
 }
 // Replaces the allowlisted preference keys in `storage` with the valid decoded `envelope` values,
 // clearing any allowlisted key omitted from `envelope.values` and clamping reminder.enabled unless permission is granted.
-export function applyBackupPreferences(storage, envelope, { suffix = "", permission } = {}) {
+// keepAbsent: leave a keepIfAbsent field alone when the envelope lacks it, unless its name is in `covered`.
+export function applyBackupPreferences(storage, envelope, { suffix = "", permission, keepAbsent = false, covered } = {}) {
   const decoded = decodeBackupPreferences(envelope);
   if (!decoded || !storage || typeof storage.setItem !== "function") return false;
   for (const field of BACKUP_PREFERENCE_FIELDS) {
@@ -182,15 +209,18 @@ export function applyBackupPreferences(storage, envelope, { suffix = "", permiss
         try { storage.removeItem?.(key); } catch { /* storage unavailable */ }
         continue;
       }
-      try { storage.setItem(key, field.write(value)); } catch { /* storage unavailable */ }
-    } else {
+      try { storage.setItem(key, field.write(value, storage.getItem(key))); } catch { /* storage unavailable */ }
+    } else if (!(keepAbsent && field.keepIfAbsent) || (Array.isArray(covered) && covered.includes(field.name))) {
       try { storage.removeItem?.(key); } catch { /* storage unavailable */ }
     }
   }
   return true;
 }
+// Undo and rollback put the settings back exactly. `covered` is the snapshot's coveredPreferences: a field named there
+// and missing from the snapshot was not set at the time, so it is removed. A snapshot from an older build has no list;
+// it never looked at those fields, so they stay as they are.
 export function restoreBackupPreferences(storage, snapshot, options = {}) {
-  return applyBackupPreferences(storage, snapshot, options);
+  return applyBackupPreferences(storage, snapshot, { ...options, keepAbsent: true });
 }
 export const RESTORE_SAFETY_VERSION = 1;
 export function createRestoreSafetySnapshot(currentState, storage, { suffix = "" } = {}) {
@@ -199,6 +229,7 @@ export function createRestoreSafetySnapshot(currentState, storage, { suffix = ""
     savedAt: Date.now(),
     state: cloneData(currentState),
     preferences: encodeBackupPreferences(storage, { suffix }),
+    coveredPreferences: BACKUP_PREFERENCE_FIELDS.filter(field => field.keepIfAbsent).map(field => field.name),
   };
 }
 /* life-ledger-backup-preferences-end */

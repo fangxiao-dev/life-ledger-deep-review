@@ -18,6 +18,7 @@ export function wipeLocalRecords() {
   // delete is never blocked by an open connection (a blocked delete would stall every later one).
   ["", "-2", "-3"].forEach(suffix => indexedDB.deleteDatabase(`life-ledger-wall${suffix}`));
   indexedDB.deleteDatabase(`life-ledger-photos${window.LifeLedgerStorageSuffix || ""}`); // day photos of the local edition
+  indexedDB.deleteDatabase(`life-ledger-splash-media${window.LifeLedgerStorageSuffix || ""}`); // opening-quote media from a phone backup
   indexedDB.deleteDatabase(`life-ledger-insights${window.LifeLedgerStorageSuffix || ""}`); // insight originals of the local edition
 }
 // Mac app: the sample only ever replaces localStorage records; the user's own photo walls (IndexedDB) stay.

@@ -33,6 +33,8 @@ The importer validates the structure before changing anything and accepts both t
 
 For a `.llmedia` restore, use the same Import tab. Life Ledger restores the month's records and then puts the compressed photos back: into your own private R2 bucket in a Cloudflare deployment, or onto the device in the local editions. Re-importing the same media backup is idempotent and does not duplicate photos. Media bundles larger than 160 MB are rejected.
 
+A `.llmedia` file from the phone app can also contain the pictures and music of its opening quote. They are kept on this device only, apart from the photos of a day, and are not part of a monthly export made here. An app version from before this was added refuses such a file and changes nothing; update it first.
+
 ## What local-only means
 
 - Records are separate for each device, browser, and browser profile.

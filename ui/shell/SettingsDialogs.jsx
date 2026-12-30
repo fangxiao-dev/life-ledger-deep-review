@@ -57,7 +57,7 @@ function Quotes({ s }) {
   useLayoutEffect(() => {
     if (!opened || !dataReady()) return;
     const q = readData().quoteSettings || { mode: "auto", items: [] };
-    setMode(q.mode === "custom" ? "custom" : "auto");
+    setMode(["custom", "mixed"].includes(q.mode) ? q.mode : "auto");
     setText(quotesText(q));
   }, [opened]);
   const store = (nextMode, nextText) => { clearTimeout(timer.current); saveQuoteSettings(nextMode, nextText); };
@@ -75,6 +75,7 @@ function Quotes({ s }) {
           }}>
             <option value="auto">{s.live ? pick(s.lang, "自动", "Automatic", "Automatisch") : "自动"}</option>
             <option value="custom">{s.live ? pick(s.lang, "自定义", "My own", "Eigene") : "自定义"}</option>
+            {mode === "mixed" && <option value="mixed">{pick(s.lang, "混合", "Mixed", "Gemischt")}</option>}
           </select>
         </label>
       </div>

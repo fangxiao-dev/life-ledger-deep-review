@@ -4167,7 +4167,8 @@ var LifeLedgerCore = (() => {
     const MAGIC_TEXT = "LIFELEDGERMEDIA1\n";
     const MAGIC = new TextEncoder().encode(MAGIC_TEXT);
     const FORMAT = "life-ledger-media-backup";
-    const VERSION = 1;
+    const VERSION = 2;
+    const SPLASH_TYPES = { __splash_image__: "image/", __splash_audio__: "audio/" };
     const STREAM_CHUNK_BYTES = 64 * 1024;
     const MAX_MANIFEST_BYTES = 10 * 1024 * 1024;
     const MAX_PHOTO_BYTES = 12e5;
@@ -4195,10 +4196,25 @@ var LifeLedgerCore = (() => {
       }
       return size;
     }
+    const isSplashEntry = (photo) => Object.hasOwn(SPLASH_TYPES, photo?.date ?? "");
+    function isRealDate(value) {
+      if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+      const time2 = Date.parse(`${value}T00:00:00Z`);
+      return !Number.isNaN(time2) && new Date(time2).toISOString().startsWith(value);
+    }
+    function validateEntries(photos, version) {
+      const ids = /* @__PURE__ */ new Set();
+      for (const photo of photos) {
+        const valid = isSplashEntry(photo) ? String(photo.contentType).toLowerCase().startsWith(SPLASH_TYPES[photo.date]) && typeof photo.backupId === "string" && photo.backupId.trim() && !ids.has(photo.backupId) : version === 1 || isRealDate(photo?.date);
+        if (!valid) throw new Error("Invalid media record");
+        if (isSplashEntry(photo)) ids.add(photo.backupId);
+      }
+    }
     function validateManifest(manifest) {
-      if (manifest?.format !== FORMAT || manifest?.version !== VERSION || !Array.isArray(manifest.photos) || !manifest.backup) {
+      if (manifest?.format !== FORMAT || ![1, VERSION].includes(manifest?.version) || !Array.isArray(manifest.photos) || !manifest.backup) {
         throw new Error("Unsupported media backup");
       }
+      validateEntries(manifest.photos, manifest.version);
     }
     function photoManifestEntry(photo, blob) {
       if (blob.size > MAX_PHOTO_BYTES) throw new Error("Invalid media record");
@@ -4210,7 +4226,8 @@ var LifeLedgerCore = (() => {
         size: blob.size,
         width: photo.width || 0,
         height: photo.height || 0,
-        createdAt: photo.createdAt || 0
+        createdAt: photo.createdAt || 0,
+        ...isSplashEntry(photo) && photo.name ? { name: String(photo.name).slice(0, 80) } : {}
       };
     }
     async function readPhoto(photo, fetcher) {
@@ -4218,7 +4235,7 @@ var LifeLedgerCore = (() => {
       if (!response.ok || response.redirected) throw new Error(`Unable to read photo ${photo.id}`);
       const blob = await response.blob();
       const type = String(response.headers?.get?.("content-type") || blob.type || "").toLowerCase();
-      if (type && !type.startsWith("image/") && !type.startsWith("application/octet-stream")) throw new Error(`Unable to read photo ${photo.id}`);
+      if (type && !type.startsWith(isSplashEntry(photo) ? SPLASH_TYPES[photo.date] : "image/") && !type.startsWith("application/octet-stream")) throw new Error(`Unable to read photo ${photo.id}`);
       return blob;
     }
     async function inspectPhoto(photo, fetcher = fetch) {
@@ -4229,9 +4246,14 @@ var LifeLedgerCore = (() => {
       for (const photo of photos) {
         photoMeta.push(await inspectPhoto(photo, fetcher));
       }
+      const version = photos.some(isSplashEntry) ? VERSION : 1;
+      if (version === VERSION) {
+        validateEntries(photoMeta, version);
+        if (photoMeta.some((photo) => !photo.size)) throw new Error("Invalid media record");
+      }
       const manifest = {
         format: FORMAT,
-        version: VERSION,
+        version,
         exportedAt: (/* @__PURE__ */ new Date()).toISOString(),
         backup,
         photos: photoMeta
@@ -4338,7 +4360,8 @@ var LifeLedgerCore = (() => {
       parseBundle,
       parseBundleStream,
       parseBundlePreview,
-      isBundle
+      isBundle,
+      isSplashEntry
     };
   })(window);
 
@@ -5037,16 +5060,20 @@ var LifeLedgerCore = (() => {
     BACKUP_PREFERENCES_MIN_SCHEMA: () => BACKUP_PREFERENCES_MIN_SCHEMA,
     BACKUP_PREFERENCES_VERSION: () => BACKUP_PREFERENCES_VERSION,
     BACKUP_PREFERENCE_FIELDS: () => BACKUP_PREFERENCE_FIELDS,
+    BACKUP_PREF_ANDROID_CARDS: () => BACKUP_PREF_ANDROID_CARDS,
     BACKUP_PREF_CALENDAR_VIEWS: () => BACKUP_PREF_CALENDAR_VIEWS,
     BACKUP_PREF_CARD_SIZES: () => BACKUP_PREF_CARD_SIZES,
     BACKUP_PREF_FONTS: () => BACKUP_PREF_FONTS,
     BACKUP_PREF_LANGUAGES: () => BACKUP_PREF_LANGUAGES,
     BACKUP_PREF_PALETTES: () => BACKUP_PREF_PALETTES,
+    BACKUP_PREF_SPLASH_FREQUENCIES: () => BACKUP_PREF_SPLASH_FREQUENCIES,
     BACKUP_PREF_THEMES: () => BACKUP_PREF_THEMES,
     BACKUP_PREF_WALL_FITS: () => BACKUP_PREF_WALL_FITS,
     BACKUP_PREF_WEEK_MODULES: () => BACKUP_PREF_WEEK_MODULES,
     RESTORE_SAFETY_VERSION: () => RESTORE_SAFETY_VERSION,
     applyBackupPreferences: () => applyBackupPreferences,
+    backupPrefAndroidDisplay: () => backupPrefAndroidDisplay,
+    backupPrefAndroidSplash: () => backupPrefAndroidSplash,
     backupPrefBoolean: () => backupPrefBoolean,
     backupPrefChoice: () => backupPrefChoice,
     backupPrefEffectiveReminder: () => backupPrefEffectiveReminder,
@@ -5064,6 +5091,7 @@ var LifeLedgerCore = (() => {
     backupPrefTodayCards: () => backupPrefTodayCards,
     backupPrefWallPrefs: () => backupPrefWallPrefs,
     backupPrefWeatherCity: () => backupPrefWeatherCity,
+    backupPrefWriteAndroidSplash: () => backupPrefWriteAndroidSplash,
     backupPreferenceStorageKey: () => backupPreferenceStorageKey,
     backupPreferencesForScope: () => backupPreferencesForScope,
     createRestoreSafetySnapshot: () => createRestoreSafetySnapshot,
@@ -5195,6 +5223,25 @@ var LifeLedgerCore = (() => {
     }
     return Object.keys(result).length ? result : void 0;
   }
+  var BACKUP_PREF_ANDROID_CARDS = Object.freeze(["quote", "weather", "mood", "habits", "focusSpend", "wall", "rhythm"]);
+  var BACKUP_PREF_SPLASH_FREQUENCIES = Object.freeze(["daily", "always", "off"]);
+  function backupPrefAndroidDisplay(value) {
+    if (!backupPrefIsRecord(value)) return void 0;
+    return { fontScale: value.fontScale === "large" ? "large" : "normal", reducedMotion: value.reducedMotion === true };
+  }
+  function backupPrefAndroidSplash(value) {
+    if (!backupPrefIsRecord(value)) return void 0;
+    return {
+      frequency: BACKUP_PREF_SPLASH_FREQUENCIES.includes(value.frequency) ? value.frequency : "daily",
+      musicEnabled: value.musicEnabled === true,
+      activeImageId: backupPrefText(value.activeImageId, 120),
+      activeAudioId: backupPrefText(value.activeAudioId, 120)
+    };
+  }
+  function backupPrefWriteAndroidSplash(value, currentRaw) {
+    const shown = backupPrefRawJson(currentRaw)?.lastShownDate;
+    return JSON.stringify({ ...value, lastShownDate: /^\d{4}-\d{2}-\d{2}$/.test(shown) ? shown : "" });
+  }
   var backupPrefJson = (value) => JSON.stringify(value);
   var BACKUP_PREFERENCE_FIELDS = Object.freeze([
     { name: "language", key: "life-ledger-language", parse: backupPrefRawText, clean: backupPrefChoice(BACKUP_PREF_LANGUAGES), write: String },
@@ -5214,7 +5261,10 @@ var LifeLedgerCore = (() => {
     { name: "wallPrefs1", key: "life-ledger-wall-prefs", suffixed: true, parse: backupPrefRawJson, clean: backupPrefWallPrefs, write: backupPrefJson },
     { name: "wallPrefs2", key: "life-ledger-wall-prefs-2", suffixed: true, parse: backupPrefRawJson, clean: backupPrefWallPrefs, write: backupPrefJson },
     { name: "wallPrefs3", key: "life-ledger-wall-prefs-3", suffixed: true, parse: backupPrefRawJson, clean: backupPrefWallPrefs, write: backupPrefJson },
-    { name: "photoFrames", key: "life-ledger-photo-frames", parse: backupPrefRawJson, clean: backupPrefPhotoFrames, write: backupPrefJson }
+    { name: "photoFrames", key: "life-ledger-photo-frames", parse: backupPrefRawJson, clean: backupPrefPhotoFrames, write: backupPrefJson },
+    { name: "androidTodayCards", key: "life-ledger-android-today-cards-v1", keepIfAbsent: true, parse: backupPrefRawJson, clean: backupPrefList(BACKUP_PREF_ANDROID_CARDS), write: backupPrefJson },
+    { name: "androidDisplay", key: "life-ledger-android-display-v1", keepIfAbsent: true, parse: backupPrefRawJson, clean: backupPrefAndroidDisplay, write: backupPrefJson },
+    { name: "androidSplash", key: "life-ledger-android-splash-v1", keepIfAbsent: true, parse: backupPrefRawJson, clean: backupPrefAndroidSplash, write: backupPrefWriteAndroidSplash }
   ]);
   function backupPreferenceStorageKey(field, suffix = "") {
     return field.key + (field.suffixed ? suffix : "");
@@ -5259,7 +5309,7 @@ var LifeLedgerCore = (() => {
     if (raw?.format !== BACKUP_FORMAT || !(Number(raw.schemaVersion) >= BACKUP_PREFERENCES_MIN_SCHEMA) || raw.scope !== "all") return null;
     return decodeBackupPreferences(raw.preferences);
   }
-  function applyBackupPreferences(storage2, envelope, { suffix = "", permission } = {}) {
+  function applyBackupPreferences(storage2, envelope, { suffix = "", permission, keepAbsent = false, covered } = {}) {
     const decoded = decodeBackupPreferences(envelope);
     if (!decoded || !storage2 || typeof storage2.setItem !== "function") return false;
     for (const field of BACKUP_PREFERENCE_FIELDS) {
@@ -5274,10 +5324,10 @@ var LifeLedgerCore = (() => {
           continue;
         }
         try {
-          storage2.setItem(key, field.write(value));
+          storage2.setItem(key, field.write(value, storage2.getItem(key)));
         } catch {
         }
-      } else {
+      } else if (!(keepAbsent && field.keepIfAbsent) || Array.isArray(covered) && covered.includes(field.name)) {
         try {
           storage2.removeItem?.(key);
         } catch {
@@ -5287,7 +5337,7 @@ var LifeLedgerCore = (() => {
     return true;
   }
   function restoreBackupPreferences(storage2, snapshot, options = {}) {
-    return applyBackupPreferences(storage2, snapshot, options);
+    return applyBackupPreferences(storage2, snapshot, { ...options, keepAbsent: true });
   }
   var RESTORE_SAFETY_VERSION = 1;
   function createRestoreSafetySnapshot(currentState, storage2, { suffix = "" } = {}) {
@@ -5295,7 +5345,8 @@ var LifeLedgerCore = (() => {
       version: RESTORE_SAFETY_VERSION,
       savedAt: Date.now(),
       state: cloneData(currentState),
-      preferences: encodeBackupPreferences(storage2, { suffix })
+      preferences: encodeBackupPreferences(storage2, { suffix }),
+      coveredPreferences: BACKUP_PREFERENCE_FIELDS.filter((field) => field.keepIfAbsent).map((field) => field.name)
     };
   }
 

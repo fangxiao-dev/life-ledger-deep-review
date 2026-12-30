@@ -87,7 +87,7 @@ export function initDeviceProfile() {
 
 // Settings → quotes (user 10/27): automatic library, or your own list (one = always, several = daily rotation).
 export function saveQuoteSettings(mode, text) {
-  updateData(records => { records.quoteSettings = { mode: mode === "custom" ? "custom" : "auto", items: parseCustomQuotes(text) }; });
+  updateData(records => { records.quoteSettings = { mode: ["custom", "mixed"].includes(mode) ? mode : "auto", items: parseCustomQuotes(text) }; });
   applyLanguage();
 }
 

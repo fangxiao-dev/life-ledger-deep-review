@@ -93,7 +93,7 @@ const SAFE_KEYS = [
   "life-ledger-sidebar-collapsed", "life-ledger-calendar-view", "life-ledger-reminder", "life-ledger-device-profile",
   "life-ledger-nav-order", "life-ledger-web-today-cards-v4", "life-ledger-weather-city", "life-ledger-heatmap-palette",
   "life-ledger-freq-habit", "life-ledger-week-collapsed", "life-ledger-wall-prefs", "life-ledger-wall-prefs-2", "life-ledger-wall-prefs-3",
-  "life-ledger-photo-frames",
+  "life-ledger-photo-frames", "life-ledger-android-today-cards-v1", "life-ledger-android-display-v1", "life-ledger-android-splash-v1",
 ];
 const STORED = {
   "life-ledger-language": "de",
@@ -117,6 +117,9 @@ const STORED = {
   "life-ledger-wall-prefs-2": JSON.stringify({ fit: "cover" }),
   "life-ledger-wall-prefs-3": JSON.stringify({ auto: true }),
   "life-ledger-photo-frames": JSON.stringify({ "local-a1-b2": { x: 30, y: 70, fit: "contain" }, bad: { x: 500, y: 1 } }),
+  "life-ledger-android-today-cards-v1": JSON.stringify(["mood", "quote", "mood", "nope"]),
+  "life-ledger-android-display-v1": JSON.stringify({ fontScale: "large", reducedMotion: true, x: 1 }),
+  "life-ledger-android-splash-v1": JSON.stringify({ frequency: "always", lastShownDate: "2026-10-01", musicEnabled: true, activeImageId: "img-1", activeAudioId: "aud-1", x: 1 }),
 };
 const EXPECTED_VALUES = {
   language: "de",
@@ -137,6 +140,9 @@ const EXPECTED_VALUES = {
   wallPrefs2: { fit: "cover" },
   wallPrefs3: { auto: true },
   photoFrames: { "local-a1-b2": { x: 30, y: 70, fit: "contain" } },
+  androidTodayCards: ["mood", "quote"],
+  androidDisplay: { fontScale: "large", reducedMotion: true },
+  androidSplash: { frequency: "always", musicEnabled: true, activeImageId: "img-1", activeAudioId: "aud-1" },
 };
 const FORBIDDEN = {
   "life-ledger-cloud-url": "SECRET-cloud-url",
@@ -163,7 +169,7 @@ test("schema version is 4 and the codec exposes exactly the approved settings", 
   assert.deepEqual(plain(api.fields.map(field => field.name)), [
     "language", "languageExplicit", "theme", "font", "sidebarCollapsed", "calendarView", "reminder", "deviceProfile",
     "navOrder", "todayCards", "weatherCity", "heatmapPalette", "frequencyHabit", "weekCollapsed", "wallPrefs1", "wallPrefs2", "wallPrefs3",
-    "photoFrames",
+    "photoFrames", "androidTodayCards", "androidDisplay", "androidSplash",
   ]);
   assert.doesNotMatch(block, /Object\.(?:keys|entries)\(localStorage\)|localStorage\.key\(|localStorage\.length/, "no generic key iteration");
 });
@@ -893,4 +899,79 @@ test("undo never rolls back newer input received while its archive is flushing",
   assert.deepEqual(habitIds(h.context.state), ["new"]);
   assert.ok(h.storage.getItem(SAFETY_KEY));
   assert.equal(h.calls.saved.length, 0);
+});
+
+// ---------------------------------------------------------------------------------------------
+// The phone app's own settings: absent from a file means "says nothing", absent from a safety copy means "was not set".
+const CARDS = "life-ledger-android-today-cards-v1", DISPLAY = "life-ledger-android-display-v1", SPLASH = "life-ledger-android-splash-v1";
+const PHONE = {
+  [CARDS]: "[]",
+  [DISPLAY]: JSON.stringify({ fontScale: "large", reducedMotion: false }),
+  [SPLASH]: JSON.stringify({ frequency: "off", musicEnabled: true, activeImageId: "mine", activeAudioId: "", lastShownDate: "2026-10-05" }),
+};
+const phoneOf = storage => Object.fromEntries([CARDS, DISPLAY, SPLASH].map(key => [key, storage.getItem(key)]));
+const withValues = values => fullBackup({ preferences: { version: 1, values: { theme: "dark", ...values } } });
+
+test("phone settings: a file without them, or with unreadable ones, leaves this device's values alone; undo keeps them too", async () => {
+  for (const [label, values] of Object.entries({ absent: {}, unreadable: { androidTodayCards: "all", androidDisplay: 7, androidSplash: ["x"] } })) {
+    const h = loadRestoreHarness({ state: OLD_STATE, stored: { ...CURRENT_STORED, ...PHONE } });
+    await restoreWith(h, withValues(values));
+    assert.equal(h.storage.getItem("life-ledger-theme"), "dark", label);
+    assert.deepEqual(phoneOf(h.storage), PHONE, label);
+    await h.context.undoLastRestore();
+    assert.deepEqual(phoneOf(h.storage), PHONE, `${label}: undo`);
+  }
+});
+
+test("phone settings in a file replace this device's, wrong parts fall back to the default, and the last shown date stays local", async () => {
+  const h = loadRestoreHarness({ state: OLD_STATE, stored: { ...CURRENT_STORED, ...PHONE } });
+  await restoreWith(h, withValues({
+    androidTodayCards: ["wall", "junk", "wall", "quote"], androidDisplay: { fontScale: "huge", reducedMotion: true },
+    androidSplash: { frequency: "hourly", musicEnabled: "yes", activeImageId: "theirs", activeAudioId: 5, lastShownDate: "2020-01-01" },
+  }));
+  assert.deepEqual(Object.values(phoneOf(h.storage)).map(raw => JSON.parse(raw)), [
+    ["wall", "quote"], { fontScale: "normal", reducedMotion: true },
+    { frequency: "daily", musicEnabled: false, activeImageId: "theirs", activeAudioId: "", lastShownDate: "2026-10-05" },
+  ]);
+  await h.context.undoLastRestore();
+  assert.deepEqual(Object.values(phoneOf(h.storage)).map(raw => JSON.parse(raw)), Object.values(PHONE).map(raw => JSON.parse(raw)));
+});
+
+test("phone settings that were not set before a restore are removed again by undo", async () => {
+  const h = loadRestoreHarness({ state: OLD_STATE, stored: CURRENT_STORED });
+  await restoreWith(h, withValues({ androidTodayCards: ["wall"], androidDisplay: { fontScale: "large" }, androidSplash: { frequency: "off" } }));
+  assert.equal(JSON.parse(h.storage.getItem(SPLASH)).lastShownDate, "");
+  assert.deepEqual(JSON.parse(h.storage.getItem(SAFETY_KEY)).coveredPreferences, ["androidTodayCards", "androidDisplay", "androidSplash"]);
+  await h.context.undoLastRestore();
+  assert.deepEqual(phoneOf(h.storage), { [CARDS]: null, [DISPLAY]: null, [SPLASH]: null });
+});
+
+test("a safety copy from an older build never looked at phone settings, so undoing with it keeps them", async () => {
+  const old = { version: 1, savedAt: 1, state: OLD_STATE, preferences: { version: 1, values: { theme: "light" } } };
+  const h = loadRestoreHarness({ state: NEW_DATA, stored: { "life-ledger-theme": "dark", "life-ledger-font": "serif", ...PHONE, [SAFETY_KEY]: JSON.stringify(old) } });
+  await h.context.undoLastRestore();
+  assert.deepEqual([h.storage.getItem("life-ledger-theme"), h.storage.getItem("life-ledger-font")], ["light", null]);
+  assert.deepEqual(phoneOf(h.storage), PHONE);
+});
+
+test("a restore or undo that cannot be stored puts phone settings back, including ones that were not set", async () => {
+  for (const stored of [{}, PHONE]) {
+    const before = { [CARDS]: null, [DISPLAY]: null, [SPLASH]: null, ...stored };
+    const values = { androidTodayCards: ["wall"], androidDisplay: { fontScale: "large", reducedMotion: true }, androidSplash: { frequency: "always" } };
+    const same = (storage, expected, label) => assert.deepEqual(Object.values(phoneOf(storage)).map(raw => JSON.parse(raw)), Object.values(expected).map(raw => JSON.parse(raw)), label);
+    const h = loadRestoreHarness({ state: OLD_STATE, stored: { ...CURRENT_STORED, ...stored } });
+    let flushes = 0;
+    h.storage.flush = async () => ++flushes === 2 ? new Error("disk full") : null;
+    await assert.rejects(restoreWith(h, withValues(values)), /disk full/);
+    same(h.storage, before, "restore rolled back");
+
+    const u = loadRestoreHarness({ state: OLD_STATE, stored: { ...CURRENT_STORED, ...stored } });
+    await restoreWith(u, withValues(values));
+    u.storage.removeItem(DISPLAY); // cleared by hand after the restore
+    const current = phoneOf(u.storage);
+    flushes = 0;
+    u.storage.flush = async () => ++flushes === 2 ? new Error("disk full") : null;
+    await u.context.undoLastRestore();
+    same(u.storage, current, "undo rolled back");
+  }
 });

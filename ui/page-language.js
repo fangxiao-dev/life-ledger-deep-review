@@ -44,14 +44,20 @@ export function parseCustomQuotes(raw) {
 }
 export function customQuotes() {
   const q = globalThis.LifeLedgerCore?.store.getState()?.quoteSettings;
-  return q?.mode === "custom" && Array.isArray(q.items) ? q.items.filter(item => item && String(item.text || "").trim()) : [];
+  return ["custom", "mixed"].includes(q?.mode) && Array.isArray(q.items) ? q.items.filter(item => item && String(item.text || "").trim()) : [];
 }
 export function quoteFor(slot = 0) {
   const custom = customQuotes();
-  const library = custom.length ? custom : pageState.dailyQuoteLibrary[pageState.currentLang] || pageState.dailyQuoteLibrary.en;
+  const builtIn = pageState.dailyQuoteLibrary[pageState.currentLang] || pageState.dailyQuoteLibrary.en;
   const now = new Date();
   const dayNumber = Math.floor(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / 86400000);
-  return library[(dayNumber + slot) % library.length];
+  const day = dayNumber + slot;
+  // Mixed (chosen on the phone): built-in on even days, the user's own in turn on odd days.
+  if (custom.length && globalThis.LifeLedgerCore.store.getState().quoteSettings.mode === "mixed") {
+    return day % 2 ? custom[Math.floor(day / 2) % custom.length] : builtIn[day % builtIn.length];
+  }
+  const library = custom.length ? custom : builtIn;
+  return library[day % library.length];
 }
 
 export function applyTheme() {

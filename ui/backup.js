@@ -15,6 +15,7 @@ import { applyFont, applyTheme } from "./page-language.js";
 import { isoDate } from "../core/model.js";
 import { setSaveMode, pullCloudState, syncConflictRecordOptions } from "./data-bridge.js";
 import { readDeviceProfile } from "./profile-settings.js";
+import * as splashMedia from "./splash-media.js";
 let encodeBackupPreferences, decodeBackupPreferences, backupPreferencesForScope, importedBackupPreferences, applyBackupPreferences, restoreBackupPreferences, createRestoreSafetySnapshot, RESTORE_SAFETY_VERSION, backupCore, importedPayload, isRecord;
 export function refreshConflictRecoveryVisibility() {
   window.LifeLedgerViews.render("backupDialog");
@@ -319,6 +320,8 @@ export async function restorePendingImport() {
       try {
         await window.LifeLedgerMediaBackup.parseBundlePreview(source, source.length);
       } finally { await source.close(); }
+    } else {
+      for (const entry of media?.entries || []) await entry.blob.arrayBuffer();
     }
   } catch (error) {
     console.warn("Media backup validation failed", error);
@@ -335,7 +338,7 @@ export async function restorePendingImport() {
   const safetyError = await pageState.stateStorage.flush?.();
   if (safetyError) throw safetyError;
   const beforeRestore = pageState.cloneData(readData());
-  const beforePreferences = createRestoreSafetySnapshot(beforeRestore, localStorage, { suffix }).preferences;
+  const beforeSettings = createRestoreSafetySnapshot(beforeRestore, localStorage, { suffix });
   const demoWasActive = isDemoWorkspaceActive();
   const restored = isComplete
     ? pageState.cloneData(pageState.pendingImport.data)
@@ -358,6 +361,8 @@ export async function restorePendingImport() {
   // replaced; photos already written carry their backup id, so retrying does not add them twice.
   let skippedPhotos = 0;
   const restoreOnePhoto = async (photo, blob) => {
+    // The opening quote's pictures and music are not photos of a day: own store, no limit of three.
+    if (window.LifeLedgerMediaBackup.isSplashEntry(photo)) { await splashMedia.restore(photo, blob); return 0; }
     try { await pageState.photoMemories.restorePhoto(photo, blob); return 0; } catch (error) {
       if (error?.code === "PHOTO_DAY_LIMIT") return 1;
       throw error;
@@ -406,7 +411,7 @@ export async function restorePendingImport() {
     dismissDemoMetadataAfterRestore();
     stripDemoCalendarPhotos();
   }
-  if (isComplete && pageState.pendingImport.preferences && applyBackupPreferences(localStorage, pageState.pendingImport.preferences, { suffix })) {
+  if (isComplete && pageState.pendingImport.preferences && applyBackupPreferences(localStorage, pageState.pendingImport.preferences, { suffix, keepAbsent: true })) {
     syncBackupPreferencesToRuntime();
   }
   replacementText = JSON.stringify(readData());
@@ -417,7 +422,7 @@ export async function restorePendingImport() {
   } catch (error) {
     if (JSON.stringify(readData()) === replacementText) {
       pageState.coreStore.replaceState(beforeRestore);
-      restoreBackupPreferences(localStorage, beforePreferences, { suffix });
+      restoreBackupPreferences(localStorage, beforeSettings.preferences, { suffix, covered: beforeSettings.coveredPreferences });
       syncBackupPreferencesToRuntime();
     }
     pageState.coreStore.writeLocal();
@@ -434,7 +439,7 @@ export async function restorePendingImport() {
   showToast(tr("toast.restored"));
 }
 export async function undoLastRestore() {
-  let validated = false, undoApplied = false, undoReplacementText, beforeUndoState, beforePreferences;
+  let validated = false, undoApplied = false, undoReplacementText, beforeUndoState, beforeSettings;
   const suffix = window.LifeLedgerStorageSuffix || "";
   try {
     const safety = JSON.parse(pageState.stateStorage.getItem(pageState.RESTORE_SAFETY_KEY));
@@ -455,7 +460,7 @@ export async function undoLastRestore() {
     // Keep the five newest archives; refusing here left the safety copy behind and blocked every later restore.
     if (history.length >= 5) history.splice(0, history.length - 4);
     beforeUndoState = JSON.parse(beforeUndo);
-    beforePreferences = createRestoreSafetySnapshot(readData(), localStorage, { suffix }).preferences;
+    beforeSettings = createRestoreSafetySnapshot(readData(), localStorage, { suffix });
     history.push(createRestoreSafetySnapshot(readData(), localStorage, { suffix }));
     pageState.stateStorage.setItem(historyKey, JSON.stringify(history));
     const historyError = await pageState.stateStorage.flush?.();
@@ -463,7 +468,7 @@ export async function undoLastRestore() {
     if (JSON.stringify(readData()) !== beforeUndo) throw new Error("records-changed-during-undo");
     undoApplied = true;
     pageState.coreStore.replaceState(keepCloudWallMedia(previous, readData().wallMedia));
-    if (hasPreferences && restoreBackupPreferences(localStorage, safety.preferences, { suffix })) {
+    if (hasPreferences && restoreBackupPreferences(localStorage, safety.preferences, { suffix, covered: safety.coveredPreferences })) {
       syncBackupPreferencesToRuntime();
     }
     undoReplacementText = JSON.stringify(readData());
@@ -482,7 +487,7 @@ export async function undoLastRestore() {
     if (!validated) pageState.coreStore.removeRestoreSafety(pageState.RESTORE_SAFETY_KEY);
     if (undoApplied && beforeUndoState && JSON.stringify(readData()) === undoReplacementText) {
       pageState.coreStore.replaceState(beforeUndoState);
-      if (beforePreferences) restoreBackupPreferences(localStorage, beforePreferences, { suffix });
+      if (beforeSettings?.preferences) restoreBackupPreferences(localStorage, beforeSettings.preferences, { suffix, covered: beforeSettings.coveredPreferences });
       try { pageState.coreStore.writeLocal(); } catch { /* safety copy remains */ }
     }
     if (validated) showToast(languageText("未能撤销恢复；当前记录和恢复副本已保留，请先导出备份。", "Restore could not be undone; current records and the recovery copy are kept. Export a backup first.", "Wiederherstellung nicht rückgängig gemacht; Einträge und Wiederherstellungskopie bleiben. Bitte zuerst exportieren."));

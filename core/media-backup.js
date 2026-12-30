@@ -4,7 +4,10 @@
   const MAGIC_TEXT = "LIFELEDGERMEDIA1\n";
   const MAGIC = new TextEncoder().encode(MAGIC_TEXT);
   const FORMAT = "life-ledger-media-backup";
-  const VERSION = 1;
+  // Version 2 is written only when the opening quote's media are included, so every other bundle stays readable for
+  // builds that know version 1 only. Both versions are read.
+  const VERSION = 2;
+  const SPLASH_TYPES = { __splash_image__: "image/", __splash_audio__: "audio/" };
   const STREAM_CHUNK_BYTES = 64 * 1024;
   const MAX_MANIFEST_BYTES = 10 * 1024 * 1024;
   const MAX_PHOTO_BYTES = 1_200_000;
@@ -36,10 +39,33 @@
     return size;
   }
 
+  // The opening quote's pictures and music travel in `photos` with one of two marks instead of a date.
+  const isSplashEntry = photo => Object.hasOwn(SPLASH_TYPES, photo?.date ?? "");
+
+  function isRealDate(value) {
+    if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+    const time = Date.parse(`${value}T00:00:00Z`);
+    return !Number.isNaN(time) && new Date(time).toISOString().startsWith(value);
+  }
+
+  // Day photos in a version 1 file are checked exactly as before (only their size, in validatePhotoMeta).
+  function validateEntries(photos, version) {
+    const ids = new Set();
+    for (const photo of photos) {
+      const valid = isSplashEntry(photo)
+        ? String(photo.contentType).toLowerCase().startsWith(SPLASH_TYPES[photo.date])
+          && typeof photo.backupId === "string" && photo.backupId.trim() && !ids.has(photo.backupId)
+        : version === 1 || isRealDate(photo?.date);
+      if (!valid) throw new Error("Invalid media record");
+      if (isSplashEntry(photo)) ids.add(photo.backupId);
+    }
+  }
+
   function validateManifest(manifest) {
-    if (manifest?.format !== FORMAT || manifest?.version !== VERSION || !Array.isArray(manifest.photos) || !manifest.backup) {
+    if (manifest?.format !== FORMAT || ![1, VERSION].includes(manifest?.version) || !Array.isArray(manifest.photos) || !manifest.backup) {
       throw new Error("Unsupported media backup");
     }
+    validateEntries(manifest.photos, manifest.version);
   }
 
   function photoManifestEntry(photo, blob) {
@@ -53,6 +79,7 @@
       width: photo.width || 0,
       height: photo.height || 0,
       createdAt: photo.createdAt || 0,
+      ...(isSplashEntry(photo) && photo.name ? { name: String(photo.name).slice(0, 80) } : {}),
     };
   }
 
@@ -63,7 +90,7 @@
     if (!response.ok || response.redirected) throw new Error(`Unable to read photo ${photo.id}`);
     const blob = await response.blob();
     const type = String(response.headers?.get?.("content-type") || blob.type || "").toLowerCase();
-    if (type && !type.startsWith("image/") && !type.startsWith("application/octet-stream")) throw new Error(`Unable to read photo ${photo.id}`);
+    if (type && !type.startsWith(isSplashEntry(photo) ? SPLASH_TYPES[photo.date] : "image/") && !type.startsWith("application/octet-stream")) throw new Error(`Unable to read photo ${photo.id}`);
     return blob;
   }
 
@@ -76,9 +103,15 @@
     for (const photo of photos) {
       photoMeta.push(await inspectPhoto(photo, fetcher));
     }
+    const version = photos.some(isSplashEntry) ? VERSION : 1;
+    // Never write a version 2 file that the reader below would refuse.
+    if (version === VERSION) {
+      validateEntries(photoMeta, version);
+      if (photoMeta.some(photo => !photo.size)) throw new Error("Invalid media record");
+    }
     const manifest = {
       format: FORMAT,
-      version: VERSION,
+      version,
       exportedAt: new Date().toISOString(),
       backup,
       photos: photoMeta,
@@ -196,5 +229,6 @@
     parseBundleStream,
     parseBundlePreview,
     isBundle,
+    isSplashEntry,
   };
 })(window);
