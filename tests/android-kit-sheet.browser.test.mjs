@@ -113,3 +113,32 @@ test("the + and confirm-key icons keep at least 3:1 against their buttons in bot
     await page.close();
   }
 });
+
+test("opening the sheet darkens what is behind it in both themes", { skip }, async () => {
+  for (const theme of ["light", "dark"]) {
+    const page = await browser.newPage({ viewport: { width: 412, height: 915 } });
+    await page.goto(`${url}?theme=${theme}`);
+    const trigger = page.getByRole("button", { name: text.zh.openSheet });
+    await trigger.scrollIntoViewIfNeeded();
+    // Mean luminance of the strip the sheet never reaches.
+    const brightness = async () => {
+      const png = await page.screenshot({ clip: { x: 0, y: 0, width: 412, height: 60 }, animations: "disabled" });
+      return page.evaluate(async data => {
+        const image = new Image();
+        image.src = `data:image/png;base64,${data}`;
+        await image.decode();
+        const context = Object.assign(document.createElement("canvas"), { width: image.width, height: image.height }).getContext("2d");
+        context.drawImage(image, 0, 0);
+        const pixels = context.getImageData(0, 0, image.width, image.height).data;
+        let sum = 0;
+        for (let i = 0; i < pixels.length; i += 4) sum += 0.2126 * pixels[i] + 0.7152 * pixels[i + 1] + 0.0722 * pixels[i + 2];
+        return sum / (pixels.length / 4);
+      }, png.toString("base64"));
+    };
+    const before = await brightness();
+    await openSheet(page);
+    const after = await brightness();
+    assert.ok(after < before, `${theme}: ${before.toFixed(1)} -> ${after.toFixed(1)}`);
+    await page.close();
+  }
+});
