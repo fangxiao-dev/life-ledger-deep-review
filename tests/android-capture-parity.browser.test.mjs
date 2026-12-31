@@ -100,8 +100,9 @@ async function oldSheet(ledger, input) {
   if (input.remember) await sheet.locator("[data-learn] input").check();
   if (input.account) await sheet.locator("select[name=account]").selectOption(input.account);
   if (input.currency) await sheet.locator("select[name=currency]").selectOption(input.currency);
+  if (input.rate && input.rateFirst) await sheet.locator("input[name=rate]").fill(input.rate);
   if (input.date) await sheet.locator("input[name=date]").fill(input.date);
-  if (input.rate) await sheet.locator("input[name=rate]").fill(input.rate);
+  if (input.rate && !input.rateFirst) await sheet.locator("input[name=rate]").fill(input.rate);
   if (input.currency) await page.waitForFunction(() => !document.querySelector("[data-fx-text]").textContent.includes("正在"));
   await sheet.locator("button[type=submit]").click();
   await page.waitForTimeout(50);
@@ -139,6 +140,12 @@ async function panel(ledger, input, { keep = false } = {}) {
     await picker.locator(".kit-row").filter({ hasText: input.currency }).click();
     await picker.waitFor({ state: "detached" });
   }
+  const typeRate = async () => {
+    await sheet.getByRole("button", { name: /更多/ }).click();
+    await picker.locator(".ll-money-rate input").fill(input.rate);
+    await shut();
+  };
+  if (input.rate && input.rateFirst) await typeRate();
   if (input.date) {
     await sheet.getByRole("button", { name: /^日期 / }).click();
     const day = picker.locator(`[data-date="${input.date}"]`);
@@ -151,12 +158,17 @@ async function panel(ledger, input, { keep = false } = {}) {
       await picker.waitFor({ state: "detached" });
     }
   }
-  if (input.remember || input.account || input.rate) {
+  if (input.rate && !input.rateFirst) await typeRate();
+  if (input.remember || input.account) {
     await sheet.getByRole("button", { name: /更多/ }).click();
     if (input.account) await picker.locator(".kit-row").filter({ hasText: "Second" }).click();
-    if (input.rate) await picker.locator(".ll-money-rate input").fill(input.rate);
     if (input.remember) await picker.locator(".ll-money-learn input").check();
     await shut();
+  }
+  if (input.currencyAgain) {
+    await sheet.getByRole("button", { name: /^币种 / }).click();
+    await picker.locator(".kit-row").filter({ hasText: input.currency }).click();
+    await picker.waitFor({ state: "detached" });
   }
   await sheet.locator(".kit-key-confirm").click();
   const shown = sheet.locator(".ll-money-error");
@@ -197,6 +209,7 @@ const CASES = [
   ["second account", () => fixture({ accounts: 2 }), { amount: "5", note: "Rewe", account: "second" }],
   ["no account left", () => fixture({ accounts: 0 }), { amount: "5", note: "Rewe" }],
   ["another currency, typed rate", () => fixture(), { amount: "10", note: "Rewe", currency: "USD", rate: "0,9" }],
+  ["another currency, picked again after the rate", () => fixture(), { amount: "10", note: "Rewe", currency: "USD", rate: "0,9", currencyAgain: true }],
   ["another currency, rate of the day", () => fixture({ rates: { "USD:2026-11-25": 0.91 } }), { amount: "10", note: "Rewe", currency: "USD" }],
   ["another currency, older rate", () => fixture({ rates: { "USD:2026-11-20": 0.93 } }), { amount: "10", note: "Rewe", currency: "USD" }],
   ["another currency on a weekend", () => fixture({ rates: { "USD:2026-11-20": 0.93 } }), { amount: "10", note: "Rewe", currency: "USD", date: "2026-11-22" }],
@@ -219,6 +232,7 @@ for (const [name, make, input] of CASES) {
 for (const [name, input, says] of [
   ["no rate at all", { amount: "10", note: "Rewe", currency: "CHF" }, /汇率/],
   ["no amount", { amount: "0", note: "Rewe" }, /金额/],
+  ["a rate typed before the date was changed", { amount: "10", note: "Rewe", currency: "CHF", rate: "0,9", rateFirst: true, date: "2026-10-31" }, /汇率/],
 ]) {
   test(`both refuse: ${name}`, { skip }, async () => {
     const ledger = fixture();

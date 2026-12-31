@@ -317,17 +317,37 @@ test("without the per-entry choice an amount typed in another currency is not bo
   assert.equal(rules.view(row).expression, "23", "back to the currency it was typed in");
 });
 
-test("a typed rate belongs to the default currency it was typed for", () => {
+test("a typed rate is for one currency, day and default currency; under any other it counts as not typed", () => {
   const ledger = fresh();
   const rules = rulesFor(ledger);
-  const row = after(rules, { expression: "10" }, { currency: "USD", rate: "", expression: "10" }, { rate: "0,9" });
+  const usd = [{ expression: "10" }, { currency: "USD", expression: "10" }];
+  const row = after(rules, ...usd, { rate: "0,9" });
+  const rate = changed => rules.view(changed).rate;
+  const then = patch => rules.change(row, patch);
   assert.equal(buildEntry(ledger, rules.view(row), { today: TODAY }).transaction.amountMinor, -900);
+  assert.equal(rate(then({ date: "2026-11-20" })), "", "another day");
+  assert.equal(buildEntry(ledger, rules.view(then({ date: "2026-11-20" })), { today: TODAY }).error, "rate", "said, not booked at that rate");
+  assert.equal(rate(rules.change(then({ date: "2026-11-20" }), { date: TODAY })), "0,9", "the day it was typed for, again: it is back");
+  const past = after(rules, ...usd, { date: "2026-11-20" }, { rate: "0,9" });
+  assert.equal(rate(past), "0,9");
+  assert.equal(rate(rules.change(past, { date: null })), "", "using today instead of the picked day");
+  assert.equal(rate(then({ currency: "USD", expression: "10" })), "0,9", "the same currency picked again");
+  assert.equal(rate(then({ currency: "CNY", expression: "10" })), "", "another currency");
+  assert.equal(rate(rules.change(then({ currency: "CNY", expression: "10" }), { rate: "0,13" })), "0,13");
   ledger.settings.defaultCurrency = "JPY";
-  const value = rules.view(row);
-  assert.deepEqual([value.expression, value.currency, value.rate], ["10", "USD", ""]);
-  assert.equal(buildEntry(ledger, value, { today: TODAY }).error, "rate", "said, not booked at the euro rate");
+  assert.deepEqual([rules.view(row).expression, rules.view(row).currency, rate(row)], ["10", "USD", ""], "another default currency");
   ledger.settings.defaultCurrency = "EUR";
-  assert.equal(rules.view(row).rate, "0,9");
+  assert.equal(rate(row), "0,9");
+});
+
+test("a typed rate on an untouched date stays over midnight, and the entry keeps its day", () => {
+  const ledger = fresh();
+  let day = TODAY;
+  const rules = moneyRules({ ledger: () => ledger, today: () => day, newId: () => "r" });
+  const row = [{ expression: "10" }, { currency: "USD", expression: "10" }, { rate: "0,9" }].reduce((next, patch) => rules.change(next, patch), rules.fresh());
+  day = "2026-11-26";
+  assert.deepEqual([rules.view(row).date, rules.view(row).rate], [TODAY, "0,9"]);
+  assert.equal(rules.view(rules.change(row, { note: "n" })).rate, "0,9");
 });
 
 test("the converted amount must still be a positive amount the ledger can count", () => {
