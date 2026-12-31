@@ -252,6 +252,34 @@ test("a decimal too many never appears; a change of currency cuts the sum for go
   await page.close();
 });
 
+// A disabled button still gets the pointer's press (React hands it on), and these keys act on it.
+test("a disabled key, a digit or the decimal point in yen, neither types nor moves", { skip }, async () => {
+  const press = async (page, face) => {
+    const box = await keyOf(page, face).boundingBox();
+    await page.evaluate(() => { window.__animations.length = 0; });
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await page.waitForTimeout(100);
+    return page.evaluate(() => window.__animations.filter(item => item.target.includes("kit-key")).length);
+  };
+  const reading = await show(SCREENS.portrait, { state: "reading" });
+  assert.ok(await keyOf(reading.page, "5").isDisabled());
+  assert.deepEqual([await press(reading.page, "5"), await amountOf(reading.page)], [0, "0"]);
+  await reading.page.close();
+
+  // Typing would take the message away, also where the character itself is refused.
+  const yen = await show(SCREENS.portrait, { state: "blank" });
+  await yen.page.getByRole("button", { name: /^币种 / }).click();
+  await yen.page.locator(".ll-picker-sheet .kit-row").filter({ hasText: "JPY" }).click();
+  await yen.page.locator(".ll-picker-sheet").waitFor({ state: "detached" });
+  await yen.page.locator("[data-money-save]").click();
+  await yen.page.locator(".ll-money-error").waitFor();
+  assert.ok(await keyOf(yen.page, "\\.").isDisabled());
+  assert.deepEqual([await press(yen.page, "\\."), await yen.page.locator(".ll-money-error").count()], [0, 1]);
+  assert.ok(await press(yen.page, "5") > 0, "an enabled key does move: the count sees it");
+  assert.equal(await amountOf(yen.page), "5");
+  await yen.page.close();
+});
+
 test("a restored expression with a decimal too many shows what would be booked", { skip }, async () => {
   for (const [lang, sum, total] of [["zh", "1.23 + 2.5", "3.73"], ["de", "1,23 + 2,5", "3,73"]]) {
     const { page } = await show(SCREENS.portrait, { state: "stale", lang });
