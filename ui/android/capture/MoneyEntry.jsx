@@ -6,7 +6,7 @@ import React, { useLayoutEffect, useRef, useState } from "react";
 import { Button } from "react-aria-components";
 import { Pill } from "../../kit/Pill.jsx";
 import { animate } from "../../kit/motion.js";
-import { currencyDecimals, evaluateExpression, formatExpression } from "../../../core/money-expression.js";
+import { currencyDecimals, evaluateExpression, fitExpression, formatExpression } from "../../../core/money-expression.js";
 import { CalcKeypad } from "../shared/CalcKeypad.jsx";
 import { Segmented } from "../shared/Segmented.jsx";
 import { CategoryPicker, DatePicker, OptionPicker } from "./Pickers.jsx";
@@ -24,9 +24,9 @@ const symbolOf = (currency, locale) => new Intl.NumberFormat(locale, { style: "c
 // categories: the ledger's own.  recentIds: used lately, newest first.  accounts: [{id, label}].
 // currencies: codes, or null when an entry cannot choose one.  rate: the cached {rate, rateDate, source} for this currency and date, or null.
 // learnKey: what "remember" would be stored under, or "".  error: "" | "amount" | "date" | "category" | "rate" | "save".
-// extras: the EntryExtras layout, "inline" or "sheet".
+// extras: the EntryExtras layout, "sheet" (behind "More", the default until decided) or "inline".
 export function MoneyEntry({ lang = "zh", value, onChange, onSubmit, today, categories, recentIds = [], accounts, currencies, baseCurrency,
-  rate = null, learnKey = "", error = "", saving = false, draftRestored = false, extras = "inline" }) {
+  rate = null, learnKey = "", error = "", saving = false, draftRestored = false, extras = "sheet" }) {
   const t = moneyText[lang] || moneyText.en;
   const [picker, setPicker] = useState("");
   const close = () => setPicker("");
@@ -118,7 +118,7 @@ export function MoneyEntry({ lang = "zh", value, onChange, onSubmit, today, cate
       <CategoryPicker open={picker === "category"} onClose={close} t={t} categories={categories} kind={value.kind} recentIds={recentIds}
         name={name} value={value.categoryId} onPick={pick} />
       {currencies && <OptionPicker open={picker === "currency"} onClose={close} title={t.currency} closeLabel={t.close}
-        groups={[{ items: currencies.map(code => ({ id: code, label: code })) }]} value={value.currency} onPick={currency => set({ currency, rate: "" })} />}
+        groups={[{ items: currencies.map(code => ({ id: code, label: code })) }]} value={value.currency} onPick={currency => set({ currency, rate: "", expression: fitExpression(value.expression, currency) })} />}
       <DatePicker open={picker === "date"} onClose={close} title={t.date} closeLabel={t.close} value={value.date} max={today} locale={t.locale}
         prevLabel={t.prevMonth} nextLabel={t.nextMonth} onPick={date => set({ date })} />
     </div>

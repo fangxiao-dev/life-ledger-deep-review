@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { Pill } from "../../ui/kit/Pill.jsx";
 import { CaptureSheet } from "../../ui/android/capture/CaptureSheet.jsx";
+import { openDraft } from "../../ui/android/capture/money-draft.js";
 import { ComponentsPage } from "./ComponentsPage.jsx";
 
 // Placeholder state of the money form; ?state= picks one and opens the panel. Nothing is saved.
@@ -22,6 +23,8 @@ const STATES = {
   income: { value: { expression: "1234", kind: "income", categorySlug: "salary" } },
   extras: { value: { expression: "12.34", currency: "USD", rate: "0.91", categorySlug: "dining", catTouched: true, note: true }, accounts: 2 },
   accounts: { accounts: 2 },
+  // Read back through the real draft reader: an expression with a decimal too many.
+  stale: { stored: { expression: "1.239+2.5" }, draftRestored: true },
 };
 
 function seed(lang, name) {
@@ -34,7 +37,9 @@ function seed(lang, name) {
     note: longNote ? `${NOTE[lang]} `.repeat(30).trim() : note ? NOTE[lang] : "",
   };
   const recentIds = ["dining", "transport", "groceries", "housing", "health"].map(idOf);
-  return { categories: book.categories, recentIds, value };
+  const stored = STATES[name]?.stored;
+  const restored = stored && openDraft(JSON.stringify({ date: TODAY, recordId: "r1", values: stored }), { ledger: book, today: TODAY, newId: () => "r2" }).value;
+  return { categories: book.categories, recentIds, value: restored || value };
 }
 
 function CapturePreview({ t }) {
@@ -64,7 +69,7 @@ function CapturePreview({ t }) {
         categories={categories} recentIds={recentIds} accounts={accounts} currencies={["EUR", "CNY", "USD", "GBP", "CHF", "JPY"]} baseCurrency="EUR"
         rate={value.currency === "USD" ? { rate: 0.92, rateDate: "2026-11-24", source: "estimate" } : null}
         learnKey={globalThis.LifeLedgerLedger.merchantKey(value.note)} error={error} saving={preset.saving}
-        draftRestored={preset.draftRestored} extras={query.get("layout") === "more" ? "sheet" : "inline"}>
+        draftRestored={preset.draftRestored} extras={query.get("layout") === "inline" ? "inline" : "sheet"}>
         <p>{t.body}</p>
       </CaptureSheet>
     </main>

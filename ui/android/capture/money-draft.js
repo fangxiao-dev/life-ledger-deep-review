@@ -1,5 +1,5 @@
 // The money form's unsent input (contract capture-draft), kept on the device. Pure: the caller passes the storage.
-import { evaluateExpression } from "../../../core/money-expression.js";
+import { fitExpression } from "../../../core/money-expression.js";
 
 export const DRAFT_KEY = "life-ledger-android-draft-money";
 
@@ -16,9 +16,9 @@ function restore(stored, ledger, blank) {
   const value = { ...blank };
   for (const key of Object.keys(blank)) if (typeof stored[key] === typeof blank[key]) value[key] = stored[key];
   if (value.kind !== "income") value.kind = "expense";
-  if (evaluateExpression(value.expression, value.currency).reason === "invalid") value.expression = "";
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value.date)) value.date = blank.date;
   if (!ledger.settings.perEntryCurrency || !/^[A-Z]{3}$/.test(value.currency)) value.currency = blank.currency;
+  value.expression = fitExpression(value.expression, value.currency); // shown and booked alike
   if (!ledger.accounts.some(account => account.id === value.accountId && !account.archived)) value.accountId = blank.accountId;
   if (value.categoryId && !ledger.categories.some(item => item.id === value.categoryId && item.kind === value.kind && !item.archived && !item.isGroup)) {
     Object.assign(value, { categoryId: "", catTouched: false });
