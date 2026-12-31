@@ -156,6 +156,7 @@ function VoiceReflectionDialog() {
           {" "}
           <button className="icon-button" id="voiceClose" type="button" aria-label={t("close")} onClick={() => act.close?.()}>{"×"}</button>
         </header>
+        <p className="voice-notice" id="voiceNotice" role="status" hidden={!v.notice}>{v.notice}</p>
         <section className="voice-capture-panel">
           <div className={orb} id="voiceOrb" style={{ "--voice-progress": String(v.progress) }} aria-hidden="true">
             <span className="voice-orb-ring"></span>
@@ -192,14 +193,14 @@ function VoiceReflectionDialog() {
             <small id="voiceAllowance">{v.allowance}</small>
           </div>
           {" "}
-          <textarea id="voiceDraft" maxLength="12000" placeholder={t("draftPlaceholder")} value={v.draft} onChange={event => act.setDraft?.(event.target.value)} />
+          <textarea id="voiceDraft" maxLength="12000" readOnly={v.saving} placeholder={t("draftPlaceholder")} value={v.draft} onChange={event => act.setDraft?.(event.target.value)} />
           {" "}
           <details className="voice-transcript" open={v.transcriptOpen} onToggle={event => act.setTranscriptOpen?.(event.currentTarget.open)}>
             <summary id="voiceTranscriptSummary">{t("transcript")}</summary>
             <p id="voiceTranscript">{v.transcript}</p>
           </details>
           <div className="voice-draft-actions">
-            <button className="secondary-button" id="voiceAgain" type="button" hidden={ph !== "draft"} onClick={() => act.again?.()}>{t("again")}</button>
+            <button className="secondary-button" id="voiceAgain" type="button" hidden={ph !== "draft"} disabled={v.saving} onClick={() => act.again?.()}>{t("again")}</button>
             <button className="primary-button" id="voiceSave" type="button" hidden={ph !== "draft"} disabled={v.saving} onClick={() => act.save?.()}>{t(v.saving ? "saving" : "save")}</button>
           </div>
         </section>
