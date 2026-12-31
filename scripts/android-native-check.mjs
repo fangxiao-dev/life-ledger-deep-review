@@ -6,13 +6,12 @@
 // that the Activity really is replaced.
 // env: ADB or ANDROID_HOME, APP_ID (default: the test id), OUT (folder for screenshots).
 // Runs from Android 9. What a version does not have is printed as `note`, which is not a pass.
-import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { adb, pageEval, sh, sleep, until } from "./android-device.mjs";
 import { ANDROID_TEST_ID } from "./android-manifest.mjs";
 import { barContrast, missingNavbar, quickTileIcon, systemBarFrames, systemUiCentre, windowAppearance } from "./android-window-flags.mjs";
 
-const ADB = process.env.ADB || join(process.env.ANDROID_HOME || "", "platform-tools", "adb");
 const APP = process.env.APP_ID || ANDROID_TEST_ID;
 const OUT = process.env.OUT;
 const TOTAL_TIMEOUT = 20 * 60_000;
@@ -21,9 +20,6 @@ const DND = { 0: "off", 1: "priority", 2: "none", 3: "alarms" };
 const RINGER = { 0: "SILENT", 1: "VIBRATE", 2: "NORMAL" };
 const THEME = "theme_customization_overlay_packages";
 
-const adb = (...args) => execFileSync(ADB, args, { maxBuffer: 64e6, timeout: 60_000 });
-const sh = command => adb("shell", command).toString().trim();
-const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const failures = [];
 const expect = (ok, message) => {
   if (!ok) failures.push(message);
@@ -37,36 +33,7 @@ const note = message => {
 };
 const SDK = Number(sh("getprop ro.build.version.sdk"));
 
-let port;
-async function js(expression) {
-  const pid = sh(`pidof ${APP}`).split(" ")[0];
-  if (port) adb("forward", "--remove", `tcp:${port}`);
-  port = adb("forward", "tcp:0", `localabstract:webview_devtools_remote_${pid}`).toString().trim();
-  const pages = await (await fetch(`http://127.0.0.1:${port}/json`, { signal: AbortSignal.timeout(5000) })).json();
-  const socket = new WebSocket(pages.find(page => page.type === "page").webSocketDebuggerUrl);
-  let timer;
-  try {
-    const answer = await new Promise((resolve, reject) => {
-      timer = setTimeout(() => reject(new Error(`page did not answer: ${expression}`)), 10_000);
-      socket.onerror = () => reject(new Error("debug socket failed"));
-      socket.onclose = () => reject(new Error("page closed"));
-      socket.onopen = () => socket.send(JSON.stringify({
-        id: 1, method: "Runtime.evaluate", params: { expression, returnByValue: true, awaitPromise: true },
-      }));
-      socket.onmessage = event => {
-        const data = JSON.parse(event.data);
-        if (data.id === 1) resolve(data.result);
-      };
-    });
-    if (answer.exceptionDetails) {
-      throw new Error(answer.exceptionDetails.exception?.description || answer.exceptionDetails.text);
-    }
-    return answer.result.value;
-  } finally {
-    clearTimeout(timer);
-    socket.close();
-  }
-}
+const js = pageEval(APP);
 
 // The raw command, not ui/android/native.js: that one swallows failures.
 const invoke = (command, args = {}) =>
@@ -83,18 +50,6 @@ function steady(read, ms) {
     last = JSON.stringify(await read());
     return last === previous;
   }, ms);
-}
-
-async function until(what, check, ms = 30_000) {
-  const end = Date.now() + ms;
-  let last;
-  while (Date.now() < end) {
-    try {
-      if (await check()) return true;
-    } catch (error) { last = error; }
-    await sleep(250);
-  }
-  throw new Error(`timed out waiting for ${what}${last ? `: ${last.message}` : ""}`);
 }
 
 async function restart() {
@@ -714,7 +669,7 @@ console.log(`saved settings, restored at the end: ${JSON.stringify(saved)}`);
 let restoring;
 async function finish(code) {
   restoring ||= restoreSettings(saved).then(() => {
-    if (port) try { adb("forward", "--remove", `tcp:${port}`); } catch { /* the emulator is gone */ }
+    try { js.close(); } catch { /* the emulator is gone */ }
   });
   await restoring;
   process.exit(code);

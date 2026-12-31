@@ -1,0 +1,19 @@
+{
+  "01": {
+    "reviewed": true,
+    "differences": [
+      { "difference": "The soft colour glows of the page background and the gradient and halo of the art card are missing", "status": "open", "reason": "" },
+      { "difference": "Latin letters and digits use Plus Jakarta Sans, Chinese the system font of the device", "status": "accepted", "reason": "Spec 3.6" },
+      { "difference": "Status bar contents, and everything below starts lower", "status": "accepted", "reason": "The real status bar and its real inset (spec 3.7)" }
+    ]
+  },
+  "02": {
+    "reviewed": true,
+    "differences": [
+      { "difference": "The soft colour glows of the page background and the gradient of the art card are missing", "status": "open", "reason": "" },
+      { "difference": "No 'look at a sample' button, so the import button takes the full width", "status": "accepted", "reason": "The app has no sample data (docs/android-design/README.md)" },
+      { "difference": "The text of the first promise differs", "status": "accepted", "reason": "It no longer mentions the sample (docs/android-design/README.md)" },
+      { "difference": "Status bar contents, and everything below starts lower", "status": "accepted", "reason": "The real status bar and its real inset (spec 3.7)" }
+    ]
+  }
+}
