@@ -6,6 +6,7 @@ import { Pill } from "../../ui/kit/Pill.jsx";
 import { CaptureSheet } from "../../ui/android/capture/CaptureSheet.jsx";
 import { viewValue } from "../../ui/android/capture/money-draft.js";
 import { ComponentsPage } from "./ComponentsPage.jsx";
+import { moodScreens } from "./mood-screens.jsx";
 
 // Placeholder state of the money form; ?state= picks one and opens the panel. Nothing is saved.
 const TODAY = "2026-11-25";
@@ -94,4 +95,5 @@ export const screens = [
   { id: "welcome-1", render: ({ t }) => <WelcomeIntro lang={t.locale.slice(0, 2)} /> },
   { id: "welcome-2", render: ({ t }) => <WelcomeStart lang={t.locale.slice(0, 2)} /> },
   { id: "capture", render: props => <CapturePreview {...props} /> },
+  ...moodScreens,
 ];
