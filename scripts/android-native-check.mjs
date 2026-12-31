@@ -2,6 +2,8 @@
 // its WebView open to debugging). It starts no emulator. The system settings it changes are put back at the end.
 //   node scripts/android-native-check.mjs [R7 R8 R15 recreate]
 // One change of `recreate` by itself: density, fontScale, fontWeight or colours.
+// `replaced` runs only when named, on a probe build whose manifest leaves a display size change to the system, so
+// that the Activity really is replaced.
 // env: ADB or ANDROID_HOME, APP_ID (default: the test id), OUT (folder for screenshots).
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -470,6 +472,34 @@ async function checkChanges(names = Object.keys(CHANGES)) {
   }
 }
 
+// The app's own name for its Activity object. The system's ActivityRecord stays the same through a relaunch.
+const activityObject = () => sh(`dumpsys activity ${APP}/.MainActivity`).match(/Local Activity ([0-9a-f]+)/)?.[1];
+
+async function checkReplaced() {
+  const saved = saveSettings();
+  try {
+    await restart();
+    const process = pid();
+    const first = activityObject();
+    await js("window.llSamePage = true");
+    await away(() => sh(CHANGES.density()));
+    const now = activityObject();
+    expect(first && now && now !== first, `replaced: a new Activity object (${first} -> ${now}; needs the probe build)`);
+    expect(!await js("window.llSamePage === true"), "replaced: the page was loaded again");
+    expect(inFront() && pid() === process, `replaced: in front, pid ${process} -> ${pid()}`);
+    await checkKeyboard("replaced");
+    await checkInsets("replaced");
+    await openMoneySheet();
+    for (const left of [1, 0]) {
+      const open = await pressBack(left);
+      expect(inFront() && pid() === process && open === left, `replaced: one press closes one layer (${open} left, want ${left})`);
+    }
+    await leaves("replaced");
+  } finally {
+    restoreSettings(saved);
+  }
+}
+
 // Later tickets add their rules here.
 const suites = {
 
@@ -522,7 +552,7 @@ const suites = {
 const wanted = process.argv.slice(2);
 const names = wanted.length ? wanted : Object.keys(suites);
 const alone = Object.fromEntries(Object.keys(CHANGES).map(name => [name, () => checkChanges([name])]));
-const runnable = { ...suites, ...alone };
+const runnable = { ...suites, ...alone, replaced: checkReplaced };
 const unknown = names.filter(name => !runnable[name]);
 if (unknown.length) {
   console.error(`unknown rule: ${unknown.join(", ")}`);

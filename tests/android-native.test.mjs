@@ -130,3 +130,9 @@ test("after a display size change the page is compared with the view and the vie
   assert.equal(fit.match(/fitPage\(tries - 1\)/g).length, 2, "every repeat counts down");
   assert.ok(!/setPadding/.test(kotlin.slice(kotlin.indexOf("private fun resize(")).split("\n    }")[0]), "the padding is the keyboard's");
 });
+
+test("a replaced Activity brings its display size up to date and has the page checked", () => {
+  const kotlin = file("src-tauri/android/src/main/java/ShellPlugin.kt");
+  const resume = kotlin.slice(kotlin.indexOf("override fun onResume(")).split("\n    }")[0];
+  assert.match(resume, /densityDpi = activity\.resources\.configuration\.densityDpi[\s\S]*fitPage\(\d+\)/);
+});

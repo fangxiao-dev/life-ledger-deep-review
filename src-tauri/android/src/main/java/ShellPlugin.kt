@@ -120,6 +120,12 @@ class ShellPlugin(activity: Activity) : Plugin(activity) {
         if (activity === current) return
         current = activity
         bind(activity)
+        // Its display size may differ from the last one seen. A new WebView fits already; check once it draws.
+        densityDpi = activity.resources.configuration.densityDpi
+        onNextDraw(activity.window.decorView) {
+            fitPage(10)
+            true
+        }
         // Tauri's app plugin put its Back callback on the first Activity only, so it went away with that one.
         activity.onBackPressedDispatcher.addCallback(activity, backTo(activity))
     }
