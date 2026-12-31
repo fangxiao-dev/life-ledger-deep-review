@@ -4,12 +4,13 @@ import { both, fakeRecorder } from "./midnight-page.mjs";
 
 // What the cloud holds is what was uploaded last. hold() keeps the next request waiting until the returned call.
 async function fakeCloud(page) {
-  const cloud = { down: false, signedOut: false, noUpload: false, stored: undefined, revision: 1, held: null };
+  const cloud = { down: false, signedOut: false, noUpload: false, stored: undefined, revision: 1, held: null, requests: 0 };
   cloud.hold = () => { let release; cloud.held = new Promise(resolve => { release = resolve; }); return release; };
   cloud.serve = target => target.route("**/api/state*", async route => {
     const held = cloud.held;
     cloud.held = null;
     await held;
+    cloud.requests++;
     const put = route.request().method() === "PUT";
     if (cloud.down || (put && cloud.noUpload)) return route.abort("internetdisconnected");
     if (cloud.signedOut) return route.fulfill({ status: 401, json: {} });

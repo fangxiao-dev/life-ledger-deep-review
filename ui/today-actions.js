@@ -235,8 +235,8 @@ async function saveVoiceReflection(entry) {
   const { date, draft: text, write } = entry;
   if (write) { write(text); return true; }
   if (isFutureDate(date)) throw new Error("Voice reflection cannot be saved to a future date");
-  // Also while signed out: the user may have signed in again in another tab.
-  const pullResult = pageState.cloudMode ? await pullCloudState() : null;
+  // As in the current app: while signed out, saving neither downloads nor uploads; the draft stays.
+  const pullResult = pageState.cloudMode && !pageState.coreCloud.authExpired ? await pullCloudState() : null;
   if (pageState.cloudMode && (!pageState.coreCloud.syncReady() || pullResult?.outcome === "auth" || pullResult?.outcome === "failure")) throw new Error("Voice reflection sync unavailable", { cause: { signIn: pageState.coreCloud.authExpired } });
   // A retry after a failed disk write finds the text in memory: it is written again, not added again.
   const note = String(getLog(date).note || "");

@@ -27,8 +27,9 @@ const copy = {
     serviceUnavailable: "Voice processing is temporarily unavailable. Try again in a moment.",
     noSpeech: "No clear speech was found. Try again a little closer to the microphone.", unsupported: "This browser cannot record audio for Life Ledger.",
     tooQuiet: "Your voice is very quiet. Move a little closer to the microphone.",
-    notAdded: "This has not been added to your journal yet.", signIn: "Sign in again, then come back and save.",
+    notAdded: "This has not been added to your journal yet.", signIn: "Copy it first, then sign in again.",
     savedOnDevice: "Saved on this device, waiting to sync.", prevAdded: "Your previous recording was added.",
+    prevOnDevice: "Your previous recording is saved on this device, waiting to sync.",
     prevNotAdded: "Your previous recording ({date}) has not been added to your journal yet.",
     minutesLeft: "{minutes} min of today’s allowance remain", draftPlaceholder: "Your refined reflection will appear here.",
   },
@@ -47,8 +48,8 @@ const copy = {
     serviceUnavailable: "语音处理服务暂时不可用，请稍后重试。",
     noSpeech: "没有识别到清晰语音，请靠近麦克风后重试。", unsupported: "当前浏览器无法为 Life Ledger 录音。",
     tooQuiet: "声音有些轻，请稍微靠近麦克风。",
-    notAdded: "这段还没有加进日记。", signIn: "请重新登录，再回来按保存。",
-    savedOnDevice: "已保存在本机，等待同步。", prevAdded: "上一段已加进日记。", prevNotAdded: "上一段（{date}）还没有加进日记。",
+    notAdded: "这段还没有添加到日记。", signIn: "请先复制这段，再重新登录。",
+    savedOnDevice: "已保存在本机，等待同步。", prevAdded: "上一段已添加到日记。", prevNotAdded: "上一段（{date}）还没有添加到日记。", prevOnDevice: "上一段已保存在本机，等待同步。",
     minutesLeft: "今日还可使用约 {minutes} 分钟", draftPlaceholder: "整理后的复盘会显示在这里。",
   },
   de: {
@@ -66,9 +67,10 @@ const copy = {
     serviceUnavailable: "Die Sprachverarbeitung ist vorübergehend nicht verfügbar. Versuche es gleich noch einmal.",
     noSpeech: "Es wurde keine klare Sprache erkannt. Sprich näher am Mikrofon und versuche es erneut.", unsupported: "Dieser Browser kann für Life Ledger kein Audio aufnehmen.",
     tooQuiet: "Deine Stimme ist sehr leise. Geh etwas näher ans Mikrofon.",
-    notAdded: "Das steht noch nicht in deinem Tagebuch.", signIn: "Melde dich neu an, komm zurück und speichere dann.",
+    notAdded: "Das wurde noch nicht zu deinem Tagebuch hinzugefügt.", signIn: "Kopiere den Text zuerst und melde dich dann neu an.",
     savedOnDevice: "Auf diesem Gerät gespeichert, wartet auf die Synchronisierung.", prevAdded: "Deine vorige Aufnahme wurde hinzugefügt.",
-    prevNotAdded: "Deine vorige Aufnahme ({date}) steht noch nicht in deinem Tagebuch.",
+    prevOnDevice: "Deine vorige Aufnahme ist auf diesem Gerät gespeichert und wartet auf die Synchronisierung.",
+    prevNotAdded: "Deine vorige Aufnahme ({date}) wurde noch nicht zu deinem Tagebuch hinzugefügt.",
     minutesLeft: "Heute bleiben etwa {minutes} Minuten", draftPlaceholder: "Deine überarbeitete Reflexion erscheint hier.",
   },
 };
@@ -369,6 +371,9 @@ export function create(options) {
     dialog()?.close();
   }
 
+  // The line for a draft that was not added. One that came back, or will, is named with its day.
+  const notAdded = entry => t(entry.back ? "prevNotAdded" : "notAdded", { date: entry.date }) + (entry.signIn ? ` ${t("signIn")}` : "");
+
   // Its text and target are fixed from here on. The dialog may be closed, and opened again, before the answer.
   async function save() {
     const draft = view.draft.trim();
@@ -376,21 +381,22 @@ export function create(options) {
     const entry = Object.assign(current, { draft, transcript: view.transcript });
     if (kept === entry) kept = null; // not offered a second time while it is on its way
     setView({ saving: true, notice: "" });
-    let failure = null, done = "saved";
+    let failed = false, done = "saved";
     try {
       if (await options.onSave?.(entry) === false) done = "savedOnDevice";
     } catch (error) {
-      failure = error;
+      failed = true;
+      entry.signIn = error.cause?.signIn;
       kept = entry;
     }
-    const signIn = failure?.cause?.signIn ? ` ${t("signIn")}` : "";
     if (current === entry) {
-      if (failure) { setView({ saving: false, notice: t("notAdded") + signIn }); return; }
+      if (failed) { setView({ saving: false, notice: notAdded(entry) }); return; }
       options.onToast?.(t(done));
       close();
       return;
     }
-    const message = failure ? t("prevNotAdded", { date: entry.date }) + signIn : t(current && done === "saved" ? "prevAdded" : done);
+    entry.back = true;
+    const message = failed ? notAdded(entry) : t(!current ? done : done === "saved" ? "prevAdded" : "prevOnDevice");
     // A toast stays behind the modal dialog.
     if (current) setView({ notice: message }); else options.onToast?.(message);
   }
@@ -418,7 +424,8 @@ export function create(options) {
     reset();
     current = kept || fresh();
     if (kept) {
-      setView({ draft: kept.draft, transcript: kept.transcript, notice: t("prevNotAdded", { date: kept.date }) });
+      kept.back = true;
+      setView({ draft: kept.draft, transcript: kept.transcript, notice: notAdded(kept) });
       setPhase("draft");
     }
     dialog()?.showModal();
