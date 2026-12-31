@@ -125,7 +125,6 @@ export function renderHomeJournal() {
 
 // Voice into any writing field (user 10/22: weekly review gets voice too). Hosted: the existing voice
 // reflection dialog (transcribe + refine) writes into the field; local/offline: the browser's own dictation.
-let voiceTarget = null;
 function appendToField(field, text) {
   const value = field.value.trimEnd();
   field.value = value ? `${value}\n${text.trim()}` : text.trim();
@@ -170,7 +169,7 @@ export function dictateInto(field, button) {
   const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (button.recognition) { button.recognition.press(); return; } // stopping is always possible, whatever became of the field
   if (!field || field.disabled) return;
-  if (pageState.voiceReflection) { pageState.voiceReflection.setContext({ date: isoDate(new Date()), isToday: true, disabled: false, terms: [] }); pageState.voiceReflection.open(); voiceTarget = text => appendToField(field, text); return; }
+  if (pageState.voiceReflection) { pageState.voiceReflection.setContext({ date: isoDate(new Date()), isToday: true, disabled: false, terms: [], write: text => appendToField(field, text) }); pageState.voiceReflection.open(); return; }
   if (!Speech) { showToast(languageText("这个浏览器不支持语音输入，可用 Safari 或 Chrome", "This browser has no dictation — try Safari or Chrome", "Dieser Browser kann nicht diktieren — Safari oder Chrome versuchen")); return; }
   const recognition = new Speech();
   recognition.lang = { zh: "zh-CN", de: "de-DE" }[pageState.currentLang] || "en-US";
@@ -210,9 +209,8 @@ export function attachVoiceInput(field, existingButton) {
     if (pageState.voiceReflection) {
       const write = dictationWriter(field, text => appendToField(field, text));
       // After the page may have moved to a new week, which gives the dialog the day's context again.
-      pageState.voiceReflection.setContext({ date: isoDate(new Date()), isToday: true, disabled: false, terms: [] });
+      pageState.voiceReflection.setContext({ date: isoDate(new Date()), isToday: true, disabled: false, terms: [], write });
       pageState.voiceReflection.open();
-      voiceTarget = write;
       return;
     }
     if (!Speech) { showToast(languageText("这个浏览器不支持语音输入，可用 Safari 或 Chrome", "This browser has no dictation — try Safari or Chrome", "Dieser Browser kann nicht diktieren — Safari oder Chrome versuchen")); return; }
@@ -231,23 +229,25 @@ export function attachVoiceInput(field, existingButton) {
   if (!existingButton) field.after(button);
 }
 
-let pendingVoiceSave = null;
-async function saveVoiceReflection({ date, text }) {
-  if (voiceTarget) { voiceTarget(text); voiceTarget = null; return; }
+// Throws when the text was not written on this device. False when it is written but not uploaded yet: the ordinary
+// sync takes it over.
+async function saveVoiceReflection(entry) {
+  const { date, draft: text, write } = entry;
+  if (write) { write(text); return true; }
   if (isFutureDate(date)) throw new Error("Voice reflection cannot be saved to a future date");
-  let pullResult = null;
-  if (pageState.cloudMode && !pageState.coreCloud.authExpired) pullResult = await pullCloudState();
-  if (pageState.cloudMode && (!pageState.coreCloud.syncReady() || pullResult?.outcome === "auth" || pullResult?.outcome === "failure")) throw new Error("Voice reflection sync unavailable");
-  if (!(pendingVoiceSave?.date === date && pendingVoiceSave.text === text && String(getLog(date).note || "").includes(pendingVoiceSave.note))) {
-    const note = appendReflection(getLog(date).note || "", text);
-    updateData(data => { data.logs[date] = { ...getLog(date), note }; }, { skipCloud: true, bumpUpdatedAt: true });
-    pendingVoiceSave = { date, text, note };
-  }
+  // Also while signed out: the user may have signed in again in another tab.
+  const pullResult = pageState.cloudMode ? await pullCloudState() : null;
+  if (pageState.cloudMode && (!pageState.coreCloud.syncReady() || pullResult?.outcome === "auth" || pullResult?.outcome === "failure")) throw new Error("Voice reflection sync unavailable", { cause: { signIn: pageState.coreCloud.authExpired } });
+  // A retry after a failed disk write finds the text in memory: it is written again, not added again.
+  const note = String(getLog(date).note || "");
+  const there = entry.written?.text === text && note.includes(entry.written.note);
+  if (!there) entry.written = { text, note: appendReflection(note, text) };
+  updateData(data => { data.logs[date] = { ...getLog(date), note: there ? note : entry.written.note }; }, { skipCloud: true, bumpUpdatedAt: true });
+  const saved = globalThis.LifeLedgerData.saved();
   renderHomeJournal();
   const persistenceError = await pageState.stateStorage.flush?.();
-  if (persistenceError) throw persistenceError;
-  if (pageState.cloudMode && !await pushCloudState({ force: true })) throw new Error("Voice reflection upload failed");
-  pendingVoiceSave = null;
+  if (persistenceError || !saved) throw persistenceError || new Error("Voice reflection was not written");
+  return !pageState.cloudMode || pushCloudState({ force: true });
 }
 
 export function initVoiceReflection() {
@@ -262,7 +262,6 @@ export function initVoiceReflection() {
 // Today's own Quick record button always writes the day note.
 export function openVoiceReflection() {
   followNewDay(); // midnight may have passed since the last check
-  voiceTarget = null;
   // Back to the selected day: an earlier dictation into another field had switched it to today (M6-3).
   pageState.voiceReflection?.setContext(voiceContext());
   pageState.voiceReflection?.open();

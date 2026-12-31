@@ -27,6 +27,9 @@ const copy = {
     serviceUnavailable: "Voice processing is temporarily unavailable. Try again in a moment.",
     noSpeech: "No clear speech was found. Try again a little closer to the microphone.", unsupported: "This browser cannot record audio for Life Ledger.",
     tooQuiet: "Your voice is very quiet. Move a little closer to the microphone.",
+    notAdded: "This has not been added to your journal yet.", signIn: "Sign in again, then come back and save.",
+    savedOnDevice: "Saved on this device, waiting to sync.", prevAdded: "Your previous recording was added.",
+    prevNotAdded: "Your previous recording ({date}) has not been added to your journal yet.",
     minutesLeft: "{minutes} min of today’s allowance remain", draftPlaceholder: "Your refined reflection will appear here.",
   },
   zh: {
@@ -44,6 +47,8 @@ const copy = {
     serviceUnavailable: "语音处理服务暂时不可用，请稍后重试。",
     noSpeech: "没有识别到清晰语音，请靠近麦克风后重试。", unsupported: "当前浏览器无法为 Life Ledger 录音。",
     tooQuiet: "声音有些轻，请稍微靠近麦克风。",
+    notAdded: "这段还没有加进日记。", signIn: "请重新登录，再回来按保存。",
+    savedOnDevice: "已保存在本机，等待同步。", prevAdded: "上一段已加进日记。", prevNotAdded: "上一段（{date}）还没有加进日记。",
     minutesLeft: "今日还可使用约 {minutes} 分钟", draftPlaceholder: "整理后的复盘会显示在这里。",
   },
   de: {
@@ -61,6 +66,9 @@ const copy = {
     serviceUnavailable: "Die Sprachverarbeitung ist vorübergehend nicht verfügbar. Versuche es gleich noch einmal.",
     noSpeech: "Es wurde keine klare Sprache erkannt. Sprich näher am Mikrofon und versuche es erneut.", unsupported: "Dieser Browser kann für Life Ledger kein Audio aufnehmen.",
     tooQuiet: "Deine Stimme ist sehr leise. Geh etwas näher ans Mikrofon.",
+    notAdded: "Das steht noch nicht in deinem Tagebuch.", signIn: "Melde dich neu an, komm zurück und speichere dann.",
+    savedOnDevice: "Auf diesem Gerät gespeichert, wartet auf die Synchronisierung.", prevAdded: "Deine vorige Aufnahme wurde hinzugefügt.",
+    prevNotAdded: "Deine vorige Aufnahme ({date}) steht noch nicht in deinem Tagebuch.",
     minutesLeft: "Heute bleiben etwa {minutes} Minuten", draftPlaceholder: "Deine überarbeitete Reflexion erscheint hier.",
   },
 };
@@ -96,7 +104,7 @@ export function calculateInputLevel(samples) {
 
 const BARS = [0, 0, 0, 0, 0];
 const idle = { enabled: false, available: false, language: "en", phase: "ready", status: copy.en.ready, help: copy.en.readyHelp, hasBlob: false, primary: "record", pause: "pause", time: "00:00", progress: 0,
-  error: "", draft: "", transcript: "", transcriptOpen: false, allowance: "", saving: false, metering: false, quiet: false, bars: BARS };
+  error: "", draft: "", transcript: "", transcriptOpen: false, allowance: "", saving: false, notice: "", metering: false, quiet: false, bars: BARS };
 let view = idle;
 const listeners = new Set();
 const setView = patch => { view = { ...view, ...patch }; listeners.forEach(listener => listener()); };
@@ -126,6 +134,9 @@ export function create(options) {
   let analyser = null;
   let levelSamples = null;
   let quietSince = 0;
+  // What the open dialog saves: its day, where the words go (`write`; none is the day note) and, once saved, the draft.
+  let current = null;
+  let kept = null; // the latest one that could not be saved: in memory only, shown by the next opening
   const t = voiceText;
   const phase = () => view.phase;
   setView({ ...idle, enabled: options.enabled !== false });
@@ -348,7 +359,8 @@ export function create(options) {
     releaseMedia();
     discardAudio();
     recordedMs = 0;
-    setView({ draft: "", transcript: "", transcriptOpen: false, allowance: "" });
+    current = null;
+    setView({ draft: "", transcript: "", transcriptOpen: false, allowance: "", saving: false, notice: "" });
     setPhase("ready");
   }
 
@@ -357,19 +369,37 @@ export function create(options) {
     dialog()?.close();
   }
 
+  // Its text and target are fixed from here on. The dialog may be closed, and opened again, before the answer.
   async function save() {
     const draft = view.draft.trim();
     if (!draft) return;
-    setView({ saving: true });
+    const entry = Object.assign(current, { draft, transcript: view.transcript });
+    if (kept === entry) kept = null; // not offered a second time while it is on its way
+    setView({ saving: true, notice: "" });
+    let failure = null, done = "saved";
     try {
-      await options.onSave?.({ date: currentContext.date, text: draft });
-      options.onToast?.(t("saved"));
-      close();
+      if (await options.onSave?.(entry) === false) done = "savedOnDevice";
     } catch (error) {
-      showError(error);
-    } finally {
-      setView({ saving: false });
+      failure = error;
+      kept = entry;
     }
+    const signIn = failure?.cause?.signIn ? ` ${t("signIn")}` : "";
+    if (current === entry) {
+      if (failure) { setView({ saving: false, notice: t("notAdded") + signIn }); return; }
+      options.onToast?.(t(done));
+      close();
+      return;
+    }
+    const message = failure ? t("prevNotAdded", { date: entry.date }) + signIn : t(current && done === "saved" ? "prevAdded" : done);
+    // A toast stays behind the modal dialog.
+    if (current) setView({ notice: message }); else options.onToast?.(message);
+  }
+
+  const fresh = () => ({ date: currentContext.date, write: currentContext.write });
+  function again() {
+    if (current === kept) kept = null;
+    reset();
+    current = fresh();
   }
 
   function applyLanguage(nextLanguage) {
@@ -386,11 +416,16 @@ export function create(options) {
   function open() {
     if (!view.enabled || !view.available) return;
     reset();
+    current = kept || fresh();
+    if (kept) {
+      setView({ draft: kept.draft, transcript: kept.transcript, notice: t("prevNotAdded", { date: kept.date }) });
+      setPhase("draft");
+    }
     dialog()?.showModal();
   }
 
-  actions = { primary: () => phase() === "ready" ? startRecording() : finishRecording(), togglePause, close, retry: processRecording, again: reset, save, open,
-    setDraft: draft => setView({ draft }), setTranscriptOpen: transcriptOpen => setView({ transcriptOpen }) };
+  actions = { primary: () => phase() === "ready" ? startRecording() : finishRecording(), togglePause, close, retry: processRecording, again, save, open,
+    setDraft: draft => { if (kept && current === kept) kept.draft = draft; setView({ draft }); }, setTranscriptOpen: transcriptOpen => setView({ transcriptOpen }) };
   if (!create.visibilityBound) {
     create.visibilityBound = true;
     document.addEventListener("visibilitychange", () => {
