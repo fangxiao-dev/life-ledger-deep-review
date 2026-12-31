@@ -302,5 +302,5 @@ test("every class the device check looks for is in the app's sources, and the ol
     assert.ok(built || new RegExp(`(?<![\\w-])${name}(?![\\w-])`).test(sources), name);
   }
   assert.doesNotMatch(script, /#moneySheetRoot|data-money-add|data-picker-btn|data-money-amount|data-money-paste/);
-  assert.match(script, /import \{ DRAFT_KEY \} from "\.\.\/ui\/android\/capture\/money-draft\.js"/);
+  assert.match(script, /import \{ draftKey \} from "\.\.\/ui\/android\/drafts\.js"/);
 });

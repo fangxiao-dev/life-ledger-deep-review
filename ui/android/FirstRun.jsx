@@ -7,7 +7,7 @@ import { Button } from "react-aria-components";
 import { WelcomeIntro, WelcomeStart } from "./Welcome.jsx";
 import { welcomeText } from "./welcome-text.js";
 import { submit } from "./submit.js";
-import { dropDrafts } from "./drafts.js";
+import { clearDrafts } from "./drafts.js";
 import { pageState } from "../page.js";
 import { initRuntime } from "../runtime.js";
 import { init as initBackup, clearImportSelection, previewImportFile, previewAndroidImport, restorePendingImport } from "../backup.js";
@@ -81,7 +81,7 @@ export const firstRun = {
     initBackup();
     finishPendingWipe();
     // No record: a new install, or one cleared in Settings (which reloads into here). No draft may outlive its records.
-    void dropDrafts();
+    void clearDrafts();
     initPhotoMemories();
     bindAndroidBack(); // the app binds it with its page events, which do not run here
     coreReady();

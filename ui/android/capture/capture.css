@@ -21,6 +21,7 @@
 /* The upper part gives way first and scrolls; the keys never shrink below 48px. */
 .ll-money-info { display: flex; flex: 0 1 auto; flex-direction: column; gap: var(--space-2); min-height: 0; overflow-y: auto; }
 .ll-money-info > * { flex-shrink: 0; }
+.ll-money-info[inert] { opacity: 0.5; }
 .ll-money-side { display: flex; flex: 1 0 auto; flex-direction: column; gap: var(--space-1); }
 .ll-money-keys { flex: 1; min-height: 216px; }
 
@@ -78,6 +79,8 @@
 .ll-money-error, .ll-money-status { text-align: center; font-size: calc(13px * var(--font-scale)); font-weight: 600; }
 .ll-money-error { color: var(--coral-text); }
 .ll-money-status { color: var(--muted); }
+.ll-money-unread { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-2); text-align: center; font-size: calc(13px * var(--font-scale)); }
+.ll-money-unread p { width: 100%; font-weight: 600; }
 
 /* Pickers: never taller than what the status bar leaves, and the whole sheet scrolls. */
 .kit-sheet.ll-picker-sheet { max-height: min(calc(92dvh + var(--space-6)), calc(100dvh - var(--ll-safe-top, env(safe-area-inset-top, 0px)) - var(--space-2) + var(--space-6)));

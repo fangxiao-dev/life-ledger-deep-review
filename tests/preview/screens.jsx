@@ -4,7 +4,7 @@ import React, { useState } from "react";
 import { WelcomeIntro, WelcomeStart } from "../../ui/android/Welcome.jsx";
 import { Pill } from "../../ui/kit/Pill.jsx";
 import { CaptureSheet } from "../../ui/android/capture/CaptureSheet.jsx";
-import { openDraft } from "../../ui/android/capture/money-draft.js";
+import { viewValue } from "../../ui/android/capture/money-draft.js";
 import { ComponentsPage } from "./ComponentsPage.jsx";
 
 // Placeholder state of the money form; ?state= picks one and opens the panel. Nothing is saved.
@@ -24,6 +24,8 @@ const STATES = {
   income: { value: { expression: "1234", kind: "income", categorySlug: "salary" } },
   extras: { value: { expression: "12.34", currency: "USD", rate: "0.91", categorySlug: "dining", catTouched: true, note: true }, accounts: 2 },
   accounts: { accounts: 2 },
+  reading: { reading: true },
+  unread: { unread: true },
   // Read back through the real draft reader: an expression with a decimal too many.
   stale: { stored: { expression: "1.239+2.5" }, draftRestored: true },
 };
@@ -39,7 +41,7 @@ function seed(lang, name) {
   };
   const recentIds = ["dining", "transport", "groceries", "housing", "health"].map(idOf);
   const stored = STATES[name]?.stored;
-  const restored = stored && openDraft({ date: TODAY, recordId: "r1", values: stored }, { ledger: book, today: TODAY, newId: () => "r2" }).value;
+  const restored = stored && viewValue({ date: TODAY, values: stored }, book, TODAY);
   return { categories: book.categories, recentIds, value: restored || value };
 }
 
@@ -68,12 +70,13 @@ function CapturePreview({ t }) {
     <main className="preview-page" data-submits={submits}>
       <Pill onPress={() => setOpen(true)}>{t.openSheet}</Pill>
       <CaptureSheet open={open} onOpenChange={setOpen} segment={segment} onSegment={setSegment} onFocusTimer={() => setOpen(false)} lang={lang}
-        value={value} onChange={next => { setError(""); setValue(next); }} onSubmit={submit} onError={setError} today={TODAY}
+        value={value} onChange={next => { setError(""); setValue({ ...next, date: next.date || TODAY }); }} onSubmit={submit} onError={setError} today={TODAY}
         readClipboard={() => Promise.resolve("12,50")}
         categories={categories} recentIds={recentIds} accounts={accounts} currencies={["EUR", "CNY", "USD", "GBP", "CHF", "JPY"]} baseCurrency="EUR"
         rate={value.currency === "USD" ? { rate: 0.92, rateDate: "2026-11-24", source: "estimate" } : null}
         learnKey={globalThis.LifeLedgerLedger.merchantKey(value.note)} error={error} saving={preset.saving}
-        draftRestored={preset.draftRestored} extras={query.get("layout") === "inline" ? "inline" : "sheet"}>
+        draftRestored={preset.draftRestored} reading={preset.reading} locked={preset.reading || preset.unread}
+        unread={preset.unread ? { onRetry: () => {}, onDirect: () => {} } : null}>
         <p>{t.body}</p>
       </CaptureSheet>
     </main>

@@ -220,19 +220,13 @@ test("three sections: money first; focus opens the timer instead of a section", 
   await page.close();
 });
 
-test("account, rate and remember are there in both layouts", { skip }, async () => {
-  for (const [query, open] of [["&layout=inline", null], ["", /更多/]]) {
-    const { page } = await show(SCREENS.portrait, { query });
-    if (open) {
-      await page.getByRole("button", { name: open }).click();
-      await page.locator(".ll-picker-sheet").waitFor();
-    } else {
-      assert.equal(await page.getByRole("button", { name: /^账户 / }).count(), 1);
-    }
-    assert.equal(await page.locator(".ll-money-rate").count(), 1, query);
-    assert.equal(await page.locator(".ll-money-learn").count(), 1, query);
-    await page.close();
-  }
+test("account, rate and remember are behind More", { skip }, async () => {
+  const { page } = await show(SCREENS.portrait);
+  await page.getByRole("button", { name: /更多/ }).click();
+  const picker = page.locator(".ll-picker-sheet");
+  await picker.waitFor();
+  assert.deepEqual([await picker.locator(".kit-row").count(), await picker.locator(".ll-money-rate").count(), await picker.locator(".ll-money-learn").count()], [2, 1, 1]);
+  await page.close();
 });
 
 const keyOf = (page, face) => page.locator(".ll-keypad button").filter({ hasText: new RegExp(`^${face}$`) });
@@ -315,9 +309,9 @@ test("Enter saves once; on a button it is that button's", { skip }, async () => 
 });
 
 test("text fields and pickers keep their own keys and paste", { skip }, async () => {
-  const { page } = await openWithClipboard({ state: "foreign", query: "&layout=inline" });
+  const { page } = await openWithClipboard({ state: "foreign" });
   const untouched = async where => assert.deepEqual([await amountOf(page), await submits(page)], ["12.34", 0], where);
-  for (const [where, field] of [["note", ".ll-money-note input"], ["rate", ".ll-money-rate input"]]) {
+  for (const [where, field] of [["note", ".ll-money-note input"]]) {
     await page.locator(field).focus();
     await page.keyboard.type("5");
     await paste(page, "9");
@@ -326,6 +320,19 @@ test("text fields and pickers keep their own keys and paste", { skip }, async ()
     assert.equal(await page.locator(field).inputValue(), "5", where);
     await untouched(where);
   }
+  // The rate field is behind "More"; typing there stays there.
+  await page.getByRole("button", { name: /更多/ }).click();
+  const rate = page.locator(".ll-picker-sheet .ll-money-rate input");
+  await rate.fill("");
+  await rate.focus();
+  await page.keyboard.type("5");
+  await paste(page, "9");
+  await page.keyboard.press("Backspace");
+  await page.keyboard.press("Enter");
+  assert.equal(await rate.inputValue(), "5");
+  await untouched("rate");
+  await page.keyboard.press("Escape");
+  await page.locator(".ll-picker-sheet").waitFor({ state: "detached" });
   for (const trigger of [page.locator(".ll-money-category"), page.getByRole("button", { name: /^币种 / })]) {
     await trigger.click();
     await page.locator(".ll-picker-sheet").waitFor();

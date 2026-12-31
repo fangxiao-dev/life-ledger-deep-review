@@ -2,6 +2,7 @@
 @layer components {
 .ll-segmented { display: inline-flex; gap: 2px; border-radius: 999px; background: var(--paper-deep); }
 .ll-segmented-wide { display: flex; flex-shrink: 0; }
+.ll-segmented[inert] { opacity: 0.5; }
 /* The clear border keeps a 48px target around the smaller pill that is drawn. */
 .ll-segmented button { box-sizing: border-box; min-width: 56px; min-height: 48px; margin: 0; padding: 0 var(--space-3); border: 3px solid transparent;
   border-radius: 999px; background: none padding-box; box-shadow: none; color: var(--muted); font-family: var(--font-body); letter-spacing: normal;

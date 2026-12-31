@@ -6,12 +6,15 @@
 const MAX_WHOLE = 13;
 const CANONICAL = /^$|^\d+(\.\d*)?([+-]\d+(\.\d*)?)*[+-]?$/;
 
+// Kept: an Intl format is slow to make, and this is asked on every key and render.
+const known = new Map();
 export function currencyDecimals(currency) {
-  try {
-    return Math.min(2, new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions().maximumFractionDigits);
-  } catch {
-    return 2; // stored data may hold a code Intl rejects
+  if (!known.has(currency)) {
+    let digits = 2; // stored data may hold a code Intl rejects
+    try { digits = Math.min(2, new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions().maximumFractionDigits); } catch { /* 2 */ }
+    known.set(currency, digits);
   }
+  return known.get(currency);
 }
 
 // Drops decimals the currency does not have; anything that is not an expression becomes "". pressKey never adds one, so
