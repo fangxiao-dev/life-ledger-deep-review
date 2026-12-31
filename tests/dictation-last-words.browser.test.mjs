@@ -1,7 +1,7 @@
 // The browser delivers the last words a moment after dictation was stopped. They belong to the day or week in which the
 // dictation began, whatever the page shows by then. And the weekly reflection follows the same rules for its button.
 import assert from "node:assert/strict";
-import { PLACES, both, comeBack, ended, leaveWindow, listening, openView, press } from "./helpers/dictation-page.mjs";
+import { PLACES, both, comeBack, ended, leaveWindow, listening, openView, press, setHidden } from "./helpers/dictation-page.mjs";
 
 const written = page => page.evaluate(() => ({ ...Object.fromEntries(Object.entries(LifeLedgerData.read().logs).filter(([, log]) => log.note).map(([day, log]) => [day, log.note])), ...LifeLedgerData.read().weeklyOutputs }));
 const DAY = "2026-12-27", WEEK = "2026-W52"; // a Sunday
@@ -47,4 +47,23 @@ both("the weekly reflection: scrolled away it goes on, behind Settings it ends",
   assert.deepEqual([await ended(page), await listening(page, place)], [["stop"], 0]);
   await page.evaluate(() => document.querySelectorAll("dialog[open]").forEach(dialog => dialog.close()));
   await openView(page, "today");
+});
+
+for (const [how, close] of [
+  ["Done", page => page.locator("#journalPopoutDone").click()],
+  ["a close from outside, as by the Mac menu", page => page.evaluate(() => document.querySelector("#journalPopout").close())],
+]) both(`closing the larger window with ${how} ends its dictation`, async page => {
+  const place = PLACES["its larger window"];
+  await place.open(page);
+  await press(page, place);
+  await page.evaluate(() => window.speech.say("Example words"));
+  await close(page);
+  await page.clock.fastForward(1000);
+  assert.equal(await page.locator("#journalPopout[open]").count(), 0);
+  assert.deepEqual([await ended(page), await listening(page, place)], [["stop"], 0]);
+  await leaveWindow(page);
+  await setHidden(page, true);
+  await page.clock.fastForward(3000);
+  assert.deepEqual(await ended(page), [], "no listener and no timer");
+  assert.deepEqual(await page.evaluate(() => Object.fromEntries(Object.entries(LifeLedgerData.read().logs).map(([day, log]) => [day, log.note]))), { "2026-12-27": "Example words" });
 });
