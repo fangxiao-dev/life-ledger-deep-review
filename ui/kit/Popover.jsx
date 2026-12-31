@@ -1,6 +1,7 @@
 // Floating surfaces (menus, pickers) on React Aria: Escape and outside interaction close them (useOverlay keeps a
 // stack, so the innermost one closes first), focus is kept inside and returned to the trigger (FocusScope), and
 // arrow/Home/End keys move between items. The caller keeps its own element, classes and positioning.
+// Anything shown over the Android entry panel needs the class kit-scrim, or a physical keyboard types into the amount.
 import React from "react";
 import { FocusScope, useFocusManager, useOverlay } from "react-aria";
 import { useBackLayer } from "../back-layers.js";

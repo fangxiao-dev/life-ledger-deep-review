@@ -6,6 +6,28 @@ import { evaluateExpression } from "../../../core/money-expression.js";
 const core = () => globalThis.LifeLedgerLedger;
 const UNSORTED = "fallback: no matching category rule";
 
+// normalize() makes the default categories a ledger lacks, under new ids each time. The id first given is kept by slug
+// and used again, so that what the form shows is what gets written. Nothing else is remembered: what is stored is
+// always the ledger's own.
+const madeIds = new Map();
+
+/** The ledger normalized, its missing default categories (groups too) under the same ids every time. */
+export function completeLedger(ledger, lang) {
+  const next = core().normalize(ledger || core().emptyLedger(), { lang });
+  const stored = new Set((ledger?.categories || []).map(category => category.id));
+  const ids = new Map(); // made just now -> kept
+  for (const { id, defaultSlug } of next.categories) {
+    if (stored.has(id) || !defaultSlug) continue;
+    if (!madeIds.has(defaultSlug) || stored.has(madeIds.get(defaultSlug))) madeIds.set(defaultSlug, id);
+    ids.set(id, madeIds.get(defaultSlug));
+  }
+  if (!ids.size) return next;
+  const kept = id => ids.get(id) || id;
+  next.categories = next.categories.map(category => ({ ...category, id: kept(category.id), parentId: kept(category.parentId) }));
+  next.settings.fixedCategoryIds = next.settings.fixedCategoryIds.map(kept);
+  return next;
+}
+
 /** The typed rate, or 0 when there is none. */
 export const manualRate = text => {
   const value = Number(String(text || "").replace(",", "."));
@@ -83,9 +105,8 @@ export async function saveEntry({ submit, ledger, value, recordId, today, lang }
   const result = await submit("money", data => {
     // Already there: an earlier try reached the disk and only its draft was left.
     if (data.ledger?.transactions?.some(entry => entry.id === recordId)) return;
-    // A default category not stored yet keeps the id the form showed: made again, it would not be found.
-    const short = (data.ledger?.categories?.length || 0) < ledger.categories.length;
-    const built = buildEntry(short ? { ...data.ledger, categories: ledger.categories } : data.ledger, value, { today, lang, id: recordId });
+    // Built from the record as it is now; the form's ledger only checked beforehand.
+    const built = buildEntry(completeLedger(data.ledger, lang), value, { today, lang, id: recordId });
     if (!built.ok) throw new Error(built.error);
     data.ledger = built.ledger;
   });
