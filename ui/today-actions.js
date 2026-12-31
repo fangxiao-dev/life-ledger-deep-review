@@ -125,13 +125,46 @@ function appendToField(field, text) {
   field.dispatchEvent(new Event("input", { bubbles: true }));
   autoGrowTextarea?.(field);
 }
+// Would a press on the button reach it? The browser answers that for anything that hides or covers it: another page or
+// tab, a collapsed or removed card, a dialog, sheet or drawer on top. Two things do not count, as the button is still
+// there: scrolling it out of the window, and the small bars that float over every page.
+function canPress(button) {
+  const box = button.getClientRects()[0];
+  if (!box || button.closest("[inert]")) return false;
+  const x = box.x + box.width / 2, y = box.y + box.height / 2;
+  const hit = document.elementFromPoint(x, y);
+  if (hit) return button.contains(hit) || Boolean(hit.closest(".toast, .sidebar, .topbar, .focus-mini-player, .tc-edit-toggle, .ll-drag"));
+  // Scrolled away: whatever is open on top of the page is fixed to the window and covers its middle, the page itself is not fixed.
+  for (let el = document.elementFromPoint(innerWidth / 2, innerHeight / 2); el; el = el.parentElement) if (getComputedStyle(el).position === "fixed") return false;
+  return true;
+}
+// Browser dictation goes on only while its user is here and can stop it: it ends when the window loses focus or is
+// hidden, when the stop button cannot be pressed, or when its field takes no text any more. The browser's question for
+// the microphone takes the focus too; until it is answered (the start event) nothing is heard, so that does not count.
+// Call it after start(); returns the function that ends the watch.
+function endWhenAway(recognition, button, field) {
+  let listening = false, unfocused = 0;
+  const leave = () => { unwatch(); if (listening) recognition.stop(); else recognition.abort(); };
+  const blurred = () => { if (listening) leave(); };
+  const hidden = () => { if (document.hidden) leave(); };
+  const watch = setInterval(() => {
+    // Right after the answer the focus may still be on its way back; still away at the next look is away.
+    unfocused = listening && !document.hasFocus() ? unfocused + 1 : 0;
+    if (unfocused > 1 || document.hidden || field.disabled || !canPress(button)) leave();
+  }, 500);
+  function unwatch() { clearInterval(watch); window.removeEventListener("blur", blurred); document.removeEventListener("visibilitychange", hidden); }
+  window.addEventListener("blur", blurred);
+  document.addEventListener("visibilitychange", hidden);
+  recognition.onstart = () => { listening = true; };
+  return unwatch;
+}
 // Daily review (user 10/27): dictation in every edition, and a larger pop-out to read and write the whole entry.
 export function dictateInto(field, button) {
   const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (button.recognition) { button.recognition.stop(); return; } // stopping is always possible, whatever became of the field
   if (!field || field.disabled) return;
   if (pageState.voiceReflection) { pageState.voiceReflection.setContext({ date: isoDate(new Date()), isToday: true, disabled: false, terms: [] }); pageState.voiceReflection.open(); voiceTarget = text => appendToField(field, text); return; }
   if (!Speech) { showToast(languageText("这个浏览器不支持语音输入，可用 Safari 或 Chrome", "This browser has no dictation — try Safari or Chrome", "Dieser Browser kann nicht diktieren — Safari oder Chrome versuchen")); return; }
-  if (button.recognition) { button.recognition.stop(); return; }
   const recognition = new Speech();
   recognition.lang = { zh: "zh-CN", de: "de-DE" }[pageState.currentLang] || "en-US";
   recognition.interimResults = false;
@@ -145,9 +178,10 @@ export function dictateInto(field, button) {
     updateData(data => { const note = (getLog(targetDay).note || "").trimEnd(); data.logs[targetDay] = { ...getLog(targetDay), note: note ? `${note}\n${text.trim()}` : text.trim() }; });
   };
   recognition.onerror = event => { if (event.error !== "aborted") showToast(languageText("没有听清，请再试一次", "Didn't catch that — try again", "Nicht verstanden — bitte noch einmal")); };
-  recognition.onend = () => { button.recognition = null; button.classList.remove("is-listening"); };
-  button.recognition = recognition;
+  recognition.onend = () => { unwatch(); button.recognition = null; button.classList.remove("is-listening"); };
   recognition.start();
+  const unwatch = endWhenAway(recognition, button, field);
+  button.recognition = recognition;
   button.classList.add("is-listening");
 }
 // Month pickers jump the calendar cursor straight to a month.
@@ -169,19 +203,21 @@ export function attachVoiceInput(field, existingButton) {
   const label = () => { button.querySelector("span").textContent = button.classList.contains("is-listening") ? languageText("正在听…点按结束", "Listening… tap to stop", "Hört zu … tippen zum Beenden") : languageText("语音输入", "Dictate", "Diktieren"); button.setAttribute("aria-label", button.querySelector("span").textContent); };
   label();
   shell.subscribe(label); // language change (the button lives as long as the page)
-  let recognition = null;
+  let active = null;
   button.addEventListener("click", () => {
     if (pageState.voiceReflection) { pageState.voiceReflection.setContext({ date: isoDate(new Date()), isToday: true, disabled: false, terms: [] }); pageState.voiceReflection.open(); voiceTarget = text => appendToField(field, text); return; }
     if (!Speech) { showToast(languageText("这个浏览器不支持语音输入，可用 Safari 或 Chrome", "This browser has no dictation — try Safari or Chrome", "Dieser Browser kann nicht diktieren — Safari oder Chrome versuchen")); return; }
-    if (recognition) { recognition.stop(); return; }
-    recognition = new Speech();
+    if (active) { active.stop(); return; }
+    const recognition = new Speech();
     recognition.lang = { zh: "zh-CN", de: "de-DE" }[pageState.currentLang] || "en-US";
     recognition.interimResults = false;
     recognition.continuous = true;
     recognition.onresult = event => { const text = [...event.results].slice(event.resultIndex).filter(r => r.isFinal).map(r => r[0].transcript).join(""); if (text.trim()) appendToField(field, text); };
     recognition.onerror = event => { if (event.error !== "aborted") showToast(languageText("没有听清，请再试一次", "Didn't catch that — try again", "Nicht verstanden — bitte noch einmal")); };
-    recognition.onend = () => { recognition = null; button.classList.remove("is-listening"); label(); };
+    recognition.onend = () => { unwatch(); active = null; button.classList.remove("is-listening"); label(); };
     recognition.start();
+    const unwatch = endWhenAway(recognition, button, field);
+    active = recognition;
     button.classList.add("is-listening"); label();
   });
   if (!existingButton) field.after(button);

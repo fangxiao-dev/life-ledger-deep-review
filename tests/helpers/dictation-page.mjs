@@ -1,0 +1,77 @@
+// The three places with browser dictation, in a real browser as the web page (Chromium) and with the Mac shell (WebKit).
+// Speech recognition, the browser's question for the microphone and the window's focus are driven by hand.
+import { spawn } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import test, { after, before } from "node:test";
+import { hasPlaywright, playwrightRoot, openView } from "../playwright-resolve.mjs";
+
+const read = file => readFileSync(new URL(`../../${file}`, import.meta.url), "utf8");
+const shell = read("desktop/mac/shell.js"), shellCss = read("desktop/mac/shell.css");
+const base = "http://127.0.0.1:5351/index.html";
+export { openView };
+
+let server;
+const browsers = {};
+before(async () => {
+  server = spawn("python3", ["-m", "http.server", "5351", "--bind", "127.0.0.1"], { cwd: new URL("../../public", import.meta.url), stdio: "ignore" });
+  for (let i = 0; i < 100; i++) {
+    if (await fetch(base).then(r => r.ok, () => false)) return;
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  throw new Error("test server did not start");
+});
+after(async () => {
+  await Promise.all(Object.values(browsers).map(browser => browser.close()));
+  server.kill("SIGTERM");
+});
+
+export function both(name, run) {
+  for (const mac of [false, true]) test(`${name} (${mac ? "Mac shell" : "web"})`, { skip: !hasPlaywright, timeout: 60000 }, async () => {
+    const engine = mac ? "webkit" : "chromium", pw = await import(join(playwrightRoot, "index.mjs"));
+    const browser = browsers[engine] ??= await pw[engine].launch({ headless: true });
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    try {
+      await page.clock.install({ time: new Date("2026-12-27T10:00:00") });
+      await page.addInitScript(() => {
+        for (const key of ["life-ledger-demo-dismissed-v1", "life-ledger-ledger-onboarding-dismissed", "life-ledger-today-cards-onboarding-dismissed"]) localStorage.setItem(key, "1");
+        localStorage.setItem("life-ledger-language", "en");
+        // asking: the browser's question is open and speech.answer() says yes. ended: how each dictation was ended.
+        Object.assign(window, { asking: false, refuse: false, focused: true, ended: [] });
+        document.hasFocus = () => window.focused;
+        window.SpeechRecognition = window.webkitSpeechRecognition = class {
+          start() { if (window.refuse) throw new Error("start refused"); window.speech = this; if (!window.asking) this.answer(); }
+          answer() { queueMicrotask(() => this.onstart?.()); }
+          say(text) { this.onresult({ resultIndex: 0, results: [Object.assign([{ transcript: text }], { isFinal: true })] }); }
+          stop() { window.ended.push("stop"); this.onend(); }
+          abort() { window.ended.push("abort"); this.onend(); }
+        };
+      });
+      if (mac) await page.addInitScript(({ shell, shellCss }) => {
+        window.__TAURI__ = { core: { invoke: async () => null }, event: { listen: async () => () => {} }, app: { getVersion: async () => "3.1.2" }, window: { getCurrentWindow: () => ({ show: async () => {}, isFullscreen: async () => false }) } };
+        new Function(shell)();
+        document.addEventListener("DOMContentLoaded", () => { const s = document.createElement("style"); s.textContent = shellCss; document.head.append(s); });
+      }, { shell, shellCss });
+      await page.goto(`${base}?mode=local`);
+      await page.locator(".main-nav > .nav-item").first().waitFor({ state: "attached" });
+      await run(page);
+    } finally { await page.context().close(); }
+  });
+}
+
+// Where to dictate: how to get there, and the button.
+export const PLACES = {
+  "the day note": { open: async () => {}, button: "#journalDictate" },
+  "its larger window": { open: page => page.locator("#journalPopoutButton").click(), button: "#journalPopoutDictate" },
+  "the weekly reflection": {
+    open: async page => { await openView(page, "week"); const start = page.locator("#weekEmptyStartReview"); if (await start.isVisible()) await start.click(); },
+    button: ".week-review-content .field-voice-button",
+  },
+};
+export const ended = page => page.evaluate(() => window.ended.splice(0));
+export const listening = (page, { button }) => page.locator(`${button}.is-listening`).count();
+export const press = (page, { button }) => page.locator(button).click();
+// The window stays visible, another one has the focus.
+export const leaveWindow = page => page.evaluate(() => { window.focused = false; window.dispatchEvent(new Event("blur")); });
+export const comeBack = page => page.evaluate(() => { window.focused = true; window.dispatchEvent(new Event("focus")); });
+export const setHidden = (page, hidden) => page.evaluate(hidden => { Object.defineProperty(document, "hidden", { value: hidden, configurable: true }); document.dispatchEvent(new Event("visibilitychange")); }, hidden);
