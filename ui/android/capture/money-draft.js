@@ -15,6 +15,9 @@ export function blankValue(ledger, day) {
 const isDay = (date, today) => /^\d{4}-\d{2}-\d{2}$/.test(date) && date <= today
   && !Number.isNaN(Date.parse(`${date}T00:00:00Z`)) && new Date(`${date}T00:00:00Z`).toISOString().startsWith(date);
 
+// A typed rate is for one entry currency, on one day, into one default currency.
+const rateKey = (value, base) => `${value.currency} ${value.date} ${base}`;
+
 const TOUCHABLE = ["expression", "note", "rate", "kind", "categoryId", "accountId", "currency", "learn"];
 
 /** What the form shows: the untouched values as of now, the touched ones over them where they still hold. */
@@ -30,8 +33,8 @@ export function viewValue(row, ledger, today) {
   if (only && row.values.currency && row.values.currency !== blank.currency) value.expression = "";
   if (only || !/^[A-Z]{3}$/.test(value.currency)) value.currency = blank.currency;
   value.expression = fitExpression(value.expression, value.currency); // shown and booked alike
-  // A typed rate turns one currency into the default one: under another default it says nothing.
-  if (row.values.rateBase !== blank.currency) value.rate = "";
+  // Under another of the three it counts as not typed; back under the same ones it is there again.
+  if (row.values.rateFor !== rateKey(value, blank.currency)) value.rate = "";
   if (!ledger.accounts.some(account => account.id === value.accountId && !account.archived)) value.accountId = blank.accountId;
   value.catTouched = ledger.categories.some(item => item.id === value.categoryId && item.kind === value.kind && !item.archived && !item.isGroup);
   return value.catTouched ? value : withGuess({ ...value, categoryId: "" }, ledger);
@@ -43,8 +46,8 @@ export function changeRow(row, patch, shown, today, base) {
   for (const key of TOUCHABLE) if (key in patch) values[key] = patch[key];
   if ("categoryId" in patch && !patch.categoryId) delete values.categoryId; // the side changed: nothing chosen
   // Kept with what was touched, because they would be worked out differently later: the currency an amount was typed
-  // in, the default currency a rate was typed for, and the side a category was picked on.
-  if ("rate" in patch) values.rateBase = base;
+  // in, what a rate was typed for, and the side a category was picked on.
+  if ("rate" in patch) values.rateFor = rateKey(shown, base);
   if ("expression" in patch && !("currency" in patch)) values.currency = shown.currency;
   if (patch.categoryId && !("kind" in patch)) values.kind = shown.kind;
   let { date } = row;

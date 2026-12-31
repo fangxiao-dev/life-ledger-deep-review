@@ -150,7 +150,7 @@ export function MoneyEntry({ lang = "zh", value, onChange, onSubmit, onError, to
       <CategoryPicker open={picker === "category"} onClose={close} t={t} categories={categories} kind={value.kind} recentIds={recentIds}
         name={name} value={value.categoryId} onPick={pick} />
       {currencies && <OptionPicker open={picker === "currency"} onClose={close} title={t.currency} closeLabel={t.close}
-        groups={[{ items: currencies.map(code => ({ id: code, label: code })) }]} value={value.currency} onPick={currency => set({ currency, rate: "", expression: fitExpression(value.expression, currency) })} />}
+        groups={[{ items: currencies.map(code => ({ id: code, label: code })) }]} value={value.currency} onPick={currency => set({ currency, expression: fitExpression(value.expression, currency) })} />}
       <DatePicker open={picker === "date"} onClose={close} title={t.date} closeLabel={t.close} value={value.date} max={today} locale={t.locale}
         prevLabel={t.prevMonth} nextLabel={t.nextMonth} onPick={date => set({ date })} />
     </div>
