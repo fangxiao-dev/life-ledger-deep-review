@@ -766,6 +766,24 @@ async function killWhenShown(taps) {
 // disk). "at once" kills about 20 ms after the tap, before the digits are on screen: it is printed, not judged.
 // "once shown" asks the narrower question, whether what could be seen survives. The frame can be a few tens of ms
 // ahead of the disk and the stop takes that long to arrive, so it does not show that an instant kill would be safe.
+// One touch, one key (ui/android/one-click.js): 4 and 5 tapped in quick succession, twenty times, each pair read
+// once the late clicks of an old WebView (up to about 450 ms) have had time to come.
+async function checkTapsOnce() {
+  await restart();
+  await openPanel();
+  const [four, five] = [await centre(keyFor("4")), await centre(keyFor("5"))];
+  for (let pair = 1; pair <= 20; pair += 1) {
+    sh(`input tap ${four.join(" ")}; input tap ${five.join(" ")}`);
+    await sleep(1000);
+    const shown = await amountShown();
+    expect(shown === "45", `taps ${pair}: two taps, two digits (${shown ?? "the amount was not read"})`);
+    for (let i = 0; i < 6 && await amountShown() !== "0"; i += 1) {
+      await tap(find(`${PANEL} [data-money-key="back"]`));
+      await sleep(700);
+    }
+  }
+}
+
 async function checkDraftKill() {
   // null when the ledger cannot be read: that must not pass for "no record".
   const records = () => js("LifeLedgerData.read().ledger?.transactions?.length ?? null");
@@ -796,10 +814,11 @@ async function checkDraftKill() {
       note(`draft at once: not judged, the kill comes before the digits are shown and written (stored ${JSON.stringify(stored?.values ?? null)})`);
       continue;
     }
-    expect(stored?.values?.expression === "45" && stored.values.note === typed, `draft ${when}: the stored draft survived the kill (${JSON.stringify(stored?.values ?? null)})`);
+    const twice = digits => (/^4*45+$/.test(digits ?? "") && digits !== "45" ? ": A KEY CAME TWICE" : "");
+    expect(stored?.values?.expression === "45" && stored.values.note === typed, `draft ${when}: the stored draft survived the kill (${JSON.stringify(stored?.values ?? null)})${twice(stored?.values?.expression)}`);
     await openPanel({ keepDraft: true });
     const amount = await amountShown(), kept = await js(`(${PANEL_NOTE})?.value ?? null`);
-    expect(amount === "45", `draft ${when}: the amount survived the kill (${amount})`);
+    expect(amount === "45", `draft ${when}: the amount survived the kill (${amount})${twice(amount)}`);
     expect(kept === typed, `draft ${when}: the note survived the kill (${JSON.stringify(kept)})`);
     shot(`draft-${when.replace(/\W/g, "")}`);
   }
@@ -974,6 +993,7 @@ const suites = {
   open: checkOpenSpeed,
   "paste-panel": checkPastePanel,
   draft: checkDraftKill,
+  taps: checkTapsOnce,
 
   async paste() {
     await restart();
