@@ -48,7 +48,7 @@ export function systemUiCentre(xml, id) {
 
 // Where to tap a quick-settings tile by its name: its round icon, in the upper half of the tile.
 export function quickTileIcon(xml, name) {
-  const bounds = xml.match(new RegExp(`content-desc="${name}\\.?"[^>]*? bounds="\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]"`));
+  const bounds = xml.match(new RegExp(`content-desc="${name}[^"]*"[^>]*? bounds="\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]"`));
   if (!bounds) return null;
   const [left, top, right, bottom] = bounds.slice(1).map(Number);
   return [Math.round((left + right) / 2), Math.round(top + (bottom - top) / 4)];

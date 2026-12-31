@@ -191,6 +191,9 @@ const BARS_API33 = `      mPrivacyIndicatorBounds=PrivacyIndicatorBounds {static
         InsetsSource type=ITYPE_NAVIGATION_BAR frame=[0,2337][1080,2400] visible=true insetsRoundedCornerFrame=false
         InsetsSource type=ITYPE_LEFT_GESTURES frame=[0,0][78,2400] visible=true insetsRoundedCornerFrame=false
 `;
+const BARS_API35 = `        InsetsSource id=a07f0001 type=navigationBars frame=[0,2274][1080,2400] visible=true flags=INSETS_ROUNDED_CORNER sideHint=BOTTOM boundingRects=null
+        InsetsSource id=ed3c0000 type=statusBars frame=[0,0][1080,128] visible=true flags= sideHint=TOP boundingRects=null
+`;
 const BARS_API28 = `  Window #0 Window{a18ffac u0 NavigationBar}:
     mAttrs={(0,0)(fillxfill) sim={adjust=pan} ty=NAVIGATION_BAR fmt=TRANSLUCENT
     mViewVisibility=0x0 mHaveFrame=true mObscured=false
@@ -212,6 +215,7 @@ const APP_API28 = `  Window #4 Window{e81f1d3 u0 app.example/app.example.MainAct
 `;
 
 test("system bar frames are read from each version's format, and unread is null", () => {
+  assert.deepEqual(systemBarFrames(BARS_API35), { status: [0, 0, 1080, 128], navigation: [0, 2274, 1080, 2400] });
   assert.deepEqual(systemBarFrames(BARS_API33), { status: [0, 0, 1080, 128], navigation: [0, 2337, 1080, 2400] });
   assert.deepEqual(systemBarFrames(BARS_API28), { status: [0, 0, 1080, 63], navigation: [0, 2274, 1080, 2400] });
   assert.equal(systemBarFrames(BARS_API33.replace("visible=true", "visible=false")).status, null);
@@ -233,6 +237,8 @@ test("the volume dialog's ringer choices and the quick-settings tile are found i
   assert.equal(systemUiCentre(mute, "volume_drawer_normal"), null);
   const tile = `<node index="1" text="Off" resource-id="" class="android.widget.Switch" package="com.android.systemui" content-desc="Do not disturb." checkable="true" bounds="[391,378][686,656]">`;
   assert.deepEqual(quickTileIcon(tile, "Do not disturb"), [539, 448]);
+  // Switched on, the name is followed by more words.
+  assert.deepEqual(quickTileIcon(tile.replace("Do not disturb.", "Do not disturb., "), "Do not disturb"), [539, 448]);
   assert.equal(quickTileIcon(tile, "Airplane mode"), null);
 });
 
