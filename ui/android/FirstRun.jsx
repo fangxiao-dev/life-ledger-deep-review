@@ -13,6 +13,8 @@ import { init as initBackup, clearImportSelection, previewImportFile, previewAnd
 import { initPhotoMemories } from "../today-actions.js";
 import { finishPendingWipe } from "../demo.js";
 import { localStore } from "../photo-media.js";
+import { useBackLayer } from "../back-layers.js";
+import { bindAndroidBack } from "../android-back.js";
 
 // core/config.js STORAGE_KEY; the data core is not loaded when this is read.
 const RECORD_KEY = "life-ledger-v1";
@@ -76,6 +78,7 @@ export const firstRun = {
     initBackup();
     finishPendingWipe();
     initPhotoMemories();
+    bindAndroidBack(); // the app binds it with its page events, which do not run here
     coreReady();
   },
 };
@@ -110,6 +113,9 @@ function FirstRun() {
   const [preview, setPreview] = useState(null);
   const file = useRef(null);
   const busy = useRef(false);
+  // System Back: screen 2 returns to screen 1; screen 1 registers nothing and leaves the app.
+  const back = () => { setNotice(""); setPage(1); };
+  useBackLayer("page", page === 2, back);
   const once = async task => {
     if (busy.current) return;
     busy.current = true;
@@ -170,7 +176,7 @@ function FirstRun() {
     <>
       {page === 1
         ? <WelcomeIntro lang={lang} onContinue={() => { setNotice(""); setPage(2); }} onSkip={start} notice={notice} />
-        : <WelcomeStart lang={lang} onStart={start} onImport={choose} onBack={() => { setNotice(""); setPage(1); }} notice={notice} />}
+        : <WelcomeStart lang={lang} onStart={start} onImport={choose} onBack={back} notice={notice} />}
       <input type="file" id="firstRunFile" hidden ref={file} accept="application/json,.json,application/x-life-ledger-media,.llmedia" onChange={readFile} />
       <ConfirmDialog open={Boolean(preview)} title={t.confirmTitle} body={preview ? `${preview.name} · ${preview.summary}` : ""}
         confirm={t.confirm} cancel={t.cancel} onConfirm={confirm} onCancel={cancel} />
