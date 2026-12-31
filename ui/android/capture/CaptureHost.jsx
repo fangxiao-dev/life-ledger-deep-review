@@ -1,6 +1,7 @@
 // The capture panel of the app: the money form over the real records. It stays mounted, so a write that is still
 // under way survives closing the panel.
 import React, { useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { Button } from "react-aria-components";
 import { isoDate } from "../../../core/model.js";
 import { MOTION, haptic } from "../../kit/motion.js";
@@ -27,7 +28,7 @@ import { moneyText } from "./money-text.js";
 
 // After this long without an answer the panel says it is still saving. Nothing is taken back and nothing times out.
 const SLOW_MS = 1000;
-// How long opening waits for the stored draft.
+// How long opening waits for the stored draft before it shows an empty form; the read is still waited for.
 const READ_MS = 1500;
 const L = () => globalThis.LifeLedgerLedger;
 const today = () => isoDate(new Date());
@@ -42,24 +43,31 @@ function keptLedger(lang) {
   return data.ledger;
 }
 
-// The panel waits for the draft, so that it never shows an empty form and then jumps. A read that fails, or does not
-// answer in time, opens an empty form and says so; the next change then replaces what could not be read.
+// {record}, {unread: true} when the read failed, or {reading} when it has not answered in time.
+async function readInTime() {
+  const reading = readDraft("money");
+  const late = Symbol();
+  let timer;
+  try {
+    const first = await Promise.race([reading, new Promise(resolve => { timer = setTimeout(resolve, READ_MS, late); })]);
+    return first === late ? { reading } : { record: first };
+  } catch {
+    return { unread: true };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// The panel waits for the draft, so that it does not show an empty form and then jump.
 // asked: the day Today shows, when the panel is opened from its spending card. It starts a new draft (never a day to
 // come); a draft already there keeps its own date.
 async function readForm(lang, asked) {
-  let record, unread = false;
-  let timer;
-  try {
-    record = await Promise.race([readDraft("money"), new Promise((_, reject) => { timer = setTimeout(reject, READ_MS); })]);
-  } catch {
-    unread = true;
-  }
-  clearTimeout(timer);
+  const { record, unread, reading } = await readInTime();
   const ledger = keptLedger(lang);
   const now = today();
   const form = openDraft(record, { ledger, today: now, newId: L().createId });
   if (!form.restored && asked && asked < now) form.value.date = asked;
-  return { ...form, blank: blankValue(ledger, now), unread };
+  return { ...form, blank: blankValue(ledger, now), unread, reading };
 }
 
 // After an entry: repair old imports, post the fixed items due, then repaint what the old pages paint by hand.
@@ -103,6 +111,24 @@ export function CaptureHost() {
   const view = useRef(null); // the ledger the open panel shows; a closed panel does not read it again
   const open = useRef(false);
   open.current = panel.open;
+  // Since this opening: its number, whether the user has changed anything, and whether a stored draft may be there
+  // that the form has not shown. Such a draft is only replaced by something written, never removed for a blank form.
+  const reading = useRef(0);
+  const touched = useRef(false);
+  const unseen = useRef(false);
+
+  // The read that did not answer in time has answered. What the user entered meanwhile wins.
+  const arrived = (number, record, opened) => {
+    if (number !== reading.current) return; // opened again since, which read it anew
+    const late = openDraft(record, { ledger: keptLedger(lang), today: today(), newId: () => opened.recordId });
+    if (!late.restored) { unseen.current = false; return; }
+    if (touched.current) { showToast(t.draftTooLate); return; }
+    if (!open.current) return; // nothing lost: the next opening reads it
+    unseen.current = false;
+    // At once: a key pressed in between must meet the filled form.
+    flushSync(() => setForm({ ...late, blank: opened.blank }));
+    showToast(t.draftLate);
+  };
 
   const show = useRef(null);
   show.current = async (segment = "money", { date, behind = false } = {}) => {
@@ -114,7 +140,11 @@ export function CaptureHost() {
       opening.current = false;
       setForm(next);
       setError("");
+      const number = ++reading.current;
+      touched.current = false;
+      unseen.current = Boolean(next.unread || next.reading);
       if (next.unread) showToast(t.draftUnread);
+      next.reading?.then(record => arrived(number, record, next), () => showToast(t.draftUnread));
     }
     setPanel({ open: true, segment, behind });
   };
@@ -140,7 +170,10 @@ export function CaptureHost() {
     const guessed = moved ? withGuess(next, ledger) : next;
     setForm({ ...form, value: guessed });
     setError("");
+    touched.current = true;
     const record = draftRecord(guessed, form.recordId, form.blank);
+    if (record) unseen.current = false;
+    else if (unseen.current) return;
     void (record ? writeDraft("money", record) : removeDraft("money")).then(stored => { if (!stored) showToast(t.draftFailed); });
   };
 
