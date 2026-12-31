@@ -9,6 +9,7 @@ import "../core/ledger-core.js";
 import { hasPlaywright, playwrightRoot, openView } from "./playwright-resolve.mjs";
 import { serve } from "./helpers/static-server.mjs";
 import { blankValue } from "../ui/android/capture/money-draft.js";
+import { pasteAmount } from "../core/money-expression.js";
 import { buildEntry, withGuess } from "../ui/android/capture/money-submit.js";
 
 const skip = !hasPlaywright;
@@ -33,6 +34,7 @@ before(async () => {
   });
   await page.goto(`${server.url}/index.html?mode=local`, { waitUntil: "networkidle" });
   await openView(page, "ledger");
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.locator("[data-money-add]").waitFor();
 });
 after(async () => {
@@ -55,7 +57,12 @@ async function oldSheet(ledger, input) {
   await page.locator("[data-money-add]").click();
   const sheet = page.locator("#moneySheetRoot");
   await sheet.locator("input[name=amount]").waitFor();
-  await sheet.locator("input[name=amount]").fill(input.amount);
+  if (input.paste === undefined) await sheet.locator("input[name=amount]").fill(input.amount);
+  else {
+    await page.evaluate(text => navigator.clipboard.writeText(text), input.paste);
+    await sheet.locator("input[name=amount]").focus();
+    await page.keyboard.press("ControlOrMeta+V");
+  }
   if (input.note) await sheet.locator("input[name=note]").fill(input.note);
   if (input.pick) {
     await sheet.locator("[data-picker-btn]").click();
@@ -147,3 +154,24 @@ for (const [name, input, reason] of [
     assert.deepEqual(buildEntry(ledger, newForm(ledger, input), { today: TODAY, lang: "zh" }), { ok: false, error: reason });
   });
 }
+
+// The same text pasted into the old sheet's field and into the Android amount: the same money, or both refuse.
+const PASTED = ["1.239", "1,239", "1.239,50", "1,239.50", "12,5", "€ 12,50", "12,50 EUR", "5,123,000", "007", "0,05", "-5", "+5", "0", "abc", "1.2345", "1.234.56", "31.10.2026"];
+
+test("a pasted amount is the old sheet's amount", { skip }, async () => {
+  let refused = 0;
+  for (const text of PASTED) {
+    const ledger = fixture();
+    const old = await oldSheet(ledger, { paste: text });
+    const expression = pasteAmount(text, "EUR");
+    if (expression === null) {
+      refused += 1;
+      assert.deepEqual([old.saved.transactions.length, old.error !== ""], [0, true], text);
+      continue;
+    }
+    const built = buildEntry(ledger, { ...blankValue(ledger, TODAY), expression }, { today: TODAY, lang: "zh" });
+    assert.equal(old.error, "", text);
+    assert.equal(old.saved.transactions[0].amountMinor, built.transaction.amountMinor, text);
+  }
+  assert.equal(refused, 7);
+});
