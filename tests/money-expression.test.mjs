@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import "../core/ledger-core.js";
-import { currencyDecimals, evaluateExpression, formatExpression, pressKey } from "../core/money-expression.js";
+import { currencyDecimals, evaluateExpression, fitExpression, formatExpression, pressKey } from "../core/money-expression.js";
 
 // Keys as the keypad sends them; "00" and "back" are written as "d" and "<" to keep the cases short.
 const type = (keys, currency = "EUR", from = "") =>
@@ -28,13 +28,30 @@ test("a result of zero or less cannot be submitted", () => {
   assert.deepEqual(value(""), { ok: false, reason: "empty" });
 });
 
-test("leading zeros, repeated points and extra decimals are ignored", () => {
+test("leading zeros and repeated points are ignored", () => {
   assert.equal(type("007"), "7");
   assert.equal(type("00.5"), "0.5");
   assert.equal(type(".5"), "0.5");
   assert.equal(type("1..2.3"), "1.23");
-  assert.equal(type("1.239"), "1.23");
   assert.equal(type("1+.5"), "1+0.5");
+});
+
+test("a decimal the currency does not have cannot be typed, in any term", () => {
+  assert.equal(type("1.239"), "1.23");
+  assert.equal(type("1.239+4.567-0.129"), "1.23+4.56-0.12");
+  assert.equal(type("1.23d"), "1.23");
+  assert.equal(type("500.5+2.", "JPY"), "5005+2");
+  // Only single keys are accepted: a whole pasted or composed string is not one.
+  for (const text of ["1.239", "12", "1,23", " 5"]) assert.equal(pressKey("7", text, "EUR"), "7", text);
+});
+
+test("a change of currency keeps only what the new one can show, and for good", () => {
+  const yen = fitExpression("4.80+7.70", "JPY");
+  assert.equal(yen, "4+7");
+  assert.equal(fitExpression(yen, "EUR"), "4+7");
+  assert.equal(fitExpression("1.239+2.5", "EUR"), "1.23+2.5");
+  assert.equal(fitExpression("4.", "JPY"), "4");
+  assert.equal(fitExpression("nonsense", "EUR"), "");
 });
 
 test("the 00 key follows the digit rules", () => {

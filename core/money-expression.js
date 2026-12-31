@@ -14,8 +14,9 @@ export function currencyDecimals(currency) {
   }
 }
 
-// Drops decimals the currency does not have (the currency may change after typing). Anything else becomes "".
-function fit(expression, currency) {
+// Drops decimals the currency does not have; anything that is not an expression becomes "". pressKey never adds one, so
+// this is for a stored expression and for a change of currency: keep the result, so nothing hidden stays behind.
+export function fitExpression(expression, currency) {
   if (typeof expression !== "string" || !CANONICAL.test(expression)) return "";
   const decimals = currencyDecimals(currency);
   return expression.replace(/\.(\d*)/g, (_, fraction) => (decimals ? `.${fraction.slice(0, decimals)}` : ""));
@@ -23,7 +24,7 @@ function fit(expression, currency) {
 
 /** key: "0".."9", "00", "." (or ","), "+", "-", "back". Returns the new expression; a refused key changes nothing. */
 export function pressKey(expression, key, currency) {
-  const text = fit(expression, currency);
+  const text = fitExpression(expression, currency);
   if (key === "back") return text.slice(0, -1);
   if (key === "00") return pressKey(pressKey(text, "0", currency), "0", currency);
   if (key === "+" || key === "-") return text && text.replace(/[.+-]$/, "") + key;
@@ -40,7 +41,7 @@ export function pressKey(expression, key, currency) {
 /** {ok: true, minor} or {ok: false, reason: "empty" | "invalid" | "range" | "not-positive"}. */
 export function evaluateExpression(expression, currency) {
   if (typeof expression !== "string" || !CANONICAL.test(expression)) return { ok: false, reason: "invalid" };
-  const text = fit(expression, currency).replace(/[.+-]+$/, "");
+  const text = fitExpression(expression, currency).replace(/[.+-]+$/, "");
   if (!text) return { ok: false, reason: "empty" };
   let minor = 0;
   for (const [, sign, number] of text.matchAll(/([+-]?)(\d+(?:\.\d*)?)/g)) {
@@ -53,6 +54,6 @@ export function evaluateExpression(expression, currency) {
 }
 
 export function formatExpression(expression, lang, currency) {
-  const text = fit(expression, currency).replace(/[+-]/g, sign => (sign === "+" ? " + " : " − ")).trimEnd();
+  const text = fitExpression(expression, currency).replace(/[+-]/g, sign => (sign === "+" ? " + " : " − ")).trimEnd();
   return String(lang).startsWith("de") ? text.replaceAll(".", ",") : text;
 }

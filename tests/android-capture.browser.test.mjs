@@ -56,7 +56,8 @@ async function reach(page, screen, item, what) {
 const PICKERS = [
   // The 17 expense categories, the five used lately listed first.
   { name: "category", trigger: page => page.locator(".ll-money-category"), items: ".kit-row", least: 17 },
-  { name: "account", trigger: page => page.getByRole("button", { name: /^账户 / }), items: ".kit-row", least: 2 },
+  // Account, manual rate and "remember": two accounts, the rate field and the check box. Picking in it keeps it open.
+  { name: "more", trigger: page => page.getByRole("button", { name: /更多/ }), items: ".kit-row, .ll-money-rate, .ll-money-learn", least: 4, stays: true },
   { name: "currency", trigger: page => page.getByRole("button", { name: /^币种 / }), items: ".kit-row", least: 6 },
   { name: "date", trigger: page => page.getByRole("button", { name: /^日期 / }), items: ".ll-calendar button:not([data-disabled])", least: 26 },
 ];
@@ -64,7 +65,7 @@ const PICKERS = [
 for (const [where, screen] of Object.entries(SCREENS)) {
   test(`every picker item can be scrolled to and pressed: ${where}`, { skip }, async () => {
     const { page, problems } = await show(screen);
-    for (const { name, trigger, items, least } of PICKERS) {
+    for (const { name, trigger, items, least, stays } of PICKERS) {
       await trigger(page).click();
       const picker = page.locator(".ll-picker-sheet");
       await picker.waitFor();
@@ -76,6 +77,7 @@ for (const [where, screen] of Object.entries(SCREENS)) {
       // A real press on the last one picks it and closes the picker.
       const last = await reach(page, screen, found.nth(count - 1), `${name} last`);
       await page.mouse.click(last.x, last.y);
+      if (stays) await page.keyboard.press("Escape");
       await picker.waitFor({ state: "detached" });
     }
     assert.deepEqual(problems, []);
@@ -219,7 +221,7 @@ test("three sections: money first; focus opens the timer instead of a section", 
 });
 
 test("account, rate and remember are there in both layouts", { skip }, async () => {
-  for (const [query, open] of [["", null], ["&layout=more", /更多/]]) {
+  for (const [query, open] of [["&layout=inline", null], ["", /更多/]]) {
     const { page } = await show(SCREENS.portrait, { query });
     if (open) {
       await page.getByRole("button", { name: open }).click();
@@ -231,4 +233,62 @@ test("account, rate and remember are there in both layouts", { skip }, async () 
     assert.equal(await page.locator(".ll-money-learn").count(), 1, query);
     await page.close();
   }
+});
+
+const keyOf = (page, face) => page.locator(".ll-keypad button").filter({ hasText: new RegExp(`^${face}$`) });
+const amountOf = page => page.locator(".ll-money-number").textContent();
+const sumOf = async page => (await page.locator(".ll-money-expression").textContent()).replace(/^\S+ /, "");
+
+test("a decimal too many never appears; a change of currency cuts the sum for good", { skip }, async () => {
+  const { page, problems } = await show(SCREENS.portrait, { state: "blank" });
+  for (const face of ["4", "\\.", "8", "0", "9", "\\+", "7", "\\.", "7", "0", "1"]) await keyOf(page, face).click();
+  assert.equal(await sumOf(page), "4.80 + 7.70");
+  assert.equal(await amountOf(page), "12.50");
+  const currency = async code => {
+    await page.getByRole("button", { name: /^币种 / }).click();
+    await page.locator(".ll-picker-sheet .kit-row").filter({ hasText: code }).click();
+    await page.locator(".ll-picker-sheet").waitFor({ state: "detached" });
+  };
+  await currency("JPY");
+  assert.deepEqual([await sumOf(page), await amountOf(page)], ["4 + 7", "11"]);
+  assert.ok(await keyOf(page, "\\.").isDisabled(), "no decimal point in yen");
+  await currency("EUR");
+  assert.deepEqual([await sumOf(page), await amountOf(page)], ["4 + 7", "11.00"]);
+  assert.deepEqual(problems, []);
+  await page.close();
+});
+
+test("a restored expression with a decimal too many shows what would be booked", { skip }, async () => {
+  for (const [lang, sum, total] of [["zh", "1.23 + 2.5", "3.73"], ["de", "1,23 + 2,5", "3,73"]]) {
+    const { page } = await show(SCREENS.portrait, { state: "stale", lang });
+    assert.deepEqual([await sumOf(page), await amountOf(page)], [sum, total]);
+    await page.close();
+  }
+});
+
+test("the amount takes no paste and no typing; a physical keyboard works the same keys under the same rules", { skip }, async () => {
+  const { page, problems } = await show(SCREENS.portrait, { state: "blank", lang: "de" });
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.evaluate(() => navigator.clipboard.writeText("1.239"));
+  // There is no field to take it: not as the panel opens, and not with the amount clicked.
+  for (const prepare of [async () => {}, () => page.locator(".ll-money-amount").click()]) {
+    await prepare();
+    await page.keyboard.press("ControlOrMeta+V");
+    await page.keyboard.type("1.239,5+7");
+    await page.keyboard.press("Backspace");
+    assert.equal(await amountOf(page), "0");
+  }
+  // The same clipboard does paste into the one text field, so the shortcut above was real.
+  const note = page.locator(".ll-money-note input");
+  await note.focus();
+  await page.keyboard.press("ControlOrMeta+V");
+  assert.equal(await note.inputValue(), "1.239");
+  assert.equal(await amountOf(page), "0");
+  for (const [face, key] of [["1", "Enter"], [",", "Enter"], ["9", " "], ["9", " "], ["9", " "]]) {
+    await keyOf(page, face).focus();
+    await page.keyboard.press(key === " " ? "Space" : key);
+  }
+  assert.equal(await amountOf(page), "1,99");
+  assert.deepEqual(problems, []);
+  await page.close();
 });

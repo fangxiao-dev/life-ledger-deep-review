@@ -189,6 +189,22 @@ test("a broken or outdated draft never brings in values that cannot exist", () =
   assert.equal(writeDraft(full, typed(ledger, {}), "r1", blankValue(ledger, TODAY)), false);
 });
 
+test("a restored expression is cut to the currency, so what is shown is what gets booked", () => {
+  const ledger = fresh();
+  const storage = memory();
+  const stored = values => {
+    storage.setItem(DRAFT_KEY, JSON.stringify({ date: TODAY, recordId: "r1", values }));
+    return reopen(storage, ledger).value;
+  };
+  const euro = stored({ expression: "1.239+2.5" });
+  assert.equal(euro.expression, "1.23+2.5");
+  assert.equal(buildEntry(ledger, euro, { today: TODAY }).transaction.amountMinor, -373);
+  assert.equal(stored({ expression: "4.80+7.70", currency: "JPY" }).expression, "4+7");
+  ledger.settings.perEntryCurrency = false;
+  ledger.settings.defaultCurrency = "JPY";
+  assert.deepEqual([stored({ expression: "9.99", currency: "EUR" }).currency, stored({ expression: "9.99" }).expression], ["JPY", "9"]);
+});
+
 // An old import filed under "Other" that is really this month's rent.
 function rentLedger() {
   const ledger = fresh();
