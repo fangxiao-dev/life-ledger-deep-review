@@ -234,7 +234,7 @@ test("MainActivity keeps running through every configuration change it can decla
   const [, declared] = patched.match(/android:configChanges="([^"]*)" android:name="\.MainActivity"/);
   assert.deepEqual(declared.split("|").slice(0, 2), ["orientation", "uiMode"], "what was there stays in front");
   assert.deepEqual(declared.split("|").sort(), [
-    "assetsPaths", "colorMode", "density", "fontScale", "fontWeightAdjustment", "grammaticalGender", "keyboard",
+    "assetsPaths", "colorMode", "fontScale", "fontWeightAdjustment", "grammaticalGender", "keyboard",
     "keyboardHidden", "layoutDirection", "locale", "mcc", "mnc", "navigation", "orientation", "screenLayout",
     "screenSize", "smallestScreenSize", "touchscreen", "uiMode",
   ]);
@@ -259,7 +259,7 @@ test("MainActivity keeps running through every configuration change it can decla
   ].join("\r\n");
   assert.deepEqual(evaluateActivityConfigChanges(tree("0xd000ffff")), []);
   assert.deepEqual(evaluateActivityConfigChanges(tree("(type 0x11)0xd000ffff")), []);
-  assert.equal(evaluateActivityConfigChanges(tree("0x00000fb4")).length, 11); // what the build of 6d2c061 has
+  assert.equal(evaluateActivityConfigChanges(tree("0x00000fb4")).length, 10); // what the build of 6d2c061 has
   assert.match(evaluateActivityConfigChanges(tree("0x5000ffff")).join(), /^[^,]*assetsPaths[^,]*$/);
   assert.equal(evaluateActivityConfigChanges("").length, 1);
 });

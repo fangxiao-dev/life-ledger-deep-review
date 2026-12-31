@@ -76,7 +76,7 @@ function addRemovalMarkers(xml) {
 // keeps the page through new colours. Android 12 to 14 are not verified.
 export const HANDLED_CONFIG_CHANGES = {
   mcc: 0x1, mnc: 0x2, locale: 0x4, touchscreen: 0x8, keyboard: 0x10, keyboardHidden: 0x20, navigation: 0x40,
-  orientation: 0x80, screenLayout: 0x100, uiMode: 0x200, screenSize: 0x400, smallestScreenSize: 0x800, density: 0x1000,
+  orientation: 0x80, screenLayout: 0x100, uiMode: 0x200, screenSize: 0x400, smallestScreenSize: 0x800, // probe build only: density is left out
   layoutDirection: 0x2000, colorMode: 0x4000, grammaticalGender: 0x8000, fontWeightAdjustment: 0x10000000,
   fontScale: 0x40000000, assetsPaths: 0x80000000,
 };
