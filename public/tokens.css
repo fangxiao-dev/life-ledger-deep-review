@@ -338,4 +338,119 @@ html[data-theme="dark"] [data-review-money-analysis] {
 html[data-theme="dark"] {
   --ll-surface-float: #1e2630;
 }
+
+/* Android platform layer (Discussion #110): the approved values of docs/android-design (SPEC-v2.1 d and the
+   screen HTML, which wins). Only the Android product sets data-android-app, so Web and Mac never match. Names
+   that already exist are overridden; the old pages read them too. */
+html[data-android-app] {
+  font-synthesis: none; /* SPEC d.2: no faked bold or italic */
+  --paper: #f5f6f8;
+  --paper-deep: #eceff3;
+  --card: #ffffff;
+  --ll-surface-float: #ffffff;
+  --tw-surface: #ffffff;
+  --ink: #181c1a;
+  --muted: #5b625e;
+  --line: rgba(24, 34, 30, 0.08);
+  --sage: #276e4e;
+  --sage-light: #e4f2eb;
+  --sage-dark: #1a5c3e;
+  --coral: #c85a3f;
+
+  /* New names: nothing above carries these roles. */
+  --container-hi: #e1e6ec;
+  --coral-text: #b04a31; /* --coral darkened: the approved value is 4.2:1 on a card */
+  --coral-soft: #fbece8;
+  --brand-ink: #1e2723;
+  --on-brand: #ffffff;
+  --brand-accent: #9ce4be;
+  --key-check: #f6b41e;
+  --fab-bg: linear-gradient(145deg, #f6b41e, #e39500);
+  --fab-fg: #1c1506;
+  --amber-soft: #fff4d6;
+  --amber-fg: #8a5a00;
+  --good: #f4a900;
+  --good-soft: #fff5d6;
+  --good-fg: #8a5a00;
+  --calm: #1fb76a;
+  --calm-soft: #e3f7ec;
+  --calm-fg: #166b41;
+  --low: #2f80ed;
+  --low-soft: #e6f0fd;
+  --low-fg: #1d56a8;
+  --sky: #3b82c4;
+  --sky-soft: #eaf3fc;
+  --violet: #6d5acf;
+  --violet-soft: #efebfd;
+  --scrim: rgba(24, 28, 26, 0.5);
+  --shadow-bubble: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 2px 8px rgba(20, 30, 26, 0.035), 0 8px 22px rgba(20, 30, 26, 0.025);
+  --shadow-key: 0 2px 6px rgba(20, 30, 26, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  --shadow-sheet: 0 -10px 36px rgba(0, 0, 0, 0.24);
+  --shadow-confirm: 0 8px 18px rgba(30, 39, 35, 0.25);
+  --shadow-fab: 0 8px 20px rgba(227, 149, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+  --radius-key: 18px;
+  --radius-card: 21px;
+  --radius-sheet: 28px;
+  --space-card-y: 11px;
+  --space-card-x: 14px;
+  --space-sheet-x: 18px;
+  --font-scale: 1;
+}
+
+/* Latin letters and digits from the bundled font, Chinese from the system. A font picked in Settings still wins. */
+html[data-android-app]:not([data-font]) {
+  --font-body: "Plus Jakarta Sans", "PingFang SC", "Noto Sans CJK SC", "Noto Sans SC", sans-serif;
+  --font-display: "Plus Jakarta Sans", "PingFang SC", "Noto Sans CJK SC", "Noto Sans SC", sans-serif;
+}
+
+/* The display setting of the 2001002 release; same factor as there. Android components multiply their sizes. */
+html[data-android-app][data-font-scale="large"] {
+  --font-scale: 1.2;
+}
+
+/* Dark: screen 12 is the approved screen. "dark-derived" marks a value it does not show. */
+html[data-android-app][data-theme="dark"] {
+  --paper: #101214;
+  --paper-deep: #22262c;
+  --card: #181b1f;
+  --ll-surface-float: #181b1f;
+  --tw-surface: #181b1f;
+  --ink: #f2f4f7;
+  --muted: #9ca3af;
+  --line: rgba(240, 246, 244, 0.09);
+  --sage: #74d6a3;
+  --sage-light: #21382c;
+  --sage-dark: #8ce0b4;
+  --coral: #f3927a;
+  --container-hi: #2c313a; /* dark-derived: SPEC d table */
+  --coral-text: #f3927a;
+  --coral-soft: #331f1a;
+  --brand-ink: #e8f0ec; /* dark-derived: SPEC d table */
+  --on-brand: #101214; /* dark-derived */
+  --brand-accent: #1a5c3e; /* dark-derived */
+  --key-check: #8a5a00; /* dark-derived */
+  --fab-bg: linear-gradient(145deg, #f8be3d, #e69e14);
+  --fab-fg: #1a1200;
+  --amber-soft: #332914; /* dark-derived */
+  --amber-fg: #ffd166; /* dark-derived */
+  --good: #ffd166;
+  --good-soft: #332914;
+  --good-fg: #ffd166; /* dark-derived */
+  --calm: #5ee09b;
+  --calm-soft: #152e22;
+  --calm-fg: #5ee09b; /* dark-derived */
+  --low: #7bb5ff;
+  --low-soft: #17273d;
+  --low-fg: #7bb5ff; /* dark-derived */
+  --sky: #7bb5ff;
+  --sky-soft: #162638;
+  --violet: #a799f5;
+  --violet-soft: #241f3b;
+  --scrim: rgba(0, 0, 0, 0.6); /* dark-derived */
+  --shadow-bubble: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 4px 16px rgba(0, 0, 0, 0.28);
+  --shadow-key: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 2px 6px rgba(0, 0, 0, 0.28); /* dark-derived */
+  --shadow-sheet: 0 -10px 36px rgba(0, 0, 0, 0.5); /* dark-derived */
+  --shadow-confirm: 0 8px 18px rgba(0, 0, 0, 0.4); /* dark-derived */
+  --shadow-fab: 0 8px 24px rgba(245, 180, 51, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.4);
+}
 }

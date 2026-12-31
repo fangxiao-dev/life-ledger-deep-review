@@ -21,9 +21,9 @@ const appStyles = async () => [...(await readFile(resolve(root, "public/index.ht
   .matchAll(/<link rel="stylesheet" href="\.\/([^"?]+)/g)].map(match => match[1]);
 
 const html = (lang, theme, styles) => `<!DOCTYPE html>
-<html data-default-lang="${lang}" data-theme="${theme}"${styles.length ? ' data-styles="app"' : ""}>
+<html data-android-app data-default-lang="${lang}" data-theme="${theme}"${styles.length ? ' data-styles="app"' : ""}>
 <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Android preview</title><link rel="icon" href="data:,">${styles.map(name => `<link rel="stylesheet" href="/app/${name}">`).join("")}<link rel="stylesheet" href="/entry.css"></head>
+<title>Android preview</title><link rel="icon" href="data:,">${styles.map(name => `<link rel="stylesheet" href="/app/${name}">`).join("")}<link rel="stylesheet" href="/entry.css"><link rel="stylesheet" href="/android/fonts.css"></head>
 <body data-active-view="today"><div id="root"></div><script type="module" src="/entry.js"></script></body>
 </html>`;
 
@@ -51,6 +51,11 @@ export function startPreview({ port = 4174, lang = "zh", cache = false } = {}) {
         // The Google Fonts import is dropped: the preview makes no external request, and neither does Android.
         const css = await readFile(resolve(root, "public", path.slice(5)), "utf8");
         return send(200, "text/css", css.replace(/@import url\("https:[^)]*\);/g, ""));
+      }
+      // The Android product's bundled font, the only files served from that folder.
+      if (path === "/android/fonts.css") return send(200, "text/css", await readFile(resolve(root, "ui/android/static/fonts.css"), "utf8"));
+      if (path === "/android/plus-jakarta-sans-latin-wght-normal.woff2") {
+        return send(200, "font/woff2", await readFile(resolve(root, "ui/android/static", path.slice(9))));
       }
       if (path !== "/entry.js" && path !== "/entry.css") return send(404, "text/plain", "Not found");
       const file = (await outputs()).outputFiles.find(output => output.path.endsWith(path.slice(1)));

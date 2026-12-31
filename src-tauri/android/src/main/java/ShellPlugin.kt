@@ -5,6 +5,7 @@ import android.app.Activity
 import android.app.NotificationManager
 import android.content.Context
 import android.content.res.Configuration
+import android.graphics.Color
 import android.media.AudioManager
 import android.os.Build
 import android.view.HapticFeedbackConstants
@@ -17,6 +18,7 @@ import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
@@ -32,13 +34,21 @@ class HapticArgs {
     var type: String = ""
 }
 
-// The native side of the page shell: haptics, ringer mode and safe-area insets. No permission is needed.
+@InvokeArg
+class SystemBarsArgs {
+    var dark: Boolean = false
+}
+
+// The native side of the page shell: haptics, ringer mode, safe-area insets and the look of the system bars' icons.
+// No permission is needed.
 @TauriPlugin
 class ShellPlugin(activity: Activity) : Plugin(activity) {
     // The system can still replace the Activity (new wallpaper colours on Android 12 to 14 are not verified). The
     // plugin object stays, so everything goes through the Activity that is on screen now.
     private var current: Activity = activity
     private var pushed: String? = null
+    // The page's theme, once it has said it. It may differ from the system's, which is all the window knows.
+    private var darkPage: Boolean? = null
     private var densityDpi = activity.resources.configuration.densityDpi
 
     override fun load(webView: WebView) {
@@ -55,6 +65,8 @@ class ShellPlugin(activity: Activity) : Plugin(activity) {
             densityDpi = newConfig.densityDpi
             fitPage(10)
         }
+        // After whatever else reacts to the change, such as a system theme switch.
+        current.window.decorView.post { paintBars() }
         // Insets are handed on in CSS pixels, which a display size change redefines.
         ViewCompat.requestApplyInsets(current.window.decorView)
     }
@@ -130,8 +142,28 @@ class ShellPlugin(activity: Activity) : Plugin(activity) {
         activity.onBackPressedDispatcher.addCallback(activity, backTo(activity))
     }
 
+    // Dark icons on a light page, light icons on a dark one.
+    private fun paintBars() {
+        val dark = darkPage ?: return
+        // API 26 to 28 only: enableEdgeToEdge paints the navigation bar there with a scrim picked by the system's
+        // theme, so icons that follow the page could sit on their own colour. These are androidx.activity 1.10.1's
+        // two scrims (EdgeToEdge.kt, DefaultDarkScrim and DefaultLightScrim). Elsewhere nothing is painted:
+        // from 29 the bar is see-through, on 24 and 25 it is always the dark scrim with light icons, and the status
+        // bar is transparent on all of them. Not tried on such a device.
+        if (Build.VERSION.SDK_INT in Build.VERSION_CODES.O..Build.VERSION_CODES.P) {
+            @Suppress("DEPRECATION")
+            current.window.navigationBarColor =
+                if (dark) Color.argb(0x80, 0x1b, 0x1b, 0x1b) else Color.argb(0xe6, 0xff, 0xff, 0xff)
+        }
+        WindowCompat.getInsetsController(current.window, current.window.decorView).apply {
+            isAppearanceLightStatusBars = !dark
+            isAppearanceLightNavigationBars = !dark
+        }
+    }
+
     private fun bind(activity: Activity) {
         pushed = null
+        paintBars()
         @Suppress("DEPRECATION") // still what makes the system report the keyboard as an inset
         activity.window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         val decor = activity.window.decorView
@@ -204,6 +236,16 @@ class ShellPlugin(activity: Activity) : Plugin(activity) {
         current.runOnUiThread {
             val root = ViewCompat.getRootWindowInsets(current.window.decorView)
             if (root == null) invoke.reject("insets-unavailable") else invoke.resolve(values(root))
+        }
+    }
+
+    @Command
+    fun systemBars(invoke: Invoke) {
+        val dark = invoke.parseArgs(SystemBarsArgs::class.java).dark
+        current.runOnUiThread {
+            darkPage = dark
+            paintBars()
+            invoke.resolve(JSObject())
         }
     }
 

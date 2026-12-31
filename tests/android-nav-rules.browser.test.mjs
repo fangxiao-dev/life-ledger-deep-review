@@ -7,9 +7,8 @@ import { TABS, onAndroid, openTab } from "./helpers/android-page.mjs";
 
 before(assertAndroidDistFresh);
 const skip = !hasPlaywright;
-const GOOGLE_FONTS = ["fonts.googleapis.com", "fonts.gstatic.com"]; // TKT-05 removes the request and this list, then re-verifies R25 at 0
 
-test("R23 + R25: no sample entry anywhere, and only the known font request leaves the device", { skip }, () => onAndroid(async (page, { errors, external, url }) => {
+test("R23 + R25: no sample entry anywhere, and nothing leaves the device", { skip }, () => onAndroid(async (page, { errors, external, url }) => {
   for (const view of TABS) {
     await openTab(page, view);
     await page.waitForTimeout(400);
@@ -24,7 +23,7 @@ test("R23 + R25: no sample entry anywhere, and only the known font request leave
   await page.click("#settingsBackup");
   await page.locator("#exportDialog[open]").waitFor();
   await page.waitForTimeout(1500); // idle-time script loading
-  assert.deepEqual(external.filter(host => !GOOGLE_FONTS.includes(host)), []);
+  assert.deepEqual(external, []);
   assert.deepEqual(errors, []);
 
   // The hidden screenshot route keeps its data apart from the real record.

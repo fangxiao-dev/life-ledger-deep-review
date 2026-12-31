@@ -1,5 +1,5 @@
-// The page side of the native shell (contract native-shell): haptics, ringer mode and safe-area insets.
-// Without the bridge, or when it fails, haptics do nothing, the ringer mode is "unknown" and no inset
+// The page side of the native shell (contract native-shell): haptics, ringer mode, safe-area insets and the
+// system bars' icons. Without the bridge, or when it fails, haptics and the icons do nothing, the ringer mode is "unknown" and no inset
 // variable is set, so the style sheets fall back to env().
 import { setHaptics } from "../kit/motion.js";
 
@@ -19,6 +19,9 @@ export const ringerMode = () => invoke("android_ringer_mode").then(
   () => ({ mode: "unknown" }),
 );
 
+// The status and navigation bar icons follow the app's theme, which may differ from the system's.
+export const systemBars = dark => invoke("android_system_bars", { dark }).catch(() => {});
+
 // Calls listener with {top, right, bottom, left, keyboard} in CSS pixels, once at start and on each change.
 // Returns a function that stops it.
 export function onInsets(listener) {
@@ -36,6 +39,9 @@ export function onInsets(listener) {
 export function startNative() {
   setHaptics(haptic);
   const root = document.documentElement;
+  const paintBars = () => systemBars(root.dataset.theme === "dark");
+  paintBars();
+  new MutationObserver(paintBars).observe(root, { attributeFilter: ["data-theme"] });
   let keyboardOpen = false;
   const reveal = () => requestAnimationFrame(() => {
     const field = document.activeElement;

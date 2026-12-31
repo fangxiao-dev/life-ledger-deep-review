@@ -1,8 +1,8 @@
-/* Android kit looks. Colour, radius and spacing come from public/tokens.css only; where the approved design has no
-   matching variable the nearest one is used (listed on the preview page, pending #110).
+/* Android kit looks. Colour, radius, shadow and spacing come from public/tokens.css only (its Android platform
+   layer). Font sizes are multiplied by --font-scale (the display setting).
    The kit must look the same on every page of the app, so what the old pages' style sheets (all in the lower
    `legacy` layer) set per page or per language is declared here: letter spacing, press scale, inherited colour.
-   No shadows: --desk-shadow changes with body[data-active-view], and no token is stable across pages. */
+   Shadows come from the platform layer, not --desk-shadow, which changes with body[data-active-view]. */
 @layer components {
 [data-kit], .kit-handle, .kit-action { font-family: var(--font-body); box-sizing: border-box; -webkit-tap-highlight-color: transparent; box-shadow: none; }
 [data-kit], .kit-handle, .kit-action, .kit-scrim { letter-spacing: normal; }
@@ -12,41 +12,43 @@
 :is(.kit-card, .kit-row, .kit-pill, .kit-key, .kit-add, .kit-tab, .kit-handle, .kit-action):active { transform: none; }
 [data-kit][data-disabled] { opacity: 0.5; }
 
-.kit-card { display: block; width: 100%; min-width: 0; text-align: start; font-size: 14px; padding: var(--space-3) var(--space-4);
-  background: var(--ll-surface-float); border: 1px solid var(--line); border-radius: var(--radius-2xl); }
+.kit-card { display: block; width: 100%; min-width: 0; text-align: start; font-size: calc(14px * var(--font-scale)); padding: var(--space-card-y) var(--space-card-x);
+  background: var(--ll-surface-float); border: 1px solid var(--line); border-radius: var(--radius-card); box-shadow: var(--shadow-bubble); }
 .kit-card-head { display: flex; align-items: center; gap: var(--space-2); margin-bottom: var(--space-2); }
-.kit-card-title { font-size: 15px; font-weight: 600; letter-spacing: -0.01em; min-width: 0; overflow-wrap: anywhere; }
-.kit-card-meta { margin-inline-start: auto; flex-shrink: 0; font-size: 12px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
+.kit-card-title { font-size: calc(15px * var(--font-scale)); font-weight: 600; letter-spacing: -0.01em; min-width: 0; overflow-wrap: anywhere; }
+.kit-card-meta { margin-inline-start: auto; flex-shrink: 0; font-size: calc(12px * var(--font-scale)); font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
 .kit-icon-chip { display: flex; flex-shrink: 0; align-items: center; justify-content: center; width: 32px; height: 32px;
   border-radius: var(--radius-lg); background: var(--sage-light); color: var(--sage-dark); }
 .kit-icon-chip svg { width: 18px; height: 18px; }
 
-.kit-row { font-size: 14px; display: flex; width: 100%; min-height: 48px; align-items: center; gap: var(--space-3); padding: var(--space-3) 0;
+.kit-row { font-size: calc(14px * var(--font-scale)); display: flex; width: 100%; min-height: 48px; align-items: center; gap: var(--space-3); padding: var(--space-3) 0;
   background: none; border: 0; text-align: start; }
 .kit-row + .kit-row { border-top: 1px solid var(--line); }
 .kit-row-main { display: flex; flex: 1; flex-direction: column; gap: var(--space-1); min-width: 0; }
-.kit-row-title { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.kit-row-meta { font-size: 12px; color: var(--muted); }
-.kit-row-value { flex-shrink: 0; white-space: nowrap; font-size: 15px; font-weight: 700; color: var(--coral); font-variant-numeric: tabular-nums; }
+.kit-row-title { font-size: calc(14px * var(--font-scale)); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kit-row-meta { font-size: calc(12px * var(--font-scale)); color: var(--muted); }
+.kit-row-value { flex-shrink: 0; white-space: nowrap; font-size: calc(15px * var(--font-scale)); font-weight: 700; color: var(--coral-text); font-variant-numeric: tabular-nums; }
 
 .kit-pill { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); min-height: 48px; min-width: 48px;
   padding: 0 var(--space-3); border-radius: 999px; background: var(--ll-surface-float); border: 1px solid var(--line);
-  font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  font-size: calc(13px * var(--font-scale)); font-weight: 600; font-variant-numeric: tabular-nums; }
 .kit-pill[data-selected] { background: var(--sage-light); border-color: var(--sage); color: var(--sage-dark); }
 .kit-pill-icon { display: flex; }
 .kit-pill-icon svg { width: 16px; height: 16px; }
 
 .kit-key { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-1); min-width: 48px; min-height: 56px;
-  padding: 0; border-radius: var(--radius-2xl); background: var(--ll-surface-float); border: 1px solid var(--line);
-  font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  padding: 0; border-radius: var(--radius-key); background: var(--ll-surface-float); border: 1px solid var(--line); box-shadow: var(--shadow-key);
+  font-size: calc(22px * var(--font-scale)); font-weight: 600; font-variant-numeric: tabular-nums; }
 .kit-key svg { width: 22px; height: 22px; }
-.kit-key-op { background: var(--paper-deep); }
-.kit-key-confirm { background: var(--ink); border-color: var(--ink); color: var(--paper); font-size: 11px; }
+.kit-key-op { background: var(--container-hi); }
+.kit-key-confirm { background: var(--brand-ink); border-color: var(--brand-ink); color: var(--on-brand); font-size: calc(11px * var(--font-scale)); box-shadow: var(--shadow-confirm); }
+.kit-key-confirm svg { color: var(--key-check); }
+.kit-key-confirm span { color: var(--brand-accent); }
 
 .kit-tabbar { color: var(--ink); display: grid; grid-template-columns: 1fr 1fr 72px 1fr 1fr; align-items: center; width: 100%;
   padding: var(--space-2) var(--space-2) var(--space-3); background: var(--ll-surface-float); border-top: 1px solid var(--line); }
 .kit-tab { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-1); min-width: 0; min-height: 56px;
-  padding: 0; background: none; border: 0; color: var(--muted); font-size: 11px; font-weight: 600; white-space: nowrap; }
+  padding: 0; background: none; border: 0; color: var(--muted); font-size: calc(11px * var(--font-scale)); font-weight: 600; white-space: nowrap; }
 .kit-tab-icon { position: relative; display: flex; align-items: center; justify-content: center; width: 52px; height: 30px; border-radius: 999px; }
 .kit-tab-icon svg { width: 20px; height: 20px; }
 .kit-tab[aria-current="page"] { color: var(--sage-dark); }
@@ -54,34 +56,32 @@
 .kit-tab-icon svg { position: relative; }
 .kit-tab[aria-current="page"] .kit-tab-pill { background: var(--sage-light); }
 .kit-add-slot { display: flex; justify-content: center; }
-.kit-add { color: var(--paper); font-size: 14px; display: flex; align-items: center; justify-content: center; width: 56px; height: 56px; padding: 0; border: 0;
-  border-radius: var(--radius-2xl); background: var(--amber); }
+.kit-add { color: var(--fab-fg); font-size: calc(14px * var(--font-scale)); display: flex; align-items: center; justify-content: center; width: 56px; height: 56px; padding: 0; border: 0;
+  border-radius: var(--radius-key); background: var(--fab-bg); box-shadow: var(--shadow-fab); }
 .kit-add-slot .kit-add { position: relative; top: calc(-1 * var(--space-4)); }
 .kit-add svg { width: 26px; height: 26px; }
 
-.kit-scrim { position: fixed; inset: 0; z-index: 100; display: flex; justify-content: center; background: color-mix(in srgb, var(--ink) 50%, transparent); }
-/* --ink is light in the dark theme and would brighten the page: mix the dark --paper there. The panels are --paper
-   themselves, so their edge needs a line. */
-html[data-theme="dark"] .kit-scrim { background: color-mix(in srgb, var(--paper) 50%, transparent); }
+.kit-scrim { position: fixed; inset: 0; z-index: 100; display: flex; justify-content: center; background: var(--scrim); }
+/* In the dark theme the panels are close to the dimmed page, so their edge needs a line. */
 html[data-theme="dark"] :is(.kit-sheet, .kit-confirm) { border: 1px solid var(--line); }
 .kit-scrim-sheet { align-items: flex-end; }
 .kit-scrim-dialog { align-items: center; padding: var(--space-6); }
 /* The extra bottom padding hangs below the screen, so the overshoot of the opening spring shows no gap. */
 .kit-sheet { width: 100%; max-height: calc(92dvh + var(--space-6)); margin-bottom: calc(-1 * var(--space-6)); padding-bottom: var(--space-6); overflow: auto; background: var(--paper); color: var(--ink);
-  border-radius: var(--radius-2xl) var(--radius-2xl) 0 0; }
+  border-radius: var(--radius-sheet) var(--radius-sheet) 0 0; box-shadow: var(--shadow-sheet); }
 /* touch-action: the drag zone must not scroll the page under the finger. */
 .kit-grab { touch-action: none; }
-.kit-sheet-body { padding: 0 var(--space-4) calc(var(--space-4) + env(safe-area-inset-bottom, 0px)); outline: none; }
-.kit-handle { font-size: 14px; display: flex; align-items: center; justify-content: center; width: 48px; height: 48px; margin: 0 auto calc(-1 * var(--space-3));
+.kit-sheet-body { padding: 0 var(--space-sheet-x) calc(var(--space-4) + env(safe-area-inset-bottom, 0px)); outline: none; }
+.kit-handle { font-size: calc(14px * var(--font-scale)); display: flex; align-items: center; justify-content: center; width: 48px; height: 48px; margin: 0 auto calc(-1 * var(--space-3));
   padding: 0; background: none; border: 0; border-radius: 999px; }
 .kit-handle span { width: 38px; height: 4px; border-radius: 999px; background: var(--muted); opacity: 0.4; }
-.kit-title { margin: 0 0 var(--space-3); font-family: var(--font-display); font-size: 20px; font-weight: 700; letter-spacing: -0.02em; }
+.kit-title { margin: 0 0 var(--space-3); font-family: var(--font-display); font-size: calc(20px * var(--font-scale)); font-weight: 700; letter-spacing: -0.02em; }
 .kit-confirm { width: 100%; max-width: 360px; max-height: calc(100dvh - 2 * var(--space-6)); overflow: auto; background: var(--ll-surface-float); color: var(--ink);
-  border-radius: var(--radius-2xl); }
+  border-radius: var(--radius-card); }
 .kit-confirm-body { padding: var(--space-5); outline: none; }
-.kit-confirm-text { margin: 0 0 var(--space-5); font-size: 14px; line-height: 1.55; color: var(--muted); }
+.kit-confirm-text { margin: 0 0 var(--space-5); font-size: calc(14px * var(--font-scale)); line-height: 1.55; color: var(--muted); }
 .kit-confirm-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
 .kit-action { min-height: 48px; min-width: 96px; padding: 0 var(--space-4); border-radius: var(--radius-2xl);
-  background: var(--paper-deep); border: 0; font-size: 15px; font-weight: 600; }
-.kit-action-confirm { background: var(--ink); color: var(--paper); }
+  background: var(--paper-deep); border: 0; font-size: calc(15px * var(--font-scale)); font-weight: 600; }
+.kit-action-confirm { background: var(--brand-ink); color: var(--on-brand); }
 }

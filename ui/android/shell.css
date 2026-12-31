@@ -11,7 +11,7 @@ html { scroll-padding-top: calc(48px + var(--ll-safe-top, env(safe-area-inset-to
   border-radius: 999px; background: none; color: var(--ink); }
 .ll-android-gear svg { width: 22px; height: 22px; }
 .ll-android-back-today { min-height: 48px; padding: 0 var(--space-4); border: 1px solid var(--line); border-radius: 999px;
-  background: var(--sage-light); color: var(--sage-dark); font-size: 13px; font-weight: 600; }
+  background: var(--sage-light); color: var(--sage-dark); font-size: calc(13px * var(--font-scale)); font-weight: 600; }
 .ll-android .main-content { padding-top: var(--space-2); padding-bottom: calc(110px + var(--mobile-nav-safe-bottom, 0px)); }
 .ll-android-nav { position: fixed; z-index: 30; bottom: 0;
   left: var(--ll-safe-left, env(safe-area-inset-left, 0px)); right: var(--ll-safe-right, env(safe-area-inset-right, 0px)); }
@@ -40,4 +40,63 @@ html.ll-keyboard-open .ll-android-nav { display: none; }
 .toast { bottom: calc(92px + var(--mobile-nav-safe-bottom, 0px)); }
 .tc-edit-toggle, .tc-bar { bottom: calc(96px + var(--mobile-nav-safe-bottom, 0px)); }
 .tc-onboard-hint { bottom: calc(160px + var(--mobile-nav-safe-bottom, 0px)); }
+/* A side bar (three buttons in landscape) or a cutout: the floating pieces move in by what it takes. The
+   breakpoints and distances are those of public/today-cards.css and v210.css. */
+.tc-edit-toggle, .tc-onboard-hint { right: calc(28px + var(--ll-safe-right, env(safe-area-inset-right, 0px))); }
+@media (max-width: 859px) { .tc-onboard-hint { right: calc(16px + var(--ll-safe-right, env(safe-area-inset-right, 0px))); } }
+@media (max-width: 760px) { .tc-edit-toggle { right: calc(16px + var(--ll-safe-right, env(safe-area-inset-right, 0px))); } }
+.toast, .tc-bar { left: calc(50% + (var(--ll-safe-left, env(safe-area-inset-left, 0px)) - var(--ll-safe-right, env(safe-area-inset-right, 0px))) / 2); }
+.toast { max-width: min(520px, calc(100vw - 24px - var(--ll-safe-left, env(safe-area-inset-left, 0px)) - var(--ll-safe-right, env(safe-area-inset-right, 0px)))); }
+.tc-bar { max-width: calc(100vw - 32px - var(--ll-safe-left, env(safe-area-inset-left, 0px)) - var(--ll-safe-right, env(safe-area-inset-right, 0px))); }
+@media (max-width: 760px) {
+  .tc-bar { left: calc(12px + var(--ll-safe-left, env(safe-area-inset-left, 0px)));
+    right: calc(12px + var(--ll-safe-right, env(safe-area-inset-right, 0px))); max-width: none; }
+}
+/* Old modal dialogs are centred on, and as tall as, the whole screen: keep them inside what the bars leave.
+   With the keyboard up the page is already short and the bottom value is 0. */
+html { --ll-dialog-max: calc(100dvh - 24px - var(--ll-safe-top, env(safe-area-inset-top, 0px)) - var(--mobile-nav-safe-bottom, env(safe-area-inset-bottom, 0px))); }
+dialog:not(.insight-lightbox) {
+  top: var(--ll-safe-top, env(safe-area-inset-top, 0px)); bottom: var(--mobile-nav-safe-bottom, env(safe-area-inset-bottom, 0px));
+  left: var(--ll-safe-left, env(safe-area-inset-left, 0px)); right: var(--ll-safe-right, env(safe-area-inset-right, 0px));
+  max-height: min(900px, var(--ll-dialog-max));
+  /* Their widths count the whole screen too: the browser's own cap for a modal dialog, less the side insets. */
+  max-width: calc(100% - 6px - 2em - var(--ll-safe-left, env(safe-area-inset-left, 0px)) - var(--ll-safe-right, env(safe-area-inset-right, 0px)));
+  /* Several clip what no longer fits (focus, mood reason, calendar settings, voice): let each scroll. */
+  overflow: auto; }
+/* Their own inner heights are measured against the whole screen too. */
+.day-plan-dialog-shell, .voice-dialog-shell, .tc-dialog form { max-height: var(--ll-dialog-max); }
+.journal-popout { height: min(620px, var(--ll-dialog-max)); }
+@media (max-width: 760px) { .focus-dialog-body { max-height: calc(var(--ll-dialog-max) - 76px); } }
+/* The other fixed layers of the old pages. */
+.today-ledger-sheet-panel { max-height: calc(100dvh - 20px - var(--ll-safe-top, env(safe-area-inset-top, 0px)) - var(--mobile-nav-safe-bottom, 0px)); overflow: auto; }
+.today-ledger-sheet { padding-top: calc(10px + var(--ll-safe-top, env(safe-area-inset-top, 0px)));
+  padding-left: calc(10px + var(--ll-safe-left, env(safe-area-inset-left, 0px))); padding-right: calc(10px + var(--ll-safe-right, env(safe-area-inset-right, 0px))); }
+#moneySheetRoot .money-sheet, #moneyImportSheetRoot .money-sheet { max-height: calc(100dvh - 16px - 2 * var(--ll-safe-top, env(safe-area-inset-top, 0px))); }
+@media (max-width: 650px) {
+  #moneySheetRoot .money-sheet, #moneyImportSheetRoot .money-sheet { max-height: min(92dvh, calc(100dvh - 8px - var(--ll-safe-top, env(safe-area-inset-top, 0px)))); }
+}
+/* Centred on wider screens, the import's wide panel nearly as wide as the screen: move and narrow beside a side bar. */
+@media (min-width: 651px) {
+  #moneySheetRoot .money-sheet, #moneyImportSheetRoot .money-sheet { left: calc(50% + (var(--ll-safe-left, env(safe-area-inset-left, 0px)) - var(--ll-safe-right, env(safe-area-inset-right, 0px))) / 2);
+    max-width: calc(100vw - 32px - var(--ll-safe-left, env(safe-area-inset-left, 0px)) - var(--ll-safe-right, env(safe-area-inset-right, 0px))); }
+}
+#moneyPickerPanel.is-sheet { left: var(--ll-safe-left, env(safe-area-inset-left, 0px)); right: var(--ll-safe-right, env(safe-area-inset-right, 0px)); }
+.money-icon-overlay {
+  padding: calc(16px + var(--ll-safe-top, env(safe-area-inset-top, 0px))) calc(16px + var(--ll-safe-right, env(safe-area-inset-right, 0px)))
+    calc(16px + var(--mobile-nav-safe-bottom, 0px)) calc(16px + var(--ll-safe-left, env(safe-area-inset-left, 0px))); }
+.money-icon-dialog { max-height: 100%; }
+/* Old controls under the Android platform layer: keep their shapes and small text at least as clear as before. */
+/* Light: these show their shape by --paper-deep alone, which now sits close to the page and the dialogs. */
+html[data-android-app][data-theme="light"] :is(.secondary-button:not([aria-pressed="true"]), .settings-action) { border: 1px solid var(--line); }
+/* The backup tabs had a --line border already, and the approved --line is a shade fainter. */
+html[data-android-app][data-theme="light"] .backup-tabs { border-color: color-mix(in srgb, var(--muted) 20%, transparent); }
+/* Dark: the approved --line is fainter than the old one, and fields are told apart from their panel by it alone. */
+html[data-android-app][data-theme="dark"] :is(.money-input, .money-select, .money-textarea, .money-import-drop:not(.is-drag), .money-import-step:not(.is-on):not(.is-done),
+  .money-picker:not(.is-uncat) .money-picker-btn,
+  #moneySheetRoot input, #moneySheetRoot select, #habitLibrarySearch, #settingsDialog select):not(:focus) { border-color: color-mix(in srgb, var(--muted) 30%, transparent); }
+/* Dark: dimmed calendar dates and the habit cards' second line fell under 4.5:1; the backup tick sits on a lighter green. */
+html[data-android-app][data-theme="dark"] .money-import-step:not(.is-on):not(.is-done) { color: color-mix(in srgb, var(--ink) 40%, var(--muted)); }
+html[data-android-app][data-theme="dark"] .calendar-day.future { color: var(--muted); }
+html[data-android-app][data-theme="dark"] .habit-card p { color: color-mix(in srgb, var(--ink) 40%, var(--muted)); }
+html[data-android-app][data-theme="dark"] .backup-intro-icon { color: var(--paper); }
 }

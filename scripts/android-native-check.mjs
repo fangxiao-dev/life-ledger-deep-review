@@ -1,6 +1,6 @@
 // Checks the native shell on a booted emulator that already has the app installed (debug or test-signed build,
 // its WebView open to debugging). It starts no emulator. The system settings it changes are put back at the end.
-//   node scripts/android-native-check.mjs [R7 R8 R15 recreate]
+//   node scripts/android-native-check.mjs [R7 R8 R15 bars recreate]
 // One change of `recreate` by itself: density, fontScale, fontWeight or colours.
 // `replaced` runs only when named, on a probe build whose manifest leaves a display size change to the system, so
 // that the Activity really is replaced.
@@ -9,6 +9,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ANDROID_TEST_ID } from "./android-manifest.mjs";
+import { windowAppearance } from "./android-window-flags.mjs";
 
 const ADB = process.env.ADB || join(process.env.ANDROID_HOME || "", "platform-tools", "adb");
 const APP = process.env.APP_ID || ANDROID_TEST_ID;
@@ -543,6 +544,27 @@ const suites = {
       await checkInsets(`R15-${navbar}-landscape`);
       await rotate(0);
     }
+  },
+
+  // The page's theme is set from script, both ways, whatever the system's is. The window dump names the light
+  // appearance flags it has (apr=LIGHT_STATUS_BARS ...).
+  async bars() {
+    await restart();
+    const was = await js("document.documentElement.dataset.theme");
+    for (const [theme, light] of [["dark", false], ["light", true], ["dark", false]]) {
+      await js(`document.documentElement.dataset.theme = "${theme}"`);
+      await sleep(1000);
+      const found = windowAppearance(sh("dumpsys window windows"), APP);
+      if (!found) {
+        expect(false, `bars: not read, no attributes of the app window in dumpsys window`);
+        break;
+      }
+      for (const flag of ["LIGHT_STATUS_BARS", "LIGHT_NAVIGATION_BARS"]) {
+        expect(found.includes(flag) === light, `bars: ${theme} page, ${flag} is ${light ? "set" : "not set"}`);
+      }
+      shot(`bars-${theme}`);
+    }
+    await js(`document.documentElement.dataset.theme = ${JSON.stringify(was)}`);
   },
 
   // A rule of its own: each configuration change restores the settings itself.

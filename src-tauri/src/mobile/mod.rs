@@ -18,6 +18,7 @@ pub fn run() {
             shell::android_haptic,
             shell::android_ringer_mode,
             shell::android_insets,
+            shell::android_system_bars,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
