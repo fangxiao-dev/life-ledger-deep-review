@@ -4,6 +4,7 @@ All notable changes are documented here.
 
 ## [Unreleased]
 
+- Dictation in the browser: "Stop" now also works after going to a future day, where it did nothing; dictation ends by itself when its stop button cannot be pressed (another page, a collapsed card, something open on top); a refused microphone no longer leaves the button on "listening" (Safari); and words that arrive after Stop are saved to the day the dictation began in, also in the larger window.
 - Journal, calendar layout: the note you are writing keeps its cursor and an unfinished word when the page is drawn again, for example after a sync. What arrived in the meantime is shown as soon as you leave the field.
 - Review: a monthly reflection written over the end of the month stays in its month, and a month you opened yourself is not changed at midnight any more (except the month that just ended, when you choose it in the first minute after midnight).
 - Yesterday, chosen right after midnight, stays chosen. In the hosted edition, Quick record pressed right after midnight belongs to the new day when Today showed the current day.
@@ -21,8 +22,11 @@ All notable changes are documented here.
 - "Clear this device": behind the sample link it asks first and leads to a blank workspace. It also takes the archive of earlier undos and a copy that an early version left behind, and is finished at the next start if it was cut off. Its texts now say what stays: your photos.
 - Backup: "Undo last restore" asks first and keeps a name or photo that was changed after the restore. A restored name counts as the newest on all devices. A complete backup without a name or photo keeps the current one. In a synced edition a restore waits for a running sync, so that a late upload cannot delete again what the file brought back.
 - Settings: "Restore earlier records" can be undone including the settings, does not replace a waiting undo copy, and says so.
-- Dictation in the browser: "Stop" now also works after going to a future day, where it did nothing; dictation ends by itself when its stop button cannot be pressed (another page, a collapsed card, something open on top); a refused microphone no longer leaves the button on "listening" (Safari); and words that arrive after Stop are saved to the day the dictation began in, also in the larger window.
 
+## [2.3.8] - 2026-12-31 (Mac 3.3.8)
+
+- Review, Health: an overall verdict on top, and under steps, exercise, sleep, resting heart rate, HRV and VO2 max a short guide: what the measure is, the reference range (WHO 2020, AASM/NSF, AHA, FRIEND 2022 and other cited sources), a verdict for the chosen window and how to improve. VO2 max is placed by age and sex; HRV is judged against your own 60-day range.
+- Apple Health import also reads exercise minutes (counted once across Watch and iPhone, for the WHO 150 minutes a week) and birth date and sex from the export (for the age and sex references).
 ## [2.3.7] - 2026-12-31 (Mac 3.3.7)
 
 - Today, Daily Foundations (Mac app and desktop browsers): the strip can be dragged with the mouse from anywhere, cards included; a drag past 40px turns one page, a plain click still ticks the card. The page dots no longer bounce back to page 1 halfway through the scroll. Before, page 2 was reachable only by ticking off page 1.
