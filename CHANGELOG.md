@@ -7,12 +7,9 @@ All notable changes are documented here.
 - Voice dialog (hosted edition): a recording that could not be added to the journal stays, with a note saying so, also when the dialog was closed before the failure (only the latest, until the app is closed). A save that is still running no longer closes or replaces a second recording, and one that is written on this device but not uploaded is reported as saved and waiting to sync.
 - Dictation in the browser: "Stop" now also works after going to a future day, where it did nothing; dictation ends by itself when its stop button cannot be pressed (another page, a collapsed card, something open on top); a refused microphone no longer leaves the button on "listening" (Safari); a start that fails can be tried again; and words that arrive after Stop are saved to the day the dictation began in, also in the larger window.
 - Journal, calendar layout: the note you are writing keeps its cursor and an unfinished word when the page is drawn again, for example after a sync. What arrived in the meantime is shown as soon as you leave the field.
-- Review: a monthly reflection written over the end of the month stays in its month, and a month you opened yourself is not changed at midnight any more (except the month that just ended, when you choose it in the first minute after midnight).
+- Review and Today: a month you opened yourself in Review or in the calendar is not changed at midnight any more (except the month that just ended).
+- Yearly review: what you are writing keeps its cursor and an unfinished word when the page is drawn again, for example after a sync (#133).
 - Yesterday, chosen right after midnight, stays chosen. In the hosted edition, Quick record pressed right after midnight belongs to the new day when Today showed the current day.
-- Review on the phone: the "jump to chart" button that was tapped stays highlighted until you scroll. Before, the highlight could move to another button on its own. A tap while the charts are still being drawn also ends at the right place.
-- Tests: the import of 10,000 bank rows is no longer timed; `tests/bank-import-cost.test.mjs` counts how the work grows with the rows, so a slow machine no longer fails it.
-- Today: a day note typed with an input method (Chinese, for example) is saved. The words stood in the field but were gone after a reload, unless something was typed without the input method afterwards.
-- Today: a day's note from another device is no longer lost when it reads the same as something written here for another day, in the note on Today, its larger window and the day drawer. Dictation and the larger window go by the day the note shows.
 - Backup: habits from the original starter set stay after a restore, or after undoing one; the next launch used to replace them with the current starter habits (#112).
 - Week: a window left open from Sunday to Monday moves to the new week, so a reflection or goal written on Monday is no longer saved under last week. A week opened on purpose stays open (#113). A word that is still being composed with an input method stays in its week as well, also when you leave the window in between, and text dictated in the middle of a word is saved.
 - Dictation: it stays with the week or day it was started for, and closing the voice dialog from the Mac menu stops its recording. A weekly voice recording no longer sends habit names, focus topics or goals along when midnight passes or the page is redrawn.
@@ -23,6 +20,15 @@ All notable changes are documented here.
 - "Clear this device": behind the sample link it asks first and leads to a blank workspace. It also takes the archive of earlier undos and a copy that an early version left behind, and is finished at the next start if it was cut off. Its texts now say what stays: your photos.
 - Backup: "Undo last restore" asks first and keeps a name or photo that was changed after the restore. A restored name counts as the newest on all devices. A complete backup without a name or photo keeps the current one. In a synced edition a restore waits for a running sync, so that a late upload cannot delete again what the file brought back.
 - Settings: "Restore earlier records" can be undone including the settings, does not replace a waiting undo copy, and says so.
+
+## [2.3.10] - 2026-12-31 (Mac 3.3.10)
+
+- Review: focus time removed (headline card, focus review, focus vs spending chart and insight; Today keeps its focus card); the monthly reflection box removed (saved texts stay in the data); detailed metrics always expanded; weekly and monthly habits moved under "which weekday is steadiest".
+- Timeline: the Monthly tab is replaced by Yearly (next to Weekly), a feed of years newest first with an always-open year-in-review box per year, saved as `reviews["YYYY"]` and included in ranged backups; and Year stats (last tab), one year at a time with figures, mood and a month table.
+- Today: a day note typed with an input method (Chinese, for example) is saved. The words stood in the field but were gone after a reload, unless something was typed without the input method afterwards.
+- Today: a day's note from another device is no longer lost when it reads the same as something written here for another day, in the note on Today, its larger window and the day drawer. Dictation and the larger window go by the day the note shows.
+- Review on the phone: the "jump to chart" button that was tapped stays highlighted until you scroll. Before, the highlight could move to another button on its own. A tap while the charts are still being drawn also ends at the right place.
+- Tests: the import of 10,000 bank rows is no longer timed; `tests/bank-import-cost.test.mjs` counts how the work grows with the rows, so a slow machine no longer fails it.
 
 ## [2.3.8] - 2026-12-31 (Mac 3.3.8)
 
