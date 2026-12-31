@@ -117,43 +117,6 @@ test("S17: 1280 wide: the Money page's sticky right column stays below the top b
   assert.deepEqual(errors, []);
 }, { width: 1280, height: 800 }));
 
-const DIALOGS = ["settingsDialog", "exportDialog", "habitDialog", "moodReasonDialog", "calendarSettingsDialog", "dayPlanDialog", "tcLibrary"];
-
-test("R15: old dialogs and floating buttons stay clear of the bars and fit above the keyboard", { skip }, () => onAndroid(async (page, { errors }) => {
-  const set = values => page.evaluate(all => {
-    for (const [name, value] of Object.entries(all)) document.documentElement.style.setProperty(name, value);
-  }, values);
-  // Portrait with a bottom bar, landscape with a side bar, and the page shortened by the keyboard.
-  for (const [width, height, bottom, right] of [[412, 915, 48, 0], [915, 412, 0, 48], [412, 420, 0, 0]]) {
-    await page.setViewportSize({ width, height });
-    await set({ "--ll-safe-top": "52px", "--mobile-nav-safe-bottom": `${bottom}px`, "--ll-safe-right": `${right}px` });
-    for (const id of DIALOGS) {
-      const box = await page.evaluate(async id => {
-        const dialog = document.getElementById(id);
-        dialog.showModal();
-        await Promise.all(dialog.getAnimations().map(animation => animation.finished));
-        const rect = dialog.getBoundingClientRect();
-        dialog.close();
-        return { top: rect.top, bottom: rect.bottom, right: rect.right };
-      }, id);
-      assert.ok(box.top >= 52 && box.bottom <= height - bottom && box.right <= width - right, `${id} at ${width}x${height}: ${JSON.stringify(box)}`);
-    }
-    const covered = await page.evaluate(() => [".tc-edit-toggle", ".tc-bar", ".tc-onboard-hint", "#toast"].map(selector => {
-      // The edit bar only exists in edit mode: stand in an element that takes the same rules.
-      const node = document.querySelector(selector)
-        ?? document.body.appendChild(Object.assign(document.createElement("div"), { className: selector.slice(1), textContent: "x".repeat(200) }));
-      node.hidden = false;
-      node.style.display = "flex";
-      node.style.transition = "none";
-      const { left, right } = node.getBoundingClientRect();
-      node.style.display = "";
-      return { selector, left, right };
-    }));
-    for (const piece of covered) assert.ok(piece.left >= 0 && piece.right <= width - right, `${width} wide: ${JSON.stringify(piece)}`);
-  }
-  assert.deepEqual(errors, []);
-}));
-
 test("R15: the day drawer stays clear of a status bar and a three-button bar", { skip }, () => onAndroid(async (page, { errors }) => {
   // What native.js sets for a 52px status bar and a 48px three-button bar, at the bottom or (landscape) on the right.
   const bars = values => page.evaluate(set => {

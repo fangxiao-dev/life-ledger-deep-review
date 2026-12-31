@@ -9,6 +9,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ANDROID_TEST_ID } from "./android-manifest.mjs";
+import { windowAppearance } from "./android-window-flags.mjs";
 
 const ADB = process.env.ADB || join(process.env.ANDROID_HOME || "", "platform-tools", "adb");
 const APP = process.env.APP_ID || ANDROID_TEST_ID;
@@ -546,22 +547,20 @@ const suites = {
   },
 
   // The page's theme is set from script, both ways, whatever the system's is. The window dump names the light
-  // appearance flags it has (apr=LIGHT_STATUS_BARS ...); without such a window block they cannot be read.
+  // appearance flags it has (apr=LIGHT_STATUS_BARS ...).
   async bars() {
     await restart();
     const was = await js("document.documentElement.dataset.theme");
-    const flags = () => sh("dumpsys window windows").split(/(?=Window #\d+ )/)
-      .find(block => block.includes(`${APP}/`) && block.includes("mAttrs="))?.match(/mAttrs=\{[\s\S]*?\}/)?.[0];
     for (const [theme, light] of [["dark", false], ["light", true], ["dark", false]]) {
       await js(`document.documentElement.dataset.theme = "${theme}"`);
       await sleep(1000);
-      const attributes = flags();
-      if (!attributes) {
+      const found = windowAppearance(sh("dumpsys window windows"), APP);
+      if (!found) {
         expect(false, `bars: not read, no attributes of the app window in dumpsys window`);
         break;
       }
       for (const flag of ["LIGHT_STATUS_BARS", "LIGHT_NAVIGATION_BARS"]) {
-        expect(attributes.includes(flag) === light, `bars: ${theme} page, ${flag} is ${light ? "set" : "not set"}`);
+        expect(found.includes(flag) === light, `bars: ${theme} page, ${flag} is ${light ? "set" : "not set"}`);
       }
       shot(`bars-${theme}`);
     }

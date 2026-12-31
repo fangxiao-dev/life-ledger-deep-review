@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { haptic, onInsets, ringerMode, startNative } from "../ui/android/native.js";
 import { MOTION } from "../ui/kit/motion.js";
+import { windowAppearance } from "../scripts/android-window-flags.mjs";
 
 const file = path => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 
@@ -162,4 +163,22 @@ test("a replaced Activity brings its display size up to date and has the page ch
   const kotlin = file("src-tauri/android/src/main/java/ShellPlugin.kt");
   const resume = kotlin.slice(kotlin.indexOf("override fun onResume(")).split("\n    }")[0];
   assert.match(resume, /densityDpi = activity\.resources\.configuration\.densityDpi[\s\S]*fitPage\(\d+\)/);
+});
+
+// As the emulator printed it: "sim={...}" closes a brace long before the flags.
+const WINDOW = `  Window #7 Window{1a2b3c u0 app.example/app.example.MainActivity}:
+    mAttrs={(0,0)(fillxfill) sim={adjust=resize} layoutInDisplayCutoutMode=always ty=BASE_APPLICATION wanim=0x1030309
+      fl=LAYOUT_IN_SCREEN
+      pfl=USE_BLAST
+      vsysui=LIGHT_STATUS_BAR LIGHT_NAVIGATION_BAR
+      apr=LIGHT_STATUS_BARS LIGHT_NAVIGATION_BARS
+`;
+
+test("the appearance flags come from the app window's apr line; none is not the same as not read", () => {
+  const other = `  Window #6 Window{9f u0 StatusBar}:\n    mAttrs={ty=STATUS_BAR\n      fl=NOT_FOCUSABLE\n      apr=LIGHT_STATUS_BARS\n`;
+  const read = dump => windowAppearance(other + dump, "app.example");
+  assert.deepEqual(read(WINDOW), ["LIGHT_STATUS_BARS", "LIGHT_NAVIGATION_BARS"]);
+  assert.deepEqual(read(WINDOW.replace(/ +apr=.*\n/, "")), []);
+  assert.equal(read(""), null);
+  assert.equal(read(WINDOW.split("\n").slice(0, 2).join("\n")), null, "a block without its attribute lines");
 });
