@@ -25,22 +25,16 @@ const STATES = {
 };
 
 function seed(lang, name) {
-  const core = globalThis.LifeLedgerLedger;
-  const book = core.normalize(null, { lang });
-  const groupOf = id => book.categories.find(item => item.id === id && item.isGroup);
-  const quick = ["dining", "groceries", "transport", "housing", "education", "health"];
-  const categories = book.categories.filter(item => !item.isGroup && !item.archived).map(item => ({
-    id: item.id, kind: item.kind, slug: item.defaultSlug, quick: item.kind === "income" ? 1 : quick.indexOf(item.defaultSlug) + 1,
-    label: core.localizedCategoryName(item, lang),
-    group: groupOf(item.parentId) ? core.localizedCategoryName(groupOf(item.parentId), lang) : "",
-  }));
+  const book = globalThis.LifeLedgerLedger.normalize(null, { lang });
+  const idOf = slug => book.categories.find(item => item.defaultSlug === slug)?.id || "";
   const { categorySlug, note, longNote, ...given } = STATES[name]?.value || {};
   const value = {
-    expression: "", kind: "expense", catTouched: false, accountId: "a1", currency: "EUR", date: TODAY, rate: "", learn: false, ...given,
-    categoryId: categories.find(item => item.slug === categorySlug)?.id || "",
+    expression: "", kind: "expense", kindTouched: false, catTouched: false, accountId: "a1", currency: "EUR", date: TODAY, rate: "", learn: false, ...given,
+    categoryId: idOf(categorySlug),
     note: longNote ? `${NOTE[lang]} `.repeat(30).trim() : note ? NOTE[lang] : "",
   };
-  return { categories, value };
+  const recentIds = ["dining", "transport", "groceries", "housing", "health"].map(idOf);
+  return { categories: book.categories, recentIds, value };
 }
 
 function CapturePreview({ t }) {
@@ -48,11 +42,11 @@ function CapturePreview({ t }) {
   const query = new URLSearchParams(location.search);
   const name = query.get("state");
   const preset = STATES[name] || {};
-  const [{ categories, value: first }] = useState(() => seed(lang, name));
+  const [{ categories, recentIds, value: first }] = useState(() => seed(lang, name));
   const [value, setValue] = useState(first);
   const [open, setOpen] = useState(Boolean(name));
   const [error, setError] = useState(preset.error || "");
-  const [segment, setSegment] = useState(query.get("segments") ? "money" : undefined);
+  const [segment, setSegment] = useState("money");
   const account = { zh: "账户", en: "Account", de: "Konto" }[lang];
   const accounts = Array.from({ length: preset.accounts || 1 }, (_, i) => ({ id: `a${i + 1}`, label: `${account} ${i + 1}` }));
   // The preview's "save" only clears the amount on this page.
@@ -65,9 +59,9 @@ function CapturePreview({ t }) {
   return (
     <main className="preview-page">
       <Pill onPress={() => setOpen(true)}>{t.openSheet}</Pill>
-      <CaptureSheet open={open} onOpenChange={setOpen} segment={segment} onSegment={setSegment} lang={lang}
+      <CaptureSheet open={open} onOpenChange={setOpen} segment={segment} onSegment={setSegment} onFocusTimer={() => setOpen(false)} lang={lang}
         value={value} onChange={next => { setError(""); setValue(next); }} onSubmit={submit} today={TODAY}
-        categories={categories} accounts={accounts} currencies={["EUR", "CNY", "USD", "GBP", "CHF", "JPY"]} baseCurrency="EUR"
+        categories={categories} recentIds={recentIds} accounts={accounts} currencies={["EUR", "CNY", "USD", "GBP", "CHF", "JPY"]} baseCurrency="EUR"
         rate={value.currency === "USD" ? { rate: 0.92, rateDate: "2026-11-24", source: "estimate" } : null}
         learnKey={globalThis.LifeLedgerLedger.merchantKey(value.note)} error={error} saving={preset.saving}
         draftRestored={preset.draftRestored} extras={query.get("layout") === "more" ? "sheet" : "inline"}>

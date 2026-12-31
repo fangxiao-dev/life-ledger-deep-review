@@ -1,9 +1,10 @@
-// The pickers of the money form: one list picker (category, account, currency) and a month calendar. Controlled;
-// each is a Back layer of level "picker". The system's own date input cannot register as one.
+// The pickers of the money form: categories with a search, one list picker (account, currency) and a month
+// calendar. Controlled; each is a Back layer of level "picker". The system's own date input cannot register as one.
 import React, { useEffect, useState } from "react";
 import { Button } from "react-aria-components";
 import { BottomSheet } from "../../kit/BottomSheet.jsx";
 import { ListRow } from "../../kit/ListRow.jsx";
+import { categorySections } from "./categories.js";
 import "./capture.css";
 
 export function PickerSheet({ open, onClose, title, closeLabel, children }) {
@@ -28,6 +29,32 @@ export function OptionPicker({ groups, value, onPick, ...sheet }) {
   return (
     <PickerSheet {...sheet}>
       <OptionList groups={groups} value={value} onPick={id => { onPick(id); sheet.onClose(); }} />
+    </PickerSheet>
+  );
+}
+
+// Mounted with the sheet, so every opening starts without a search. The field is not focused on opening: the system
+// keyboard would cover the list.
+function CategoryList({ t, categories, kind, recentIds, name, value, onPick }) {
+  const [query, setQuery] = useState("");
+  const titles = { recent: t.recent, top: t.ungrouped, income: t.income };
+  const groups = categorySections(categories, { query, kind, recentIds }).map(section => ({
+    label: section.group ? name(section.group) : titles[section.id],
+    items: section.items.map(category => ({ id: category.id, label: name(category) })),
+  }));
+  return (
+    <>
+      <input className="ll-picker-search" type="search" autoComplete="off" enterKeyHint="search" aria-label={t.search} placeholder={t.search}
+        value={query} onChange={event => setQuery(event.target.value)} />
+      {groups.length ? <OptionList groups={groups} value={value} onPick={onPick} /> : <p className="ll-picker-none">{t.noMatch}</p>}
+    </>
+  );
+}
+
+export function CategoryPicker({ open, onClose, t, onPick, ...list }) {
+  return (
+    <PickerSheet open={open} onClose={onClose} title={t.category} closeLabel={t.close}>
+      <CategoryList t={t} {...list} onPick={id => { onPick(id); onClose(); }} />
     </PickerSheet>
   );
 }
