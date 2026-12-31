@@ -3,8 +3,10 @@
 import React from "react";
 import { Button, Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import "./android.css";
+import { useBackLayer } from "../back-layers.js";
 
 export function ConfirmDialog({ open, title, body, confirm, cancel, onConfirm, onCancel }) {
+  useBackLayer("dialog", open, onCancel); // Android system Back cancels
   return (
     <ModalOverlay className="kit-scrim kit-scrim-dialog" isOpen={open} onOpenChange={next => { if (!next) onCancel(); }} isDismissable>
       <Modal className="kit-confirm" data-kit="confirm">

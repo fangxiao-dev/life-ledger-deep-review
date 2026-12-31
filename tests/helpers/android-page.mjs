@@ -48,6 +48,28 @@ export async function onAndroid(run, { width = 412, height = 915, lang = "zh", t
   }
 }
 
+// Init script: the page takes itself for the Android app, with Tauri's Back event faked the way AppPlugin raises it.
+// pressBack() answers "handled" while the page listens and "exit" when the system default would leave the app.
+export const nativeBridge = () => {
+  const listeners = new Map();
+  let next = 0;
+  class Channel {
+    constructor(onmessage) { this.id = Date.now() * 100 + ++next; this.onmessage = onmessage; }
+  }
+  window.__TAURI__ = { core: { Channel, invoke: async (command, args) => {
+    if (command === "plugin:app|register_listener") listeners.set(args.handler.id, args.handler);
+    if (command === "plugin:app|remove_listener") listeners.delete(args.channelId);
+    return null;
+  } } };
+  window.LifeLedgerAndroidBackup = { pickImport() {}, pickExport() {} };
+  window.backListeners = () => listeners.size;
+  window.pressBack = () => {
+    if (!listeners.size) return "exit";
+    for (const channel of listeners.values()) channel.onmessage({ canGoBack: false });
+    return "handled";
+  };
+};
+
 export const ready = page => page.waitForFunction(() => window.LifeLedgerUI && window.LifeLedgerTodayWidgets && document.querySelector("#todayHabits .habit-card"));
 
 export async function openTab(page, view) {

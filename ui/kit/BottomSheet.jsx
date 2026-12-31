@@ -5,6 +5,7 @@ import { Button, Dialog, Heading, Modal, ModalOverlay } from "react-aria-compone
 import { animate as play } from "motion/mini";
 import { motionTravelDisabled } from "../motion.js";
 import { MOTION, animate, easeOf, haptic } from "./motion.js";
+import { useBackLayer } from "../back-layers.js";
 import "./android.css";
 
 const SLOP = 4; // px of travel before a press on the handle counts as a drag
@@ -97,6 +98,7 @@ function SheetBody({ exiting, onClose, title, closeLabel, children }) {
 }
 
 export function BottomSheet({ open, onOpenChange, ...content }) {
+  useBackLayer("sheet", open, () => onOpenChange(false)); // Android system Back
   return (
     <ModalOverlay className="kit-scrim kit-scrim-sheet" isOpen={open} onOpenChange={onOpenChange} isDismissable>
       <Modal className="kit-sheet" data-kit="sheet">

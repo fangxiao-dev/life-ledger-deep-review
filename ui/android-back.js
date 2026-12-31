@@ -6,5 +6,5 @@ import { pageState } from "./page.js";
 import { installAndroidBack } from "./android-back-dom.js";
 
 export function bindAndroidBack() {
-  installAndroidBack({ enabled: pageState.androidNativeBackup, doc: document, win: window, history, closeDrawer, switchToView });
+  installAndroidBack({ enabled: pageState.androidNativeBackup, doc: document, win: window, closeDrawer, switchToView });
 }

@@ -1,8 +1,33 @@
 import { spawnSync } from "node:child_process";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { evaluateApkDumps } from "./android-manifest.mjs";
-import { BACKUP_PLUGIN_CLASS } from "./android-prepare.mjs";
+import { ANDROID_TEST_ID, evaluateApkDumps, HANDLED_CONFIG_CHANGES } from "./android-manifest.mjs";
+import { BACKUP_PLUGIN_CLASS, SHELL_PLUGIN_CLASS } from "./android-prepare.mjs";
+
+// Every permission the APK may name, as `aapt2 dump permissions` prints it for the build of 6d2c061.
+export const BASELINE_PERMISSIONS = [
+  "permission: ${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
+  "uses-permission: name='${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'",
+];
+
+export function evaluatePermissionBaseline(dump, applicationId = ANDROID_TEST_ID) {
+  const found = dump.split(/\r?\n/).map((line) => line.trim()).filter((line) => /^(uses-)?permission/.test(line));
+  const expected = BASELINE_PERMISSIONS.map((line) => line.replace("${applicationId}", applicationId));
+  return [
+    ...found.filter((line) => !expected.includes(line)).map((line) => `not in the permission baseline: ${line}`),
+    ...expected.filter((line) => !found.includes(line)).map((line) => `missing from the permission baseline: ${line}`),
+  ];
+}
+
+export function evaluateActivityConfigChanges(xmltree) {
+  const activity = xmltree.split(/^\s*E: /m).find((block) =>
+    block.startsWith("activity ") && /android:name\([^)]*\)="[^"]*\.MainActivity"/.test(block));
+  const value = activity?.match(/android:configChanges\([^)]*\)=(?:\(type 0x11\))?(0x[0-9a-fA-F]+)/)?.[1];
+  if (!value) return ["MainActivity has no readable android:configChanges"];
+  return Object.entries(HANDLED_CONFIG_CHANGES)
+    .filter(([, bit]) => !(Number(value) & bit))
+    .map(([name]) => `MainActivity is recreated on a ${name} change (android:configChanges=${value})`);
+}
 
 export function findBackupRulesPath(resourcesDump) {
   const block = resourcesDump.match(/xml\/life_ledger_backup_rules[\s\S]{0,300}?\(file\)\s+(\S+)/);
@@ -10,11 +35,15 @@ export function findBackupRulesPath(resourcesDump) {
 }
 
 export function evaluateBackupPluginClass(apkanalyzerOutput) {
-  const errors = [];
-  if (!apkanalyzerOutput.includes(BACKUP_PLUGIN_CLASS)) {
-    errors.push(`missing compiled dex class: ${BACKUP_PLUGIN_CLASS}`);
-  }
-  return errors;
+  return missingClasses(apkanalyzerOutput, [BACKUP_PLUGIN_CLASS]);
+}
+
+export function evaluateShellPluginClass(apkanalyzerOutput) {
+  return missingClasses(apkanalyzerOutput, [SHELL_PLUGIN_CLASS]);
+}
+
+function missingClasses(apkanalyzerOutput, classes) {
+  return classes.filter((name) => !apkanalyzerOutput.includes(name)).map((name) => `missing compiled dex class: ${name}`);
 }
 
 function dump(aapt2, apk, label, args) {
@@ -59,7 +88,10 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
 
   const errors = [
     ...evaluateApkDumps({ packageName, permissions, xmltree, rules: rulesDump.stdout, expectedPackage }),
+    ...evaluatePermissionBaseline(permissions, expectedPackage),
+    ...evaluateActivityConfigChanges(xmltree),
     ...evaluateBackupPluginClass(classTree.stdout),
+    ...evaluateShellPluginClass(classTree.stdout),
   ];
   if (errors.length) {
     console.error(errors.join("\n"));
