@@ -97,11 +97,12 @@ function SheetBody({ exiting, onClose, title, closeLabel, children }) {
   );
 }
 
-export function BottomSheet({ open, onOpenChange, ...content }) {
-  useBackLayer("sheet", open, () => onOpenChange(false)); // Android system Back
+// level: the Back layer; a picker opened over a panel passes "picker". className is added to the panel.
+export function BottomSheet({ open, onOpenChange, level = "sheet", className, ...content }) {
+  useBackLayer(level, open, () => onOpenChange(false)); // Android system Back
   return (
     <ModalOverlay className="kit-scrim kit-scrim-sheet" isOpen={open} onOpenChange={onOpenChange} isDismissable>
-      <Modal className="kit-sheet" data-kit="sheet">
+      <Modal className={className ? `kit-sheet ${className}` : "kit-sheet"} data-kit="sheet">
         {({ isExiting }) => <SheetBody {...content} exiting={isExiting} onClose={() => onOpenChange(false)} />}
       </Modal>
     </ModalOverlay>

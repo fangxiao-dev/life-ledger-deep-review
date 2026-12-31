@@ -14,3 +14,19 @@ html:not([data-styles="app"]) body { margin: 0; background: var(--paper); color:
 .preview-amount { display: block; min-height: 56px; margin-bottom: var(--space-2); text-align: center; font-size: 40px; font-weight: 700; overflow-wrap: anywhere; }
 .preview-keypad { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--space-2); }
 }
+/* Stand-in for the capture panel of TKT-06 around the mood section: its height and safe areas. Not shipped. */
+@layer components {
+.preview-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.kit-sheet.preview-mood-sheet { height: calc(100dvh - var(--ll-safe-top, env(safe-area-inset-top, 0px)) - 82px + var(--space-6)); max-height: none; overflow: hidden; }
+.preview-mood-sheet div:has(> .kit-sheet-body) { height: 100%; }
+.preview-mood-sheet .kit-title { margin: 0; }
+.preview-mood-sheet .kit-grab { flex-shrink: 0; }
+.kit-sheet.preview-mood-sheet .kit-sheet-body { box-sizing: border-box; display: flex; flex-direction: column; height: 100%;
+  padding-left: calc(var(--space-sheet-x) + var(--ll-safe-left, env(safe-area-inset-left, 0px)));
+  padding-right: calc(var(--space-sheet-x) + var(--ll-safe-right, env(safe-area-inset-right, 0px)));
+  padding-bottom: calc(var(--space-4) + var(--mobile-nav-safe-bottom, env(safe-area-inset-bottom, 0px))); }
+@media (max-height: 599px) { .kit-sheet.preview-mood-sheet { height: calc(100dvh - var(--ll-safe-top, env(safe-area-inset-top, 0px)) - var(--space-2) + var(--space-6)); } }
+.preview-switcher { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 4px; border-radius: 999px; background: var(--paper-deep); }
+.preview-switcher span { display: flex; align-items: center; justify-content: center; min-height: 40px; border-radius: 999px; color: var(--muted); font-size: 13px; font-weight: 600; }
+.preview-switcher span:first-child { background: var(--ll-surface-float); color: var(--ink); }
+}
