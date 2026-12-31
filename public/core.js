@@ -4196,16 +4196,17 @@ var LifeLedgerCore = (() => {
       }
       return size;
     }
-    const isSplashEntry = (photo) => Object.hasOwn(SPLASH_TYPES, photo?.date ?? "");
+    const isSplashEntry = (photo) => typeof photo?.date === "string" && Object.hasOwn(SPLASH_TYPES, photo.date);
     function isRealDate(value) {
       if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
       const time2 = Date.parse(`${value}T00:00:00Z`);
       return !Number.isNaN(time2) && new Date(time2).toISOString().startsWith(value);
     }
+    const optional = (value, type) => value === void 0 || value === null || typeof value === type;
     function validateEntries(photos, version) {
       const ids = /* @__PURE__ */ new Set();
       for (const photo of photos) {
-        const valid = isSplashEntry(photo) ? String(photo.contentType).toLowerCase().startsWith(SPLASH_TYPES[photo.date]) && typeof photo.backupId === "string" && photo.backupId.trim() && !ids.has(photo.backupId) : version === 1 || isRealDate(photo?.date);
+        const valid = isSplashEntry(photo) ? typeof photo.contentType === "string" && photo.contentType.toLowerCase().startsWith(SPLASH_TYPES[photo.date]) && optional(photo.name, "string") && ["width", "height", "createdAt"].every((key) => optional(photo[key], "number")) && typeof photo.backupId === "string" && photo.backupId.trim() && !ids.has(photo.backupId) : version === 1 || isRealDate(photo?.date);
         if (!valid) throw new Error("Invalid media record");
         if (isSplashEntry(photo)) ids.add(photo.backupId);
       }

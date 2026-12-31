@@ -77,6 +77,8 @@ test("one wrong entry refuses the whole version 2 file", async () => {
     "unknown mark": { ...IMAGE, date: "__splash_video__" }, "no date": without(DAY, "date"), "impossible day": { ...DAY, date: "2026-02-30" },
     "impossible month": { ...DAY, date: "2026-13-01" }, "date with a time": { ...DAY, date: "2026-08-12T10:00" }, "date in a list": { ...DAY, date: ["2026-08-12"] },
     "no backup id": without(IMAGE, "backupId"), "blank backup id": { ...IMAGE, backupId: " " }, "same id twice": { ...IMAGE, id: "other", backupId: AUDIO.backupId },
+    "mark in a list": { ...AUDIO, backupId: "aud-2", date: ["__splash_audio__"] }, "type in a list": { ...IMAGE, contentType: ["image/png"] },
+    "name that is no text": { ...IMAGE, name: {} }, "width that is no number": { ...IMAGE, width: {} }, "time that is no number": { ...IMAGE, createdAt: "today" },
     "size zero": { ...IMAGE, size: 0 }, "size not a number": { ...IMAGE, size: "many" }, "size too large": { ...IMAGE, size: 1_200_001 },
   };
   for (const [label, photo] of Object.entries(cases)) await refused(forge([DAY, AUDIO, photo]), /Invalid media record/, label);
@@ -96,6 +98,8 @@ test("version 1 files stay readable: odd day photos as before, and opening-quote
   assert.deepEqual(Array.from(old.entries, entry => api.isSplashEntry(entry.photo)), [false, true, true]);
   await refused(forge([DAY, { ...AUDIO, contentType: "video/mp4" }], 1), /Invalid media record/, "wrong type");
   await refused(forge([IMAGE, { ...IMAGE, id: "again" }], 1), /Invalid media record/, "same id twice");
+  await refused(forge([DAY, { ...IMAGE, name: {} }], 1), /Invalid media record/, "name that is no text");
+  assert.equal((await api.parseBundle(forge([{ ...IMAGE, name: null, width: null, height: null, createdAt: null }], 1))).entries.length, 1);
 });
 
 test("an export that could not be read back fails before anything is written", async () => {

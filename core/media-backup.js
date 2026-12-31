@@ -40,7 +40,7 @@
   }
 
   // The opening quote's pictures and music travel in `photos` with one of two marks instead of a date.
-  const isSplashEntry = photo => Object.hasOwn(SPLASH_TYPES, photo?.date ?? "");
+  const isSplashEntry = photo => typeof photo?.date === "string" && Object.hasOwn(SPLASH_TYPES, photo.date);
 
   function isRealDate(value) {
     if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
@@ -49,11 +49,13 @@
   }
 
   // Day photos in a version 1 file are checked exactly as before (only their size, in validatePhotoMeta).
+  const optional = (value, type) => value === undefined || value === null || typeof value === type;
   function validateEntries(photos, version) {
     const ids = new Set();
     for (const photo of photos) {
       const valid = isSplashEntry(photo)
-        ? String(photo.contentType).toLowerCase().startsWith(SPLASH_TYPES[photo.date])
+        ? typeof photo.contentType === "string" && photo.contentType.toLowerCase().startsWith(SPLASH_TYPES[photo.date])
+          && optional(photo.name, "string") && ["width", "height", "createdAt"].every(key => optional(photo[key], "number"))
           && typeof photo.backupId === "string" && photo.backupId.trim() && !ids.has(photo.backupId)
         : version === 1 || isRealDate(photo?.date);
       if (!valid) throw new Error("Invalid media record");
