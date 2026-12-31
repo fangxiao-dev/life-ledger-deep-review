@@ -13,6 +13,10 @@ All notable changes are documented here.
 - Android: the app now has its own build flag and root (`ui/android/`), separate from the offline flag, as the starting point for the Android screens; it looks and works as before. Web and Mac bundles contain none of the Android code. CI and `npm run test:browser` build `android-dist` first, and the Android browser tests fail if it is stale.
 - Android: first run. A new install shows two welcome screens (start empty, or import a backup) and follows the system language until one is chosen; nothing is written before that choice, and a new install has no starter habits. Existing records open directly and unchanged. Records that cannot be read now stop the app with a reload screen instead of opening as an empty workspace. Web and Mac behave as before. `scripts/android-upgrade-check.mjs` compares the records before and after installing a new build over an old one.
 - Android (groundwork only, nothing visible to users): one commit entry for the new screens that waits for the disk and takes back only its own change when the write fails, previews of the two welcome screens, and fixture backups for the walkthroughs (`node scripts/android-fixtures.mjs`). Tests also pin how Web and Mac load and save records today.
+- Today: a day note typed with an input method (Chinese, for example) is saved. The words stood in the field but were gone after a reload, unless something was typed without the input method afterwards.
+- Today: a day's note from another device is no longer lost when it reads the same as something written here for another day, in the note on Today, its larger window and the day drawer. Dictation and the larger window go by the day the note shows.
+- Review on the phone: the "jump to chart" button that was tapped stays highlighted until you scroll. Before, the highlight could move to another button on its own. A tap while the charts are still being drawn also ends at the right place.
+- Tests: the import of 10,000 bank rows is no longer timed; `tests/bank-import-cost.test.mjs` counts how the work grows with the rows, so a slow machine no longer fails it.
 
 ## [2.3.8] - 2026-12-31 (Mac 3.3.8)
 
