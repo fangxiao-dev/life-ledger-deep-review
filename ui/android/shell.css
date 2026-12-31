@@ -23,9 +23,11 @@ html[data-android-app][data-theme="light"] :is(.secondary-button:not([aria-press
 /* The backup tabs had a --line border already, and the approved --line is a shade fainter. */
 html[data-android-app][data-theme="light"] .backup-tabs { border-color: color-mix(in srgb, var(--muted) 20%, transparent); }
 /* Dark: the approved --line is fainter than the old one, and fields are told apart from their panel by it alone. */
-html[data-android-app][data-theme="dark"] :is(.money-input, .money-select, .money-textarea, .money-picker:not(.is-uncat) .money-picker-btn,
+html[data-android-app][data-theme="dark"] :is(.money-input, .money-select, .money-textarea, .money-import-drop:not(.is-drag), .money-import-step:not(.is-on):not(.is-done),
+  .money-picker:not(.is-uncat) .money-picker-btn,
   #moneySheetRoot input, #moneySheetRoot select, #habitLibrarySearch, #settingsDialog select):not(:focus) { border-color: color-mix(in srgb, var(--muted) 30%, transparent); }
 /* Dark: dimmed calendar dates and the habit cards' second line fell under 4.5:1; the backup tick sits on a lighter green. */
+html[data-android-app][data-theme="dark"] .money-import-step:not(.is-on):not(.is-done) { color: color-mix(in srgb, var(--ink) 40%, var(--muted)); }
 html[data-android-app][data-theme="dark"] .calendar-day.future { color: var(--muted); }
 html[data-android-app][data-theme="dark"] .habit-card p { color: color-mix(in srgb, var(--ink) 40%, var(--muted)); }
 html[data-android-app][data-theme="dark"] .backup-intro-icon { color: var(--paper); }

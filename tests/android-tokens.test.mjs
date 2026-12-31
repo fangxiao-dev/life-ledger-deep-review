@@ -102,3 +102,11 @@ test("R16: the Android product flags itself before painting, ships the font and 
   }
   assert.match(await read("public/styles.css"), /fonts\.googleapis\.com/, "Web and Mac keep the request");
 });
+
+test("the bundled font leaves the characters old pages use as icons to the system font", async () => {
+  const ranges = [...(await read("ui/android/static/fonts.css")).match(/unicode-range:([^;]+);/)[1].matchAll(/U\+([0-9A-F]+)(?:-([0-9A-F]+))?/gi)]
+    .map(([, from, to]) => [parseInt(from, 16), parseInt(to ?? from, 16)]);
+  const covered = character => ranges.some(([from, to]) => character.codePointAt(0) >= from && character.codePointAt(0) <= to);
+  assert.deepEqual([..."×‹›"].filter(covered), []);
+  assert.deepEqual([..."0123456789+−ÄÖÜäöüß€"].filter(character => !covered(character)), []);
+});
