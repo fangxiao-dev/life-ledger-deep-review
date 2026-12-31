@@ -77,3 +77,10 @@ export function barContrast(pixels, width, [left, top, right, bottom]) {
     .sort((a, b) => ratio(b, background) - ratio(a, background))[0];
   return { background, key: keys, ratio: ratio(keys, background) };
 }
+
+// What to do when a navigation mode cannot be switched to, by `cmd overlay list`: Android 10 (API 29) and later has
+// both, so a missing or unread one is a failure; older versions lack gesture navigation.
+export function missingNavbar(overlays, overlay, sdk) {
+  if (overlays.includes(overlay)) return null;
+  return sdk >= 29 ? "fail" : "note";
+}

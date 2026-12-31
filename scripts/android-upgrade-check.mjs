@@ -54,9 +54,18 @@ export const SEED = {
   },
 };
 
+// Runs in the page: the app of this repository has rendered the welcome screens, or Today with its scripts done.
+// A blank page, or one still loading, has neither. (The old builds that are seeded are not asked.)
+export function appStarted() {
+  return Boolean(document.querySelector("main.welcome")
+    || (document.readyState === "complete" && window.LifeLedgerTodayWidgets && document.querySelector(".ll-android-nav")));
+}
+
 // Every difference between two snapshots, as lines; none means the upgrade kept everything.
 export function compare(before, after) {
   const out = [];
+  if (!after.started) out.push("the app did not finish starting");
+  if (!before.record) out.push("the snapshot has no record");
   if (after.welcome) out.push("the welcome screen is shown");
   if (!after.record) out.push("no record");
   for (const key of new Set([...Object.keys(before.record || {}), ...Object.keys(after.record || {})])) {
@@ -181,7 +190,11 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   } else if (command === "check" && snapshot && apk) {
     const before = JSON.parse(await readFile(snapshot, "utf8"));
     adb("install", "-r", apk);
-    const after = await withApp(page => read(page));
+    const after = await withApp(async page => {
+      // A first start takes about 10 s on an emulator. Throws, and so fails the check, when it never comes up.
+      await page.waitForFunction(appStarted, null, { timeout: 60_000 });
+      return { ...await read(page), started: await page.evaluate(appStarted) };
+    });
     for (const row of after.stores.photos) row.date = "";
     const differences = compare(before, after);
     console.log(differences.length ? differences.join("\n") : "upgrade kept every item");

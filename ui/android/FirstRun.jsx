@@ -1,7 +1,7 @@
 // First start of the Android app. Before any script that could write runs, the stored record decides:
 // none → the welcome screens; readable → the app; unreadable → stop and offer a reload, writing nothing.
 // After a choice on the welcome screens the page reloads, so the app starts exactly as it does for an existing user.
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { ConfirmDialog } from "../kit/ConfirmDialog.jsx";
 import { Button } from "react-aria-components";
 import { WelcomeIntro, WelcomeStart } from "./Welcome.jsx";
@@ -13,7 +13,7 @@ import { init as initBackup, clearImportSelection, previewImportFile, previewAnd
 import { initPhotoMemories } from "../today-actions.js";
 import { finishPendingWipe } from "../demo.js";
 import { localStore } from "../photo-media.js";
-import { useBackLayer } from "../back-layers.js";
+import { registerBackLayer, useBackLayer } from "../back-layers.js";
 import { bindAndroidBack } from "../android-back.js";
 
 // core/config.js STORAGE_KEY; the data core is not loaded when this is read.
@@ -32,16 +32,15 @@ export function recordVerdict(storage) {
 // that an import cut off by a kill is cleaned up too.
 const PHOTOS_BEFORE = "life-ledger-android-photos-before-import";
 const setPref = (key, value) => window.LifeLedgerCore.devicePrefs.setPref(key, value);
-const photoIds = async store => (await store.list("", "\uffff")).map(photo => photo.id);
 async function markPhotos() {
-  if (localStorage.getItem(PHOTOS_BEFORE) == null) setPref(PHOTOS_BEFORE, JSON.stringify(await photoIds(localStore())));
+  if (localStorage.getItem(PHOTOS_BEFORE) == null) setPref(PHOTOS_BEFORE, JSON.stringify(await localStore().ids()));
 }
 // Starting empty: the photos a failed import wrote go, the ones from before stay.
 async function dropImportedPhotos() {
   const before = JSON.parse(localStorage.getItem(PHOTOS_BEFORE) || "null");
   if (!before) return;
   const store = localStore();
-  for (const id of await photoIds(store)) if (!before.includes(id)) await store.remove(id);
+  for (const id of await store.ids()) if (!before.includes(id)) await store.remove(id);
 }
 
 const language = () => {
@@ -114,11 +113,21 @@ function FirstRun() {
   const [page, setPage] = useState(1);
   const [notice, setNotice] = useState("");
   const [preview, setPreview] = useState(null);
+  const [importing, setImporting] = useState(false);
   const file = useRef(null);
   const busy = useRef(false);
   // System Back: screen 2 returns to screen 1; screen 1 registers nothing and leaves the app.
   const back = () => { setNotice(""); setPage(1); };
   useBackLayer("page", page === 2, back);
+  // While an import runs, system Back does nothing: going back to screen 1 would look like cancelling it. The layer
+  // is registered anew each time, so that the controller does not take the unanswered close for a stuck layer.
+  useEffect(() => {
+    if (!importing) return undefined;
+    let drop;
+    const hold = () => { drop = registerBackLayer("dialog", () => { drop(); hold(); }); };
+    hold();
+    return () => drop();
+  }, [importing]);
   const once = async task => {
     if (busy.current) return;
     busy.current = true;
@@ -164,22 +173,24 @@ function FirstRun() {
   };
   const confirm = () => {
     setPreview(null);
+    setImporting(true);
     void once(async () => {
       const commit = records => firstRecord("first-import", () => withLedger(records, lang));
       // What an earlier, failed import wrote goes first: another backup must not inherit it.
       await markPhotos().then(dropImportedPhotos);
-      const result = await restorePendingImport({ commit });
+      const result = await restorePendingImport({ commit, unsaved: t.unsaved });
       if (!result?.ok) return setNotice(result?.message || t.failed);
       setPref(PHOTOS_BEFORE, null);
       location.reload();
-    });
+      await new Promise(() => {}); // stays "importing" until the page is gone
+    }).finally(() => setImporting(false));
   };
 
   return (
     <>
       {page === 1
         ? <WelcomeIntro lang={lang} onContinue={() => { setNotice(""); setPage(2); }} onSkip={start} notice={notice} />
-        : <WelcomeStart lang={lang} onStart={start} onImport={choose} onBack={back} notice={notice} />}
+        : <WelcomeStart lang={lang} onStart={start} onImport={choose} onBack={back} notice={notice} progress={importing ? t.importing : ""} />}
       <input type="file" id="firstRunFile" hidden ref={file} accept="application/json,.json,application/x-life-ledger-media,.llmedia" onChange={readFile} />
       <ConfirmDialog open={Boolean(preview)} title={t.confirmTitle} body={preview ? `${preview.name} · ${preview.summary}` : ""}
         confirm={t.confirm} cancel={t.cancel} onConfirm={confirm} onCancel={cancel} />

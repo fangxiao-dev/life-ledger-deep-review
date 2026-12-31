@@ -365,7 +365,8 @@ export async function restorePendingImport(firstRun) {
   const restoreOnePhoto = async (photo, blob) => {
     try { await pageState.photoMemories.restorePhoto(photo, blob); return 0; } catch (error) {
       if (error?.code === "PHOTO_DAY_LIMIT") return 1;
-      throw error;
+      // On a first start, a photo that could not be written is not the file's fault (spec 5: say it was not saved).
+      throw firstRun ? Object.assign(error, { saving: true }) : error;
     }
   };
   if (media?.androidImport && media?.androidUri) {
@@ -381,7 +382,7 @@ export async function restorePendingImport(firstRun) {
       console.warn("Photo restore failed", error);
       pageState.backupRestoring = "";
       pageState.coreStore.removeRestoreSafety(pageState.RESTORE_SAFETY_KEY); // nothing was replaced
-      return fail(tr("backup.mediaInvalid"));
+      return fail(error?.saving ? firstRun.unsaved : tr("backup.mediaInvalid"));
     } finally {
       await source?.close().catch(() => {});
     }
@@ -394,7 +395,7 @@ export async function restorePendingImport(firstRun) {
       console.warn("Photo restore failed", error);
       pageState.backupRestoring = "";
       pageState.coreStore.removeRestoreSafety(pageState.RESTORE_SAFETY_KEY); // nothing was replaced
-      return fail(tr("backup.mediaInvalid"));
+      return fail(error?.saving ? firstRun.unsaved : tr("backup.mediaInvalid"));
     }
   }
   if (JSON.stringify(readData()) !== JSON.stringify(beforeRestore)) {

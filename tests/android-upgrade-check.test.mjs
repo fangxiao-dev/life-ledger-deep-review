@@ -1,9 +1,9 @@
 // The comparisons of scripts/android-upgrade-check.mjs (the emulator steps are run by hand).
 import test from "node:test";
 import assert from "node:assert/strict";
-import { SEED, KEPT_KEYS, PREF_KEYS, compare, notSeeded } from "../scripts/android-upgrade-check.mjs";
+import { SEED, KEPT_KEYS, PREF_KEYS, appStarted, compare, notSeeded } from "../scripts/android-upgrade-check.mjs";
 
-const snapshot = () => structuredClone({ ...SEED, welcome: false });
+const snapshot = () => structuredClone({ ...SEED, welcome: false, started: true });
 
 test("an unchanged snapshot has no difference and counts as seeded", () => {
   assert.deepEqual(compare(snapshot(), snapshot()), []);
@@ -14,6 +14,7 @@ test("an unchanged snapshot has no difference and counts as seeded", () => {
 test("each kind of loss is reported", () => {
   for (const [name, change] of Object.entries({
     welcome: after => { after.welcome = true; },
+    "did not finish starting": after => { delete after.started; },
     "record.focusSettings": after => { delete after.record.focusSettings.customTopics; },
     "record.habits": after => { after.record.habits = []; },
     "no record": after => { after.record = null; },
@@ -36,4 +37,22 @@ test("a seed the old build did not take is refused", () => {
   taken.keys["life-ledger-theme"] = null;
   taken.stores.media = [];
   assert.deepEqual(notSeeded(SEED, taken), ["habits", "customTopics", "life-ledger-theme", "media"]);
+});
+
+test("a blank page or one still loading has not started", () => {
+  const page = ({ elements = [], readyState = "complete", widgets = true }) => {
+    globalThis.document = { readyState, querySelector: selector => (elements.includes(selector) ? {} : null) };
+    globalThis.window = widgets ? { LifeLedgerTodayWidgets: {} } : {};
+    try { return appStarted(); } finally { delete globalThis.document; delete globalThis.window; }
+  };
+  assert.equal(page({ widgets: false }), false, "blank");
+  assert.equal(page({ elements: [".ll-android-nav"], readyState: "loading" }), false, "scripts still loading");
+  assert.equal(page({ elements: [".ll-android-nav"], widgets: false }), false, "no page scripts yet");
+  assert.equal(page({ elements: [".ll-android-nav"] }), true);
+  assert.equal(page({ elements: ["main.welcome"], readyState: "loading", widgets: false }), true);
+});
+
+test("a snapshot without a record proves nothing", () => {
+  const empty = { ...snapshot(), record: null };
+  assert.ok(compare(empty, structuredClone(empty)).includes("the snapshot has no record"));
 });

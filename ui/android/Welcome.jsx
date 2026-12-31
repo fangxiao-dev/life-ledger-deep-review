@@ -72,12 +72,13 @@ export function WelcomeIntro({ lang, onContinue, onSkip, notice }) {
   );
 }
 
-export function WelcomeStart({ lang, onStart, onImport, onBack, notice }) {
+// `progress`: what is being done right now; the buttons wait while it is shown.
+export function WelcomeStart({ lang, onStart, onImport, onBack, notice, progress }) {
   const t = copy(lang);
   return (
     <main className="welcome" lang={lang}>
       <div className="welcome-top">
-        <Button className="welcome-back" aria-label={t.back} onPress={onBack}><Glyph width={2.2}><path d="M15 18l-6-6 6-6" /></Glyph></Button>
+        <Button className="welcome-back" aria-label={t.back} onPress={onBack} isDisabled={Boolean(progress)}><Glyph width={2.2}><path d="M15 18l-6-6 6-6" /></Glyph></Button>
       </div>
       <div className="welcome-body">
         <div className="welcome-art welcome-art-small">
@@ -107,9 +108,10 @@ export function WelcomeStart({ lang, onStart, onImport, onBack, notice }) {
       </div>
       <div className="welcome-foot">
         <Notice text={notice} />
+        {progress ? <p className="welcome-progress" role="status">{progress}</p> : null}
         <Dots at={1} />
-        <Button className="welcome-button welcome-primary" onPress={onStart}>{t.start} <span aria-hidden="true">→</span></Button>
-        <Button className="welcome-button welcome-secondary" onPress={onImport}>
+        <Button className="welcome-button welcome-primary" onPress={onStart} isDisabled={Boolean(progress)}>{t.start} <span aria-hidden="true">→</span></Button>
+        <Button className="welcome-button welcome-secondary" onPress={onImport} isDisabled={Boolean(progress)}>
           <Glyph><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12" /></Glyph>
           {t.import}
         </Button>

@@ -10,7 +10,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ANDROID_TEST_ID } from "./android-manifest.mjs";
-import { barContrast, quickTileIcon, systemBarFrames, systemUiCentre, windowAppearance } from "./android-window-flags.mjs";
+import { barContrast, missingNavbar, quickTileIcon, systemBarFrames, systemUiCentre, windowAppearance } from "./android-window-flags.mjs";
 
 const ADB = process.env.ADB || join(process.env.ANDROID_HOME || "", "platform-tools", "adb");
 const APP = process.env.APP_ID || ANDROID_TEST_ID;
@@ -103,10 +103,14 @@ async function restart() {
   await ready();
 }
 
-// Started up: the page scripts ran and the native insets arrived.
+// Started up: the page scripts ran and the native insets arrived. A fresh install stops on the welcome screens,
+// which none of the checks can use: that is said at once.
 async function ready() {
-  await until("the page", () => js(`document.readyState === "complete" && !!window.__TAURI__ && !!window.LifeLedgerTodayWidgets
+  let welcome = false;
+  await until("the page", async () => (welcome = await js(`!!document.querySelector("main.welcome")`))
+    || js(`document.readyState === "complete" && !!window.__TAURI__ && !!window.LifeLedgerTodayWidgets
     && !!document.querySelector("#homeDayNote") && !!document.documentElement.style.getPropertyValue("--ll-safe-top")`), 60_000);
+  if (welcome) throw new Error("the app shows the welcome screens: finish the first run on the device first, then run this again");
   await js(`document.querySelector("[data-tc-onboard-dismiss]")?.click()`);
   await steady(() => js("[innerWidth, innerHeight, document.body.scrollHeight]"));
 }
@@ -354,9 +358,10 @@ async function hideKeyboard() {
 async function leaves(label) {
   await soon("the listener to go", () => js("!window.lifeLedgerBack"));
   await sleep(300);
+  const was = inFront();
   sh(BACK);
   await soon("the app to leave", () => !inFront());
-  expect(!inFront(), `R7: ${label}: Back on Today leaves the app`);
+  expect(was && !inFront(), `R7: ${label}: Back on Today leaves the app (in front before: ${was})`);
 }
 
 async function backOneByOne() {
@@ -649,11 +654,15 @@ const suites = {
   async R15() {
     const overlays = sh("cmd overlay list");
     for (const navbar of ["gestural", "threebutton"]) {
-      if (overlays.includes(NAVBAR + navbar)) sh(`cmd overlay enable-exclusive --category ${NAVBAR}${navbar}`);
-      else if (navbar === "gestural") {
+      const missing = missingNavbar(overlays, NAVBAR + navbar, SDK);
+      if (!missing) sh(`cmd overlay enable-exclusive --category ${NAVBAR}${navbar}`);
+      else if (missing === "fail") {
+        expect(false, `R15: not read: no ${navbar} navigation overlay in cmd overlay list`);
+        continue;
+      } else if (navbar === "gestural") {
         note("R15: gesture navigation is not on this version");
         continue;
-      }
+      } else note("R15: no three-button overlay on this version: measured in the navigation it has");
       await rotate(0);
       await restart();
       await checkInsets(`R15-${navbar}-portrait`);

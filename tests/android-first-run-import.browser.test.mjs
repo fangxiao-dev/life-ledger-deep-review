@@ -6,6 +6,7 @@ import { createBackup, importedPayload } from "../core/backup.js";
 import { BACKUP_SCHEMA_VERSION } from "../core/config.js";
 import { onFirstRun, skip, welcome, appReady, disk, record } from "./helpers/first-run-page.mjs";
 import { oldStarterBackup, OLD_IDS } from "./helpers/starter-backup.mjs";
+import { nativeBridge } from "./helpers/android-page.mjs";
 
 let files;
 before(async () => {
@@ -197,6 +198,72 @@ test("spec 5: in the app without the file bridge, import says it is unavailable"
   await notice(page, "暂时无法导入");
   assert.equal(await disk(page), null);
 }, { init: () => { window.__TAURI__ = { core: { invoke: async () => null } }; } }));
+
+// The native file bridge handing out one file, so that the import runs the way it does in the app.
+function fileBridge(base64) {
+  const bytes = atob(base64);
+  let at = 0;
+  Object.assign(window.LifeLedgerAndroidBackup, {
+    pickImport: async () => ({ uri: "file", displayName: "full.llmedia" }),
+    documentLength: async () => ({ length: bytes.length }),
+    openRead: async () => { at = 0; return { handle: 1 }; },
+    readChunk: async (handle, max) => {
+      if (at >= bytes.length) return { done: true };
+      const part = bytes.slice(at, at += max);
+      return { done: false, data: btoa(part) };
+    },
+    closeRead: async () => ({}),
+  });
+}
+const inApp = () => ({ init: `(${nativeBridge})(); (${fileBridge})(${JSON.stringify(files["j12-full.llmedia"].toString("base64"))});` });
+
+test("R3: while an import runs it says so, the buttons wait and system Back changes nothing", { skip }, () => onFirstRun(async page => {
+  await toScreen2(page);
+  await button(page, "导入备份").click();
+  await page.getByRole("alertdialog").waitFor();
+  // Holds the first photo write until released.
+  await page.evaluate(() => {
+    const read = Blob.prototype.arrayBuffer, held = new Promise(resolve => { window.release = resolve; });
+    Blob.prototype.arrayBuffer = async function () { await held; return read.call(this); };
+  });
+  await confirm(page);
+  await page.getByRole("status").filter({ hasText: "正在导入" }).waitFor();
+  for (const name of ["开始使用", "导入备份", "返回"]) assert.equal(await button(page, name).isDisabled(), true, name);
+  for (let press = 0; press < 3; press++) {
+    await page.waitForFunction(() => window.backListeners() === 1);
+    assert.equal(await page.evaluate(() => window.pressBack()), "handled");
+    await page.waitForTimeout(500); // longer than the controller waits before it calls a layer stuck
+    assert.equal(await page.getByRole("status").count(), 1);
+    assert.equal(await button(page, "开始使用").count(), 1, "still screen 2");
+  }
+  await page.evaluate(() => window.release());
+  await appReady(page);
+  assert.deepEqual(await counts(page), [3, 5, 2]);
+}, inApp));
+
+test("spec 5: a full phone while the photos are written says so, not that the file is bad, and a retry works", { skip }, () => onFirstRun(async page => {
+  await toScreen2(page);
+  await button(page, "导入备份").click();
+  await page.getByRole("alertdialog").waitFor();
+  await page.evaluate(() => {
+    const add = IDBObjectStore.prototype.add;
+    IDBObjectStore.prototype.add = function (...args) {
+      if (this.transaction.db.name !== "life-ledger-photos") return add.apply(this, args);
+      IDBObjectStore.prototype.add = add; // once
+      Object.defineProperty(this.transaction, "error", { value: new DOMException("full", "QuotaExceededError") });
+      this.transaction.abort();
+      return undefined;
+    };
+  });
+  await confirm(page);
+  await notice(page, "请腾出一些空间后再试");
+  assert.equal(await page.getByText("无法读取").count(), 0);
+  assert.deepEqual([await disk(page), await photos(page)], [null, 0]);
+  await button(page, "导入备份").click();
+  await confirm(page);
+  await appReady(page);
+  assert.deepEqual(await counts(page), [3, 5, 2]);
+}, () => ({ ...inApp(), expectErrors: true })));
 
 test("R27: the schema stays 4; a new user's first entry is exported and read back", { skip }, () => onFirstRun(async page => {
   assert.equal(BACKUP_SCHEMA_VERSION, 4);

@@ -254,3 +254,10 @@ test("the navigation keys' contrast is measured on the bar's pixels, smoothing l
   assert.ok(Math.abs(found.ratio - 4.6) < 0.05);
   assert.equal(barContrast(pixels, width, [0, 0, 0, 0]), null);
 });
+
+test("R15: from Android 10 a navigation mode that cannot be switched to fails the check, older versions note it", async () => {
+  const { missingNavbar } = await import("../scripts/android-window-flags.mjs");
+  const overlay = "com.android.internal.systemui.navbar.gestural";
+  assert.equal(missingNavbar(`[ ] ${overlay}`, overlay, 35), null);
+  for (const [list, sdk, want] of [["", 35, "fail"], ["", 29, "fail"], ["", 28, "note"]]) assert.equal(missingNavbar(list, overlay, sdk), want);
+});

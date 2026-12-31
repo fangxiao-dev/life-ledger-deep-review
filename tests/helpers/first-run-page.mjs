@@ -49,7 +49,9 @@ function probe() {
 // run(page, { errors, url, open }) on a phone page. record: the stored main record string before the first load;
 // locale: the system language; init: extra init script.
 // seed(page, arg): runs on an empty page of the same origin, before the app has ever started.
-export async function onFirstRun(run, { record, locale = "zh-CN", init, arg, seed, expectErrors = false, theme } = {}) {
+// The options may be a function, for values that exist only once the suite has started.
+export async function onFirstRun(run, options = {}) {
+  const { record, locale = "zh-CN", init, arg, seed, expectErrors = false, theme } = typeof options === "function" ? options() : options;
   const context = await browser.newContext({ viewport: { width: 412, height: 915 }, hasTouch: true, locale });
   try {
     await context.route(url => url.hostname !== "127.0.0.1", route => route.fulfill({ contentType: "text/css", body: "" }));
