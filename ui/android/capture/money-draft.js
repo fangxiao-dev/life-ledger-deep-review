@@ -30,18 +30,21 @@ export function viewValue(row, ledger, today) {
   if (only && row.values.currency && row.values.currency !== blank.currency) value.expression = "";
   if (only || !/^[A-Z]{3}$/.test(value.currency)) value.currency = blank.currency;
   value.expression = fitExpression(value.expression, value.currency); // shown and booked alike
+  // A typed rate turns one currency into the default one: under another default it says nothing.
+  if (row.values.rateBase !== blank.currency) value.rate = "";
   if (!ledger.accounts.some(account => account.id === value.accountId && !account.archived)) value.accountId = blank.accountId;
   value.catTouched = ledger.categories.some(item => item.id === value.categoryId && item.kind === value.kind && !item.archived && !item.isGroup);
   return value.catTouched ? value : withGuess({ ...value, categoryId: "" }, ledger);
 }
 
 /** patch: what the user just changed; shown: what the form showed. date: null is "use today", which takes a picked date back. */
-export function changeRow(row, patch, shown, today) {
+export function changeRow(row, patch, shown, today, base) {
   const values = { ...row.values };
   for (const key of TOUCHABLE) if (key in patch) values[key] = patch[key];
   if ("categoryId" in patch && !patch.categoryId) delete values.categoryId; // the side changed: nothing chosen
   // Kept with what was touched, because they would be worked out differently later: the currency an amount was typed
-  // in, and the side a category was picked on.
+  // in, the default currency a rate was typed for, and the side a category was picked on.
+  if ("rate" in patch) values.rateBase = base;
   if ("expression" in patch && !("currency" in patch)) values.currency = shown.currency;
   if (patch.categoryId && !("kind" in patch)) values.kind = shown.kind;
   let { date } = row;
@@ -61,7 +64,7 @@ export function moneyRules({ ledger, today, newId, commit }) {
     fresh: day => ({ recordId: newId(), date: day || today(), values: {} }),
     valid: row => typeof row?.recordId === "string" && typeof row.date === "string" && Boolean(row.values) && typeof row.values === "object",
     view,
-    change: (row, patch) => changeRow(row, patch, view(row), today()),
+    change: (row, patch) => changeRow(row, patch, view(row), today(), ledger().settings.defaultCurrency),
     // An amount, a note or a date picked by hand (today's too) is a draft; only choices are not (AM-15, I7).
     holds: row => Boolean(row.values.expression || row.values.note) || "date" in row.values,
     done: row => ledger().transactions.some(entry => entry.id === row.recordId),

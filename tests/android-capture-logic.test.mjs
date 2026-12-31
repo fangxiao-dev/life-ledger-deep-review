@@ -317,6 +317,19 @@ test("without the per-entry choice an amount typed in another currency is not bo
   assert.equal(rules.view(row).expression, "23", "back to the currency it was typed in");
 });
 
+test("a typed rate belongs to the default currency it was typed for", () => {
+  const ledger = fresh();
+  const rules = rulesFor(ledger);
+  const row = after(rules, { expression: "10" }, { currency: "USD", rate: "", expression: "10" }, { rate: "0,9" });
+  assert.equal(buildEntry(ledger, rules.view(row), { today: TODAY }).transaction.amountMinor, -900);
+  ledger.settings.defaultCurrency = "JPY";
+  const value = rules.view(row);
+  assert.deepEqual([value.expression, value.currency, value.rate], ["10", "USD", ""]);
+  assert.equal(buildEntry(ledger, value, { today: TODAY }).error, "rate", "said, not booked at the euro rate");
+  ledger.settings.defaultCurrency = "EUR";
+  assert.equal(rules.view(row).rate, "0,9");
+});
+
 test("the converted amount must still be a positive amount the ledger can count", () => {
   const ledger = fresh();
   const why = patch => buildEntry(ledger, typed(ledger, patch), { today: TODAY }).error;

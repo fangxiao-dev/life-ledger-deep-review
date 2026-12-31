@@ -76,10 +76,16 @@ const read = page => page.evaluate(() => structuredClone(window.LifeLedgerData.r
 // Types into the old sheet what `input` says, in the order a person would: note, category, the rest.
 async function oldSheet(ledger, input) {
   const { page } = web;
+  const sheet = page.locator("#moneySheetRoot");
+  const gone = () => page.locator("#moneySheetRoot.money-open").waitFor({ state: "detached" });
+  // A case that failed half way must not take the next ones with it.
+  if (await page.locator("#moneySheetRoot.money-open").count()) { await sheet.locator("button[data-close-sheet]").click(); await gone(); }
   await give(page, ledger);
   await page.locator("[data-money-add]").click();
-  const sheet = page.locator("#moneySheetRoot");
-  await sheet.locator("input[name=amount]").waitFor();
+  // Open means the amount has the focus: the sheet takes it a frame after it is drawn. Until then it is drawn but not
+  // yet seen, which Playwright fills all the same, and the late focus would send the next text into the amount.
+  // (Reproduced by delaying that frame; a slowed page alone did not show it.)
+  await page.waitForFunction(() => document.activeElement === document.querySelector("#moneySheetRoot input[name=amount]"));
   if (input.paste === undefined) await sheet.locator("input[name=amount]").fill(input.amount);
   else {
     await page.evaluate(text => navigator.clipboard.writeText(text), input.paste);
@@ -103,7 +109,7 @@ async function oldSheet(ledger, input) {
   const error = await page.evaluate(() => document.querySelector("#moneySheetRoot [data-error]")?.textContent || "");
   const saved = await read(page);
   if (error) await sheet.locator("button[data-close-sheet]").click();
-  await page.locator("#moneySheetRoot.money-open").waitFor({ state: "detached" });
+  await gone();
   return { saved, error };
 }
 

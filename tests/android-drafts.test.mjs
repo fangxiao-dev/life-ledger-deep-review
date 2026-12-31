@@ -1,7 +1,10 @@
 // The stored drafts against a small IndexedDB stand-in: clearing them. The stand-in keeps the one promise the module
 // relies on, that transactions over one store run in the order they were made (the browser tests check the real one).
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import { join } from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import { clearDrafts, draftKey, drafts } from "../ui/android/drafts.js";
 
 const rows = new Map();
@@ -45,27 +48,16 @@ test("clearing waits for the writes already sent and then takes every row", asyn
   assert.deepEqual(stored(), []);
 });
 
-test("a write or removal that comes after clearing is dropped", async () => {
-  await drafts.read("money");
-  const cleared = clearDrafts();
-  assert.equal(await drafts.put("money", { late: true }), true, "nothing to tell the user");
-  assert.equal(await cleared, true);
-  assert.equal(await drafts.put("money", { later: true }), true);
-  rows.set(draftKey("capture"), {});
-  await drafts.remove("capture");
-  assert.deepEqual(stored(), [draftKey("capture")]);
-});
-
 test("clearing again, also at once, is harmless", async () => {
   assert.deepEqual(await Promise.all([clearDrafts(), clearDrafts()]), [true, true]);
   assert.equal(await clearDrafts(), true);
   assert.deepEqual(stored(), []);
 });
 
-test("after clearing without a reload, the next read lets drafts be written again", async () => {
+test("after clearing, a new draft is stored", async () => {
   await clearDrafts();
   assert.equal(await drafts.read("money"), undefined);
-  await drafts.put("money", { n: 3 });
+  assert.equal(await drafts.put("money", { n: 3 }), true);
   assert.deepEqual(await drafts.read("money"), { n: 3 });
 });
 
@@ -84,4 +76,14 @@ test("no answer in five seconds is false, not a wait for ever", async t => {
   await cleared;
   assert.equal(answer, false);
   answering = true;
+});
+
+// What the module takes for granted: a clearing never meets a draft session, whose memory would outlive it. Only the
+// welcome page calls it today. When the clearing line's start-up step (#120) calls it too, add that file here.
+test("only the welcome page clears the drafts", () => {
+  const root = fileURLToPath(new URL("../", import.meta.url));
+  const callers = ["ui", "core"].flatMap(folder => fs.readdirSync(join(root, folder), { recursive: true })
+    .filter(name => /\.(m?js|jsx)$/.test(name)).map(name => `${folder}/${name.replaceAll("\\", "/")}`))
+    .filter(name => name !== "ui/android/drafts.js" && /\bclearDrafts\b/.test(fs.readFileSync(join(root, name), "utf8")));
+  assert.deepEqual(callers, ["ui/android/FirstRun.jsx"]);
 });
