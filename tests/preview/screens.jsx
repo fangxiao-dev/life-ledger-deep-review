@@ -1,12 +1,87 @@
 // The registry of previewable screens: add one entry per screen. Every entry except the components page
 // renders exactly one screen component exported by ui/.
-import React from "react";
+import React, { useState } from "react";
 import { WelcomeIntro, WelcomeStart } from "../../ui/android/Welcome.jsx";
+import { Pill } from "../../ui/kit/Pill.jsx";
+import { CaptureSheet } from "../../ui/android/capture/CaptureSheet.jsx";
 import { ComponentsPage } from "./ComponentsPage.jsx";
+
+// Placeholder state of the money form; ?state= picks one and opens the panel. Nothing is saved.
+const TODAY = "2026-11-25";
+const NOTE = { zh: "备注 1", en: "Note 1", de: "Notiz 1" };
+const STATES = {
+  blank: {},
+  design: { value: { expression: "4.80+7.70", categorySlug: "dining", note: true } },
+  calc: { value: { expression: "12.5+3" } },
+  category: { value: { expression: "12.34", categorySlug: "groceries", catTouched: true } },
+  foreign: { value: { expression: "12.34", currency: "USD", categorySlug: "travel" } },
+  norate: { value: { expression: "12.34", currency: "CHF" }, error: "rate" },
+  longnote: { value: { expression: "1234567.89", categorySlug: "other", longNote: true } },
+  error: { value: { expression: "5-7" }, error: "amount" },
+  saving: { value: { expression: "12.34", categorySlug: "dining", note: true }, saving: true },
+  draft: { value: { expression: "12.34", date: "2026-11-24", note: true }, draftRestored: true },
+  income: { value: { expression: "1234", kind: "income", categorySlug: "salary" } },
+  extras: { value: { expression: "12.34", currency: "USD", rate: "0.91", categorySlug: "dining", catTouched: true, note: true }, accounts: 2 },
+  accounts: { accounts: 2 },
+};
+
+function seed(lang, name) {
+  const core = globalThis.LifeLedgerLedger;
+  const book = core.normalize(null, { lang });
+  const groupOf = id => book.categories.find(item => item.id === id && item.isGroup);
+  const quick = ["dining", "groceries", "transport", "housing", "education", "health"];
+  const categories = book.categories.filter(item => !item.isGroup && !item.archived).map(item => ({
+    id: item.id, kind: item.kind, slug: item.defaultSlug, quick: item.kind === "income" ? 1 : quick.indexOf(item.defaultSlug) + 1,
+    label: core.localizedCategoryName(item, lang),
+    group: groupOf(item.parentId) ? core.localizedCategoryName(groupOf(item.parentId), lang) : "",
+  }));
+  const { categorySlug, note, longNote, ...given } = STATES[name]?.value || {};
+  const value = {
+    expression: "", kind: "expense", catTouched: false, accountId: "a1", currency: "EUR", date: TODAY, rate: "", learn: false, ...given,
+    categoryId: categories.find(item => item.slug === categorySlug)?.id || "",
+    note: longNote ? `${NOTE[lang]} `.repeat(30).trim() : note ? NOTE[lang] : "",
+  };
+  return { categories, value };
+}
+
+function CapturePreview({ t }) {
+  const lang = t.locale.slice(0, 2);
+  const query = new URLSearchParams(location.search);
+  const name = query.get("state");
+  const preset = STATES[name] || {};
+  const [{ categories, value: first }] = useState(() => seed(lang, name));
+  const [value, setValue] = useState(first);
+  const [open, setOpen] = useState(Boolean(name));
+  const [error, setError] = useState(preset.error || "");
+  const [segment, setSegment] = useState(query.get("segments") ? "money" : undefined);
+  const account = { zh: "账户", en: "Account", de: "Konto" }[lang];
+  const accounts = Array.from({ length: preset.accounts || 1 }, (_, i) => ({ id: `a${i + 1}`, label: `${account} ${i + 1}` }));
+  // The preview's "save" only clears the amount on this page.
+  const submit = () => {
+    const amount = value.expression.replace(/[.+-]$/, "");
+    if (!amount || /^0(\.0*)?$/.test(amount)) { setError("amount"); return; }
+    setError("");
+    setValue({ ...value, expression: "" });
+  };
+  return (
+    <main className="preview-page">
+      <Pill onPress={() => setOpen(true)}>{t.openSheet}</Pill>
+      <CaptureSheet open={open} onOpenChange={setOpen} segment={segment} onSegment={setSegment} lang={lang}
+        value={value} onChange={next => { setError(""); setValue(next); }} onSubmit={submit} today={TODAY}
+        categories={categories} accounts={accounts} currencies={["EUR", "CNY", "USD", "GBP", "CHF", "JPY"]} baseCurrency="EUR"
+        rate={value.currency === "USD" ? { rate: 0.92, rateDate: "2026-11-24", source: "estimate" } : null}
+        learnKey={globalThis.LifeLedgerLedger.merchantKey(value.note)} error={error} saving={preset.saving}
+        draftRestored={preset.draftRestored} extras={query.get("layout") === "more" ? "sheet" : "inline"}>
+        <p>{t.body}</p>
+      </CaptureSheet>
+    </main>
+  );
+}
 
 export const screens = [
   { id: "components", render: props => <ComponentsPage {...props} /> },
   // Screens 01 and 02: the buttons do nothing here.
   { id: "welcome-1", render: ({ t }) => <WelcomeIntro lang={t.locale.slice(0, 2)} /> },
   { id: "welcome-2", render: ({ t }) => <WelcomeStart lang={t.locale.slice(0, 2)} /> },
+  { id: "capture", render: props => <CapturePreview {...props} /> },
 ];
