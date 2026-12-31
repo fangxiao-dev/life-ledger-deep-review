@@ -1,4 +1,4 @@
-// The capture panel's money form in the shared preview: layout, keys and pickers. Nothing is wired or saved yet.
+// The capture panel's money form in the shared preview: layout, keys, sections and pickers. Nothing is wired yet.
 import assert from "node:assert/strict";
 import test from "node:test";
 import { open, settle, skip } from "./preview/harness.mjs";
@@ -54,6 +54,7 @@ async function reach(page, screen, item, what) {
 }
 
 const PICKERS = [
+  // The 17 expense categories, the five used lately listed first.
   { name: "category", trigger: page => page.locator(".ll-money-category"), items: ".kit-row", least: 17 },
   { name: "account", trigger: page => page.getByRole("button", { name: /^账户 / }), items: ".kit-row", least: 2 },
   { name: "currency", trigger: page => page.getByRole("button", { name: /^币种 / }), items: ".kit-row", least: 6 },
@@ -150,4 +151,84 @@ test("while saving, nothing can be changed or sent again", { skip }, async () =>
   assert.ok(await page.locator(".ll-money-info").evaluate(node => node.inert));
   assert.ok(await page.locator(".ll-money-status[role=status]").textContent());
   await page.close();
+});
+
+test("categories: recent first, the search finds all three names and never takes focus by itself", { skip }, async () => {
+  const { page, problems } = await show(SCREENS.portrait);
+  await page.locator(".ll-money-category").click();
+  const picker = page.locator(".ll-picker-sheet");
+  await picker.waitFor();
+  await settle(page);
+  assert.notEqual(await page.evaluate(() => document.activeElement.tagName), "INPUT");
+  const headings = picker.locator(".ll-picker-group");
+  assert.equal(await headings.first().textContent(), "最近");
+  assert.equal(await picker.locator("section:not([role])").first().locator(".kit-row").count(), 5);
+  const search = picker.getByRole("searchbox");
+  for (const query of ["超市", "groceries", "Lebensmittel"]) {
+    await search.fill(query);
+    assert.deepEqual(await picker.locator(".kit-row-title").allTextContents(), ["超市买菜"], query);
+    assert.ok(!(await headings.allTextContents()).includes("最近"), query);
+  }
+  await search.fill("zzz");
+  assert.equal(await picker.locator(".ll-picker-none").textContent(), "没有匹配的类别");
+  await search.fill("超市");
+  await picker.locator(".kit-row").click();
+  await picker.waitFor({ state: "detached" });
+  assert.match(await page.locator(".ll-money-category").textContent(), /超市买菜/);
+  // The next opening starts without a search.
+  await page.locator(".ll-money-category").click();
+  await picker.waitFor();
+  assert.equal(await picker.getByRole("searchbox").inputValue(), "");
+  assert.deepEqual(problems, []);
+  await page.close();
+});
+
+for (const where of ["keyboard, portrait", "keyboard, landscape"]) {
+  test(`with the search focused and the keyboard up every result can be pressed: ${where}`, { skip }, async () => {
+    const screen = SCREENS[where];
+    const { page } = await show(screen);
+    await page.locator(".ll-money-category").click();
+    const picker = page.locator(".ll-picker-sheet");
+    await picker.waitFor();
+    await settle(page);
+    const search = picker.getByRole("searchbox");
+    const field = await reach(page, screen, search, "search");
+    await page.mouse.click(field.x, field.y);
+    await page.keyboard.type("保险");
+    const found = picker.locator(".kit-row");
+    assert.equal(await found.count(), 2);
+    for (let i = 0; i < 2; i += 1) await reach(page, screen, found.nth(i), `result ${i}`);
+    const last = await reach(page, screen, found.nth(1), "last result");
+    await page.mouse.click(last.x, last.y);
+    await picker.waitFor({ state: "detached" });
+    await page.close();
+  });
+}
+
+test("three sections: money first; focus opens the timer instead of a section", { skip }, async () => {
+  const { page } = await show(SCREENS.portrait);
+  const tab = name => page.getByRole("tab", { name });
+  assert.equal(await tab("记一笔 €").getAttribute("aria-selected"), "true");
+  await tab("心情与习惯").click();
+  assert.equal(await page.locator(".ll-money").count(), 0);
+  await tab("记一笔 €").click();
+  assert.equal(await page.locator(".ll-money-number").textContent(), "12.34");
+  await tab("专注计时").click();
+  await page.locator(".ll-money-sheet").waitFor({ state: "detached" });
+  await page.close();
+});
+
+test("account, rate and remember are there in both layouts", { skip }, async () => {
+  for (const [query, open] of [["", null], ["&layout=more", /更多/]]) {
+    const { page } = await show(SCREENS.portrait, { query });
+    if (open) {
+      await page.getByRole("button", { name: open }).click();
+      await page.locator(".ll-picker-sheet").waitFor();
+    } else {
+      assert.equal(await page.getByRole("button", { name: /^账户 / }).count(), 1);
+    }
+    assert.equal(await page.locator(".ll-money-rate").count(), 1, query);
+    assert.equal(await page.locator(".ll-money-learn").count(), 1, query);
+    await page.close();
+  }
 });
