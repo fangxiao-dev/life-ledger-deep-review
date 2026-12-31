@@ -48,6 +48,7 @@ export function WelcomeIntro({ lang, onContinue, onSkip, notice }) {
       </div>
       <div className="welcome-body">
         <div className="welcome-art">
+          <span className="welcome-halo" aria-hidden="true"></span>
           <span className="welcome-float welcome-float-start"><span className="welcome-dot"></span>{t.moodPill}</span>
           <svg width="188" height="142" viewBox="0 0 160 120" fill="none" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M36 96h88M40 96c14-28 66-28 80 0" stroke="var(--brand-ink)" strokeWidth="1.6" />
@@ -76,7 +77,7 @@ export function WelcomeIntro({ lang, onContinue, onSkip, notice }) {
 export function WelcomeStart({ lang, onStart, onImport, onBack, notice, progress }) {
   const t = copy(lang);
   return (
-    <main className="welcome" lang={lang}>
+    <main className="welcome welcome-start" lang={lang}>
       <div className="welcome-top">
         <Button className="welcome-back" aria-label={t.back} onPress={onBack} isDisabled={Boolean(progress)}><Glyph width={2.2}><path d="M15 18l-6-6 6-6" /></Glyph></Button>
       </div>
