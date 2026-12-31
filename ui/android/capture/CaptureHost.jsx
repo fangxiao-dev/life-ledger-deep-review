@@ -1,11 +1,11 @@
 // The capture panel of the app: which section is open, what the money form's draft session holds, and what follows a
 // saved entry. It stays mounted, so a write that is still under way survives closing the panel.
-import React, { memo, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import React, { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Button } from "react-aria-components";
 import { isoDate } from "../../../core/model.js";
 import { MOTION, haptic } from "../../kit/motion.js";
 import { useLang } from "../../kit/T.jsx";
-import { readData, useData } from "../../data-store.js";
+import { dataRevision, readData, useData } from "../../data-store.js";
 import { showToast } from "../../toast-store.js";
 import { setCaptureOpener } from "../../capture-entry.js";
 import { pageState } from "../../page.js";
@@ -32,22 +32,34 @@ const today = () => isoDate(new Date());
 const words = () => moneyText[pageState.currentLang] || moneyText.en;
 const normalized = ledger => L().normalize(ledger || L().emptyLedger(), { lang: pageState.currentLang });
 
-// The ledger as the form reads it. Default categories get their ids when made: until they are stored, one result is
-// kept, so the ids do not change between two reads.
-let made = [];
+// The ledger as the form reads it. Completing it takes the whole record, so that is done once per stored one, not per
+// key. Default categories not stored yet get their ids once, also over a write that fails and is taken back: what the
+// form shows is what gets written.
+let read = {}, made = {};
 function shownLedger() {
-  const stored = readData().ledger;
-  const ledger = normalized(stored);
-  if (ledger.categories.length === (stored?.categories?.length || 0)) return ledger;
-  if (!made.length || made[0] !== stored) made = [stored, ledger];
-  return made[1];
+  const stored = readData().ledger, revision = dataRevision(), lang = pageState.currentLang;
+  if (read.lang === lang) {
+    if (read.stored === stored && read.revision === revision) return read.ledger;
+    // What was read is now the stored one (keepCategories): complete already.
+    if (stored === read.ledger && read.stored !== stored) {
+      read = { ...read, stored, revision };
+      return stored;
+    }
+  }
+  let ledger = normalized(stored);
+  if (ledger.categories.length !== (stored?.categories?.length || 0)) {
+    const kept = (stored?.categories || []).map(category => category.id).join();
+    if (made.kept !== kept) made = { kept, categories: ledger.categories };
+    ledger = { ...ledger, categories: made.categories };
+  }
+  read = { stored, revision, lang, ledger };
+  return ledger;
 }
 
 // A draft names categories by id and the default ones get theirs when first made, so they are kept before one is used.
 function keepCategories() {
-  const stored = readData().ledger;
-  if (normalized(stored).categories.length !== (stored?.categories?.length || 0)) {
-    void submit("money-setup", data => { data.ledger = normalized(data.ledger); });
+  if (shownLedger().categories.length !== (readData().ledger?.categories?.length || 0)) {
+    void submit("money-setup", data => { data.ledger = shownLedger(); });
   }
 }
 
@@ -82,17 +94,19 @@ function openMood() {
 // A closed panel is not drawn again, so it does not read the ledger on every change.
 const Panel = memo(function Panel({ session, draft, open, lang, segment, onSegment, onClose }) {
   const t = moneyText[lang] || moneyText.en;
-  if (!draft.row) return null;
+  // Nothing is drawn, and the ledger not read, while the panel still waits for its draft.
+  const ledger = draft.row && viewOf(draft).shown ? shownLedger() : null;
+  const recentIds = useMemo(() => ledger && recentCategoryIds(ledger), [ledger]);
+  if (!ledger) return null;
   const view = viewOf(draft);
-  const ledger = shownLedger();
   const { defaultCurrency, perEntryCurrency } = ledger.settings;
   const value = viewValue(draft.row, ledger, today());
   return (
-    <CaptureSheet open={open && view.shown} onOpenChange={next => { if (!next) onClose(); }} lang={lang}
+    <CaptureSheet open={open} onOpenChange={next => { if (!next) onClose(); }} lang={lang}
       segment={segment} locked={view.locked} onSegment={onSegment} onFocusTimer={() => { onClose(); openFocus(); }}
       value={value} onChange={(next, patch) => session.change(patch)} onSubmit={session.save} onError={session.fail} error={draft.error || ""}
       saving={view.saving} reading={view.reading} unread={view.unread ? { onRetry: session.retry, onDirect: session.direct } : null} direct={view.direct}
-      draftRestored={draft.restored} today={today()} categories={ledger.categories} recentIds={recentCategoryIds(ledger)}
+      draftRestored={draft.restored} today={today()} categories={ledger.categories} recentIds={recentIds}
       accounts={ledger.accounts.filter(account => !account.archived).map(account => ({ id: account.id, label: account.name }))}
       currencies={perEntryCurrency ? CURRENCIES : null} baseCurrency={defaultCurrency}
       rate={value.currency === defaultCurrency ? null : cachedRate(ledger, value.currency, value.date)}
@@ -144,7 +158,6 @@ export function CaptureHost() {
       if (open.current) return;
       const saving = session.getState().phase === "saving";
       try {
-        if (!saving) keepCategories();
         session.open(date && date < today() ? date : undefined);
         // A write under way: back to its section, whatever was asked for.
         setPanel({ open: true, segment: saving ? "money" : segment, behind });
@@ -156,6 +169,12 @@ export function CaptureHost() {
     return () => setCaptureOpener(null);
   }, [session]);
   const shown = panel.open && viewOf(draft).shown;
+  // Once the panel is on screen: the write copies the whole record.
+  useEffect(() => {
+    if (!shown) return undefined;
+    const frame = requestAnimationFrame(() => setTimeout(keepCategories));
+    return () => cancelAnimationFrame(frame);
+  }, [shown]);
   useLayoutEffect(() => (shown && panel.behind ? pushBack() : undefined), [shown, panel.behind]);
 
   return <Panel session={session} draft={draft} open={panel.open} lang={lang} segment={panel.segment}

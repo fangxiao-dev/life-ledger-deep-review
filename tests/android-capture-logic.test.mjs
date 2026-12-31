@@ -150,6 +150,21 @@ test("saving checks first, writes once per record id and reports a failed write"
   assert.deepEqual(good.calls, ["money", "money"]);
 });
 
+// A ledger whose default categories were never stored: the form made them, and their ids are what gets written.
+test("a category the form showed but nobody stored is stored with the same id", async () => {
+  const { categories, ...bare } = fresh();
+  for (const data of [{ ledger: bare }, { ledger: { ...bare, categories: [] } }, {}]) {
+    const shown = L.normalize(data.ledger || L.emptyLedger(), { lang: "zh" });
+    for (const patch of [{ categoryId: idOf(shown, "dining"), catTouched: true }, { note: "Rewe", categoryId: idOf(shown, "groceries") }]) {
+      const state = { data: structuredClone(data) };
+      const value = typed(shown, patch);
+      assert.deepEqual(await saveEntry({ submit: fakeSubmit(state).submit, ledger: shown, value, recordId: "r", today: TODAY, lang: "zh" }), { ok: true });
+      assert.equal(state.data.ledger.transactions[0].categoryId, value.categoryId);
+      assert.deepEqual(state.data.ledger.categories.map(item => item.id).sort(), shown.categories.map(item => item.id).sort(), "none made twice");
+    }
+  }
+});
+
 // The money rules of the draft session over one ledger; the row is kept as the database would, as a copy.
 const rulesFor = (ledger, ids = ["r1", "r2", "r3"]) => {
   let next = 0;
@@ -224,7 +239,20 @@ test("a restored expression is cut to the currency, so what is shown is what get
   assert.equal(stored({ expression: "4.80+7.70", currency: "JPY" }).expression, "4+7");
   ledger.settings.perEntryCurrency = false;
   ledger.settings.defaultCurrency = "JPY";
-  assert.deepEqual([stored({ expression: "9.99", currency: "EUR" }).currency, stored({ expression: "9.99" }).expression], ["JPY", "9"]);
+  assert.equal(stored({ expression: "9.99" }).expression, "9");
+});
+
+test("without the per-entry choice an amount typed in another currency is not booked as the new one", () => {
+  const ledger = fresh();
+  const rules = rulesFor(ledger);
+  const row = after(rules, { expression: "23" }, { note: "Notiz" }, { date: "2026-11-20" });
+  ledger.settings.perEntryCurrency = false;
+  ledger.settings.defaultCurrency = "JPY";
+  const value = rules.view(row);
+  assert.deepEqual([value.currency, value.expression, value.note, value.date], ["JPY", "", "Notiz", "2026-11-20"]);
+  assert.equal(rules.view(rules.change(row, { expression: "500" })).expression, "500");
+  ledger.settings.defaultCurrency = "EUR";
+  assert.equal(rules.view(row).expression, "23", "back to the currency it was typed in");
 });
 
 test("the converted amount must still be a positive amount the ledger can count", () => {

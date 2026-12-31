@@ -70,7 +70,12 @@ function CapturePreview({ t }) {
     <main className="preview-page" data-submits={submits}>
       <Pill onPress={() => setOpen(true)}>{t.openSheet}</Pill>
       <CaptureSheet open={open} onOpenChange={setOpen} segment={segment} onSegment={setSegment} onFocusTimer={() => setOpen(false)} lang={lang}
-        value={value} onChange={next => { setError(""); setValue({ ...next, date: next.date || TODAY }); }} onSubmit={submit} onError={setError} today={TODAY}
+        value={value} onChange={(next, patch) => {
+          setError("");
+          // What the draft rules work out in the app: a category or a side the user chose counts as chosen.
+          const chosen = "categoryId" in patch ? { catTouched: Boolean(patch.categoryId) } : {};
+          setValue({ ...next, date: next.date || TODAY, ...chosen, ...("kind" in patch ? { kindTouched: true } : {}) });
+        }} onSubmit={submit} onError={setError} today={TODAY}
         readClipboard={() => Promise.resolve("12,50")}
         categories={categories} recentIds={recentIds} accounts={accounts} currencies={["EUR", "CNY", "USD", "GBP", "CHF", "JPY"]} baseCurrency="EUR"
         rate={value.currency === "USD" ? { rate: 0.92, rateDate: "2026-11-24", source: "estimate" } : null}

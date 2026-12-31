@@ -75,7 +75,7 @@ export function MoneyEntry({ lang = "zh", value, onChange, onSubmit, onError, to
 
   const name = category => ledger().localizedCategoryName(category, lang) || category.name;
   const chosen = categories.find(category => category.id === value.categoryId);
-  const pick = categoryId => set({ categoryId, catTouched: true });
+  const pick = categoryId => set({ categoryId });
 
   const foreign = value.currency !== baseCurrency;
   const manual = manualRate(value.rate);
@@ -88,7 +88,7 @@ export function MoneyEntry({ lang = "zh", value, onChange, onSubmit, onError, to
       <div className="ll-money-info" inert={disabled || undefined}>
         <div className="ll-money-top">
           <Segmented label={t.kind} value={value.kind} items={[{ key: "expense", label: t.expense }, { key: "income", label: t.income }]}
-            onChange={kind => set({ kind, kindTouched: true, categoryId: "", catTouched: false, learn: false })} />
+            onChange={kind => set({ kind, categoryId: "", learn: false })} />
           <div className="ll-money-meta">
             {currencies && <Pill label={`${t.currency} ${value.currency}`} onPress={() => setPicker("currency")}>{value.currency} ▾</Pill>}
             <Pill label={`${t.date} ${day(value.date)}`} onPress={() => setPicker("date")}>{day(value.date)} ▾</Pill>

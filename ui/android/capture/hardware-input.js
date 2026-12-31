@@ -1,6 +1,7 @@
 // A physical keyboard and paste for the amount. The amount has no text field, so that the system keyboard stays down;
-// these stand in for typing into one. They work only while the focus is in this panel and outside a text field: a
-// picker or dialog over the panel holds the focus itself.
+// these stand in for typing into one. They work while this panel is the top layer, outside a text field, wherever the
+// focus is: a pressed button may be gone and the focus left on the page for a moment. A picker or dialog over the
+// panel, also one still opening or leaving, takes them away.
 import { useEffect, useRef } from "react";
 
 const TEXT_FIELD = "textarea, select, input:not([type=checkbox]), [contenteditable]:not([contenteditable='false'])";
@@ -14,9 +15,10 @@ export function useHardwareInput(form, handlers) {
   useEffect(() => {
     // The focused element when its input is the amount's, else null.
     const target = () => {
-      const node = document.activeElement;
-      const panel = form.current?.closest("[role=dialog]");
-      return latest.current.enabled && panel?.contains(node) && !node.matches(TEXT_FIELD) ? node : null;
+      const node = document.activeElement || document.body;
+      const scrim = form.current?.closest(".kit-scrim");
+      const top = scrim && !scrim.hasAttribute("data-exiting") && document.querySelectorAll(".kit-scrim, dialog[open]").length === 1;
+      return latest.current.enabled && top && !node.matches(TEXT_FIELD) ? node : null;
     };
     const keydown = event => {
       const node = target();

@@ -18,11 +18,22 @@ export const cachedRate = (ledger, currency, date) => core().cachedFxRate(ledger
 // core's quick entry falls back to "Other" (or the first leaf) exactly like the old sheet; "-1" / "+1" pick the side.
 const fallbackCategory = (ledger, kind, lang) => core().parseQuickEntry(kind === "income" ? "+1" : "-1", ledger, { lang }).draft?.categoryId || "";
 
+// A guess reads the whole ledger: kept per ledger, note and side, so that a key on the amount does not ask again.
+const guesses = new WeakMap();
+function guessed(ledger, note, side) {
+  if (!note) return ""; // nothing to go by, and asking would read the whole ledger
+  let known = guesses.get(ledger);
+  if (!known) guesses.set(ledger, known = new Map());
+  const key = `${side} ${note}`;
+  if (!known.has(key)) known.set(key, core().guessCategory(ledger, note, side, { normalized: true }).categoryId);
+  return known.get(key);
+}
+
 /** The form after its note changed. A category picked by hand stays; so does a side (expense or income) chosen by hand. */
 export function withGuess(value, ledger) {
   if (value.catTouched) return value;
-  const guess = core().guessCategory(ledger, value.note, value.kindTouched && value.kind === "income" ? 1 : -1);
-  const category = ledger.categories.find(item => item.id === guess.categoryId);
+  const id = guessed(ledger, value.note, value.kindTouched && value.kind === "income" ? 1 : -1);
+  const category = ledger.categories.find(item => item.id === id);
   const kind = value.kindTouched ? value.kind : category?.kind || "expense";
   return { ...value, kind, categoryId: category?.kind === kind ? category.id : "" };
 }
@@ -72,7 +83,9 @@ export async function saveEntry({ submit, ledger, value, recordId, today, lang }
   const result = await submit("money", data => {
     // Already there: an earlier try reached the disk and only its draft was left.
     if (data.ledger?.transactions?.some(entry => entry.id === recordId)) return;
-    const built = buildEntry(data.ledger, value, { today, lang, id: recordId });
+    // A default category not stored yet keeps the id the form showed: made again, it would not be found.
+    const short = (data.ledger?.categories?.length || 0) < ledger.categories.length;
+    const built = buildEntry(short ? { ...data.ledger, categories: ledger.categories } : data.ledger, value, { today, lang, id: recordId });
     if (!built.ok) throw new Error(built.error);
     data.ledger = built.ledger;
   });

@@ -366,6 +366,38 @@ test("a slow save: it says so, closing is all there is, and opening again return
   assert.equal(await amount(page), "0");
 }));
 
+// Aborts every write of the records (not of a draft) while window.__full is set.
+const fullDisk = () => {
+  const put = IDBObjectStore.prototype.put;
+  window.__full = true;
+  IDBObjectStore.prototype.put = function (...args) {
+    const request = put.apply(this, args);
+    if (this.name !== "drafts" && window.__full) this.transaction.abort();
+    return request;
+  };
+};
+
+test("default categories that could not be stored: the retry in the same panel saves with the one picked", { skip }, app(async page => {
+  await page.evaluate(() => window.LifeLedgerData.update(data => { delete data.ledger; }));
+  await page.evaluate(() => window.LifeLedgerStateStore.flush());
+  await page.evaluate(fullDisk);
+  await plus(page);
+  await settled(page);
+  assert.equal(await page.evaluate(() => window.LifeLedgerData.read().ledger?.categories?.length || 0), 0, "nothing was stored");
+  const chip = page.locator(".ll-money-chips .kit-pill").first();
+  const picked = await chip.textContent();
+  await chip.click();
+  await page.keyboard.type("5");
+  await page.locator("[data-money-save]").click();
+  await page.locator(".ll-money-error").waitFor();
+  await page.evaluate(() => { window.__full = false; });
+  await saveEntry(page);
+  assert.equal(await page.evaluate(() => {
+    const ledger = window.LifeLedgerData.read().ledger;
+    return window.LifeLedgerLedger.localizedCategoryName(ledger.categories.find(item => item.id === ledger.transactions[0].categoryId), "zh");
+  }), picked);
+}));
+
 test("an opening that throws says so and the next one works", { skip }, app(async page => {
   await page.evaluate(() => {
     const real = window.LifeLedgerLedger.createId;

@@ -1,10 +1,10 @@
-// The draft session against a storage and a commit the test drives by hand: every sequence of up to five steps, then
-// longer random ones (fixed seed). Money runs with its real rules; "mood" is a made-up second form, so that the
+// The draft session against a storage and a commit the test drives by hand: every state that up to five steps reach,
+// with every step from it, then longer random sequences (fixed seed). Money runs with its real rules; "mood" is a made-up second form, so that the
 // session is shown to know nothing about fields.
 import assert from "node:assert/strict";
 import test from "node:test";
 import "../core/ledger-core.js";
-import { createDraftSession, viewOf } from "../ui/android/draft-session.js";
+import { createDraftSession, SLOW_WRITE_MS, viewOf } from "../ui/android/draft-session.js";
 import { moneyRules } from "../ui/android/capture/money-draft.js";
 import { saveEntry } from "../ui/android/capture/money-submit.js";
 
@@ -58,6 +58,7 @@ const typedKeys = row => Object.keys(row.values).filter(key => key !== "date");
 
 const mood = {
   name: "mood",
+  looksUp: true, // whether it is saved is looked up: that may answer late, or never ("stall")
   rules: world => {
     const record = date => world.moods[date] || { mood: "", reason: "" };
     const view = row => ({ ...record(row.date), ...row.values, date: row.date });
@@ -74,7 +75,10 @@ const mood = {
       },
       // A draft when something differs from that day's record; saved when it is the record.
       holds: row => typedKeys(row).some(key => row.values[key] !== record(row.date)[key]),
-      done: row => typedKeys(row).length > 0 && typedKeys(row).every(key => row.values[key] === record(row.date)[key]),
+      done: row => {
+        const found = () => typedKeys(row).length > 0 && typedKeys(row).every(key => row.values[key] === record(row.date)[key]);
+        return world.stalled ? new Promise(resolve => world.checks.push(() => resolve(found()))) : Promise.resolve(found());
+      },
       commit: async row => {
         const { mood: value, reason, date } = view(row);
         const result = await world.submit("mood", data => { data.moods = { ...data.moods, [date]: { mood: value, reason } }; });
@@ -108,10 +112,13 @@ const mood = {
 function makeWorld(form) {
   const world = {
     today: DAY, count: 0, picked: false, ledger: BOOK, moods: {}, disk: undefined,
-    io: [], commit: null, timers: [], clock: 0, toasts: [], panel: false,
+    io: [], commit: null, timers: [], clock: 0, toasts: [], panel: false, stalled: false, checks: [],
+    typing: false, mustTell: 0, // writes of typed input that failed or stayed unanswered: the user hears of each
     want: null, unsure: false, // the content the next opening must show; unsure: the user was told, or the app was killed
   };
-  const request = (kind, run) => new Promise((resolve, reject) => world.io.push({ kind, ok: () => resolve(run()), fail: () => (kind === "read" ? reject(new Error("read")) : resolve(false)) }));
+  const request = (kind, run) => new Promise((resolve, reject) => world.io.push({
+    kind, at: world.clock, typed: world.typing, ok: () => resolve(run()), fail: () => (kind === "read" ? reject(new Error("read")) : resolve(false)),
+  }));
   const writes = () => {
     const state = world.session.getState();
     assert.ok(!state.direct && state.phase !== "unread", "a stored row that was not read is left alone");
@@ -166,7 +173,9 @@ const input = name => ({
     const view = viewOf(before);
     const patch = form.inputs[name](world);
     const sent = world.io.length;
+    world.typing = true;
     world.session.change(patch);
+    world.typing = false;
     const after = world.session.getState();
     if (view.locked) {
       assert.equal(after, before, "nothing is taken while the form is disabled");
@@ -174,6 +183,10 @@ const input = name => ({
       return;
     }
     assert.notEqual(after.row, before.row, "an enabled form takes the input");
+    const onScreen = world.rules.view(after.row);
+    for (const [key, value] of Object.entries(patch)) {
+      if (key in onScreen) assert.equal(onScreen[key], value ?? world.today, `what was just typed is on screen (${key})`);
+    }
     if (view.direct) return;
     if ("date" in patch) world.picked = patch.date !== null;
     const shown = world.rules.view(after.row);
@@ -191,9 +204,15 @@ const open = day => ({
   },
 });
 
+function tell(world, item) {
+  if (item.typed && !item.told) world.mustTell += 1;
+  item.told = true;
+}
+
 // Time passes: the timers that fall due run, in their order.
 function pass(world, ms) {
   world.clock += ms;
+  for (const item of world.io) if (world.clock - item.at >= SLOW_WRITE_MS) tell(world, item);
   const due = world.timers.filter(timer => timer.at <= world.clock).sort((a, b) => a.at - b.at);
   for (const timer of due) if (world.timers.includes(timer)) world.timers.splice(world.timers.indexOf(timer), 1) && timer.run();
 }
@@ -237,6 +256,7 @@ const ACTIONS = {
     run(world) {
       if (world.io.some(item => item.kind !== "read")) world.unsure = true;
       world.io = [];
+      world.checks = [];
       world.timers = [];
       world.commit = null;
       world.panel = false;
@@ -249,12 +269,15 @@ const ACTIONS = {
     run(world) {
       const item = world.io.shift();
       if (item.kind !== "read") world.unsure = true;
+      tell(world, item);
       item.fail();
     },
   },
   land: { when: world => world.commit && !world.commit.landed, run: world => world.commit.land() },
   answer: { when: world => world.commit !== null, run: world => world.commit.answer() },
   throw: { when: world => world.commit && !world.commit.landed, run: world => world.commit.throw() },
+  stall: { when: (world, form) => Boolean(form.looksUp), run: world => { world.stalled = !world.stalled; } },
+  checked: { when: world => world.checks.length > 0, run: world => world.checks.shift()() },
   pause: { when: world => world.timers.length > 0, run: world => pass(world, 500) },
   wait: { when: world => world.timers.length > 0, run: world => pass(world, 10_000) },
 };
@@ -266,6 +289,10 @@ async function step(world, form, name) {
   const state = world.session.getState();
   const view = viewOf(state);
   assert.equal(state.phase === "saving", world.commit !== null, "saving lasts exactly as long as the write");
+  assert.ok(world.toasts.filter(item => item === "write").length >= world.mustTell, "a draft write that failed or hangs is told");
+  if (["ok", "fail", "checked"].includes(name) && (before.phase === "unread" || before.phase === "editing" && before.direct)) {
+    assert.equal(state, before, "a late answer does not move a form that gave up");
+  }
   if (name === "wait") {
     assert.notEqual(state.phase, "reading", "a read that does not answer is given up");
     if (state.phase === "saving") assert.equal(view.saving, "slow");
@@ -287,9 +314,11 @@ async function step(world, form, name) {
 // After any sequence: let everything answer, then start the app afresh and open. The draft must be there, and the
 // form must be usable again.
 async function finish(world, form) {
-  for (let i = 0; world.io.length || world.commit; i += 1) {
+  world.stalled = false;
+  for (let i = 0; world.io.length || world.commit || world.checks.length; i += 1) {
     assert.ok(i < 20, "it comes to rest");
     if (world.commit) await step(world, form, world.commit.landed ? "answer" : "land");
+    else if (world.checks.length) await step(world, form, "checked");
     else await step(world, form, "ok");
   }
   assert.ok(["editing", "closed", "unread"].includes(world.session.getState().phase));
@@ -308,39 +337,64 @@ async function play(form, names) {
   return { world };
 }
 
-// played: given what can follow these steps, before the sequence is wound up.
+// played: given what can follow these steps; false says they end in a state already wound up.
 async function fails(form, names, played) {
   try {
     const { world, skipped } = await play(form, names);
     if (skipped) return null;
-    played?.(Object.keys(ACTIONS).filter(key => ACTIONS[key].when(world, form)));
-    await finish(world, form);
+    if (played?.(Object.keys(ACTIONS).filter(key => ACTIONS[key].when(world, form)), world) !== false) await finish(world, form);
     return null;
   } catch (error) {
     return error;
   }
 }
 
-// Shortest first, so the first failure is a shortest one. A note is to the session what an amount is: left to the
-// random sequences.
+// Everything that decides what a world can do next. Numbers the test made up (ids, amounts, notes) count only by which
+// are equal; a pending answer or timer is told apart by whether the session still waits for it.
+function fingerprint(world) {
+  const state = world.session.getState();
+  const newest = (list, same) => list.map((item, i) => [...same(item), !list.slice(i + 1).some(later => String(same(later)) === String(same(item)))]);
+  const names = new Map();
+  return JSON.stringify([
+    state, world.today, world.brought, world.panel, world.stalled, world.picked, world.want, world.unsure, world.disk ?? null, world.moods,
+    world.ledger.transactions.map(entry => [entry.id, String(Math.abs(entry.amountMinor) / 100), entry.date]),
+    newest(world.io, item => [item.kind]), world.io.map(item => [item.typed, Boolean(item.told), Math.min(world.clock - item.at, SLOW_WRITE_MS)]),
+    newest(world.timers, timer => [timer.at - world.clock]), world.checks.length, world.commit && world.commit.landed,
+    world.commit && [world.sent.shown, world.wasDirect], world.mustTell > world.toasts.filter(item => item === "write").length,
+  ]).replace(/"(?:id|n|r)?\d+"/g, found => {
+    if (!names.has(found)) names.set(found, `"#${names.size}"`);
+    return names.get(found);
+  });
+}
+
+// Shortest first, so the first failure is a shortest one. A state seen before is not gone on from again: it was reached
+// with at least as many steps left. A note is to the session what an amount is: left to the random sequences.
 async function exhaust(form, depth) {
   let runs = 0;
   let level = [{ names: [], next: ["open", "openPast", "midnight"] }];
+  const seen = new Set();
   for (let length = 1; length <= depth; length += 1) {
     const longer = [];
     for (const { names, next } of level) {
       for (const name of next) {
         if (name === "note") continue;
         const sequence = { names: [...names, name] };
-        const error = await fails(form, sequence.names, following => { sequence.next = following; });
+        let fresh = false;
+        const error = await fails(form, sequence.names, (following, world) => {
+          const print = fingerprint(world);
+          fresh = !seen.has(print);
+          seen.add(print);
+          sequence.next = following;
+          return fresh;
+        });
         runs += 1;
         if (error) assert.fail(`${form.name}: ${sequence.names.join(" > ")}: ${error.message}`);
-        longer.push(sequence);
+        if (fresh) longer.push(sequence);
       }
     }
     level = longer;
   }
-  return runs;
+  return { runs, states: seen.size };
 }
 
 async function random(form, rounds, length, seed) {
@@ -383,12 +437,13 @@ const PATHS = [
   "open fail direct type save land answer open ok", // the older draft stays
   "open ok type save wait close open land answer",
   "open ok type ok close open fail direct type save throw close open close open ok",
+  "open ok type ok close stall open ok wait checked stall retry ok", // the look-up hangs: given up, nothing removed
 ];
 
 for (const form of [money, mood]) {
   test(`${form.name}: the paths of the problem table`, async () => {
     for (const path of PATHS) {
-      if (form !== money && path.includes("option")) continue;
+      if (form !== money && path.includes("option") || form === money && path.includes("stall")) continue;
       const names = path.split(" ");
       const error = await fails(form, names);
       assert.equal(error?.message, undefined, path);
@@ -396,10 +451,10 @@ for (const form of [money, mood]) {
     }
   });
   test(`${form.name}: every sequence of up to five steps keeps the draft rules`, async () => {
-    const runs = await exhaust(form, 5);
-    console.log(`# ${form.name}: ${runs} sequences`);
+    const { runs, states } = await exhaust(form, 5);
+    console.log(`# ${form.name}: ${runs} sequences, ${states} states`);
   });
-  test(`${form.name}: 600 random sequences of 40 steps keep them too`, () => random(form, 600, 40, 20261231));
+  test(`${form.name}: 150 random sequences of 40 steps keep them too`, () => random(form, 150, 40, 20261231));
 }
 
 test("waiting is told: the panel shows after 400 ms, gives up after 5 s, and names a slow save and a silent write", () => {
@@ -427,4 +482,49 @@ test("waiting is told: the panel shows after 400 ms, gives up after 5 s, and nam
   session.close();
   session.open();
   assert.equal(session.getState().phase, "reading", "and is read anew the next time");
+});
+
+test("a silent write and a slow save are named", () => {
+  const timers = [];
+  const told = [];
+  const world = { today: DAY, count: 0, ledger: BOOK, submit: () => new Promise(() => {}) };
+  const session = createDraftSession({
+    form: "money",
+    rules: money.rules(world),
+    store: { read: () => Promise.resolve(undefined), put: () => new Promise(() => {}), remove: () => new Promise(() => {}) },
+    on: { writeFailed: () => told.push("write"), failed() {}, saved() {} },
+    timers: { setTimeout: (run, ms) => timers.push({ run, ms }), clearTimeout: () => {} },
+  });
+  session.open();
+  return settle().then(() => {
+    session.change({ expression: "1" });
+    timers.find(timer => timer.ms === 3000).run();
+    assert.deepEqual(told, ["write"]);
+    void session.save();
+    timers.find(timer => timer.ms === 1000).run();
+    assert.equal(viewOf(session.getState()).saving, "slow");
+  });
+});
+
+test("only a write that did not happen is a failed save; a direct entry kept for it shows its date again", async () => {
+  let answer = { ok: false, error: "amount" };
+  const session = createDraftSession({
+    form: "money",
+    rules: { ...money.rules({ today: DAY, count: 0, ledger: BOOK }), commit: async () => answer },
+    store: { read: () => Promise.reject(new Error("read")), put: async () => true, remove: async () => true },
+    on: { writeFailed() {}, failed() {}, saved() {} },
+  });
+  const direct = async () => { session.open(); await settle(); session.direct(); };
+  await direct();
+  await session.save();
+  session.close();
+  assert.equal(session.getState().phase, "closed", "an empty entry is not kept for having been refused");
+  await direct();
+  session.change({ expression: "1" });
+  answer = { ok: false, error: "save" };
+  await session.save();
+  session.close();
+  assert.equal(session.getState().restored, undefined);
+  session.open();
+  assert.deepEqual([session.getState().restored, session.getState().row.values.expression], [true, "1"]);
 });

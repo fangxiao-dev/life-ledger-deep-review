@@ -81,7 +81,7 @@ export const firstRun = {
     initBackup();
     finishPendingWipe();
     // No record: a new install, or one cleared in Settings (which reloads into here). No draft may outlive its records.
-    void clearDrafts();
+    draftsCleared = clearDrafts();
     initPhotoMemories();
     bindAndroidBack(); // the app binds it with its page events, which do not run here
     coreReady();
@@ -99,7 +99,9 @@ export function Unreadable() {
 }
 
 // Stores the first record through the one commit entry, which leaves no record behind when that fails.
+let draftsCleared; // set as the welcome page starts; answers within 5 seconds
 async function firstRecord(key, records) {
+  await draftsCleared;
   const { config } = window.LifeLedgerCore;
   const result = await submit(key, data => {
     const next = config.cloneData(records(data));
