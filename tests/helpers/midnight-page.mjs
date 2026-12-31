@@ -38,10 +38,15 @@ export function both(name, time, run, query = "mode=local") {
         localStorage.setItem("life-ledger-language", "en");
         localStorage.setItem("life-ledger-demo-dismissed-v1", "1");
         localStorage.setItem("life-ledger-ledger-onboarding-dismissed", "1");
-        // The browser's own dictation, driven by hand: say() delivers a final phrase, end() is the browser stopping.
+        // The browser's own dictation, driven by hand: say() delivers a final phrase, end() is the browser stopping,
+        // deny() is the microphone refused as in Safari, with no end event.
         window.SpeechRecognition = window.webkitSpeechRecognition = class {
-          start() { window.speech = { say: text => this.onresult({ resultIndex: 0, results: [Object.assign([{ transcript: text }], { isFinal: true })] }), end: () => this.onend() }; }
+          start() {
+            window.speech = { say: text => this.onresult({ resultIndex: 0, results: [Object.assign([{ transcript: text }], { isFinal: true })] }), end: () => this.onend(), deny: () => this.onerror({ error: "not-allowed" }) };
+            queueMicrotask(() => this.onstart?.());
+          }
           stop() { this.onend(); }
+          abort() { this.onend(); }
         };
       });
       if (mac) await page.addInitScript(({ shell, shellCss }) => {
