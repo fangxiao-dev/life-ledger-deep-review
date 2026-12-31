@@ -400,6 +400,76 @@ test("after a restore the panel keeps the restored categories and books onto the
   assert.equal(second.transactions.length, 1, "the restored record had none before this entry");
 }));
 
+// A full disk: no draft is stored, and the record's write is held while window.__full is "hold", then fails.
+const nothingStored = () => {
+  const put = IDBObjectStore.prototype.put;
+  window.__full = "hold";
+  IDBObjectStore.prototype.put = function (...args) {
+    const request = put.apply(this, args), store = this;
+    const keep = () => {
+      if (window.__full === "hold") store.get("none").onsuccess = keep;
+      else if (window.__full) store.transaction.abort();
+    };
+    if (this.name === "drafts") this.transaction.abort();
+    else keep();
+    return request;
+  };
+};
+
+test("nothing could be stored and the panel was closed during the save: opening shows what was typed", { skip }, app(async page => {
+  await page.evaluate(() => window.LifeLedgerStateStore.flush());
+  await plus(page);
+  await settled(page);
+  await page.evaluate(nothingStored);
+  await page.keyboard.type("45");
+  await note(page).fill("Notiz 1");
+  await toast(page, "草稿没能存下");
+  await page.locator("[data-money-save]").click();
+  await closePanel(page);
+  await page.evaluate(() => { window.__full = true; });
+  await toast(page, "没有存上");
+  await plus(page);
+  assert.deepEqual([await amount(page), await note(page).inputValue()], ["45", "Notiz 1"]);
+}));
+
+test("Back before a slow panel shows cancels the opening", { skip }, app(async page => {
+  await leaveDraft(page, "42");
+  await page.evaluate(holdRead);
+  await page.locator(".ll-android-nav .kit-add").click();
+  assert.equal(await page.evaluate(() => window.pressBack()), "handled");
+  await answer(page);
+  await page.waitForTimeout(800);
+  assert.equal(await sheet(page).count(), 0);
+  assert.equal(await page.evaluate(() => document.body.dataset.activeView), "today");
+  await plus(page);
+  assert.equal(await amount(page), "42");
+}));
+
+test("a draft clear that fails as the welcome page starts is tried again before the first record", { skip }, app(async page => {
+  await leaveDraft(page, "8");
+  await page.addInitScript(() => {
+    const clear = IDBObjectStore.prototype.clear;
+    IDBObjectStore.prototype.clear = function (...args) {
+      const request = clear.apply(this, args);
+      if (this.name === "drafts" && !sessionStorage.getItem("clear-failed")) {
+        sessionStorage.setItem("clear-failed", "1");
+        this.transaction.abort();
+      }
+      return request;
+    };
+  });
+  page.on("dialog", dialog => dialog.accept());
+  await page.click(".ll-android-gear");
+  await Promise.all([page.waitForEvent("load"), page.click("#settingsClearLocal")]);
+  await page.locator("main.welcome").waitFor();
+  await page.waitForTimeout(300);
+  assert.ok(await readDraft(page), "the first try failed");
+  await page.locator(".welcome-primary").click();
+  await Promise.all([page.waitForEvent("load"), page.getByRole("button", { name: /开始使用/ }).click()]);
+  await ready(page);
+  assert.equal(await readDraft(page), null);
+}));
+
 // Aborts every write of the records (not of a draft) while window.__full is set.
 const fullDisk = () => {
   const put = IDBObjectStore.prototype.put;
@@ -597,10 +667,9 @@ test("the draft storage keeps the order of calls, the old row when a write fails
     const kept = await drafts.read("money");
     const sent = drafts.put("money", { n: 4 });
     const cleared = clearDrafts();
-    const late = drafts.put("money", { n: 5 });
-    await Promise.all([sent, cleared, late]);
     const after = await drafts.read("money");
-    return { ordered, failed, kept, sent: await sent, cleared: await cleared, after: after ?? null };
+    await drafts.put("money", { n: 5 });
+    return { ordered, failed, kept, sent: await sent, cleared: await cleared, after: after ?? null, anew: await drafts.read("money") };
   });
-  assert.deepEqual(seen, { ordered: { n: 3 }, failed: false, kept: { n: 3 }, sent: true, cleared: true, after: null });
+  assert.deepEqual(seen, { ordered: { n: 3 }, failed: false, kept: { n: 3 }, sent: true, cleared: true, after: null, anew: { n: 5 } });
 }));

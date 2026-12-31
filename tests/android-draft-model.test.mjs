@@ -114,7 +114,10 @@ function makeWorld(form) {
     today: DAY, count: 0, picked: false, ledger: BOOK, moods: {}, disk: undefined,
     io: [], commit: null, timers: [], clock: 0, toasts: [], panel: false, stalled: false, checks: [],
     typing: false, mustTell: 0, // writes of typed input that failed or stayed unanswered: the user hears of each
-    want: null, unsure: false, // the content the next opening must show; unsure: the user was told, or the app was killed
+    // The content the next opening must show; unsure: the app was killed with it not yet stored, or an accepted case.
+    want: null, unsure: false,
+    // A direct input the disk did not take as a record is shown once more (refused: its content, if it has any).
+    notTaken: false, refused: null,
   };
   const request = (kind, run) => new Promise((resolve, reject) => world.io.push({
     kind, at: world.clock, typed: world.typing, ok: () => resolve(run()), fail: () => (kind === "read" ? reject(new Error("read")) : resolve(false)),
@@ -139,10 +142,16 @@ function makeWorld(form) {
         form.checkRecord(world, commit.sent);
         if (!world.wasDirect) world.want = null; // on record: the draft has done its work
       },
-      answer() { world.commit = null; resolve({ ok: commit.landed }); },
-      throw() { world.commit = null; reject(new Error("boom")); },
+      answer() { notTaken(); world.commit = null; resolve({ ok: commit.landed }); },
+      throw() { notTaken(); world.commit = null; reject(new Error("boom")); },
     };
     commit.sent = world.sent;
+    const notTaken = () => {
+      if (commit.landed || !world.wasDirect) return;
+      world.notTaken = true;
+      const shown = world.rules.view(commit.sent.row);
+      world.refused = form.draft(world, shown) ? form.content(shown) : null;
+    };
   });
   const timers = {
     setTimeout: (run, ms) => { const timer = { at: world.clock + ms, run }; world.timers.push(timer); return timer; },
@@ -155,7 +164,7 @@ function makeWorld(form) {
       on: {
         writeFailed: () => world.toasts.push("write"),
         failed: () => world.toasts.push("failed"),
-        saved: () => { world.panel = false; },
+        saved: () => { world.panel = false; world.notTaken = false; world.refused = null; },
       },
     });
   };
@@ -187,7 +196,10 @@ const input = name => ({
     for (const [key, value] of Object.entries(patch)) {
       if (key in onScreen) assert.equal(onScreen[key], value ?? world.today, `what was just typed is on screen (${key})`);
     }
-    if (view.direct) return;
+    if (view.direct) {
+      if (world.notTaken) world.refused = form.draft(world, onScreen) ? form.content(onScreen) : null;
+      return;
+    }
     if ("date" in patch) world.picked = patch.date !== null;
     const shown = world.rules.view(after.row);
     world.want = form.draft(world, shown) ? form.content(shown) : null;
@@ -253,8 +265,11 @@ const ACTIONS = {
   },
   kill: {
     when: world => world.clock > 0 || world.io.length > 0 || world.commit !== null || world.panel || world.disk !== undefined,
-    run(world) {
-      if (world.io.some(item => item.kind !== "read")) world.unsure = true;
+    run(world, form) {
+      // Only what is stored outlives it.
+      const row = world.disk && world.rules.holds(world.disk) && !form.booked(world, world.disk) ? world.disk : null;
+      if (JSON.stringify(row && form.content(world.rules.view(row))) !== JSON.stringify(world.want)) world.unsure = true;
+      [world.notTaken, world.refused] = [false, null];
       world.io = [];
       world.checks = [];
       world.timers = [];
@@ -268,7 +283,6 @@ const ACTIONS = {
     when: world => world.io.length > 0,
     run(world) {
       const item = world.io.shift();
-      if (item.kind !== "read") world.unsure = true;
       tell(world, item);
       item.fail();
     },
@@ -297,34 +311,50 @@ async function step(world, form, name) {
     assert.notEqual(state.phase, "reading", "a read that does not answer is given up");
     if (state.phase === "saving") assert.equal(view.saving, "slow");
   }
-  if (before.phase === "reading" && state.phase === "editing") {
+  // What only memory has is there at once, within the step that opens.
+  if (state.phase === "editing" && (before.phase === "reading" || ["open", "openPast", "retry"].includes(name))) {
     const shown = world.rules.view(state.row);
     world.picked = Boolean(state.restored) && "date" in state.row.values;
+    world.notTaken = false;
     if (state.restored) assert.ok(!form.booked(world, state.row), "a booked draft does not come back");
-    if (!world.unsure) {
+    if (world.refused) {
+      assert.ok(state.direct, "a direct input the disk did not take is shown once more");
+      assert.deepEqual(form.content(shown), world.refused);
+      world.refused = null;
+    } else if (!world.unsure) {
+      assert.ok(!state.direct);
       if (world.want) assert.deepEqual(form.content(shown), world.want, "what was on screen is still there");
       else {
         assert.ok(!state.restored && form.empty(shown), "nothing is left over");
         assert.equal(shown.date, world.brought || world.today, "an untouched panel shows today or the day brought");
       }
+      // Shown from memory, it is written again.
+      const onDisk = world.disk && world.rules.holds(world.disk) && !form.booked(world, world.disk) ? form.content(world.rules.view(world.disk)) : null;
+      if (JSON.stringify(onDisk) !== JSON.stringify(world.want)) assert.ok(world.io.some(item => item.kind !== "read"), "what only memory has is being stored again");
     }
   }
 }
 
-// After any sequence: let everything answer, then start the app afresh and open. The draft must be there, and the
-// form must be usable again.
+// After any sequence: let everything answer, close and open (the draft must be there), then start the app afresh and
+// open again: it must still be there, and the form usable.
 async function finish(world, form) {
   world.stalled = false;
-  for (let i = 0; world.io.length || world.commit || world.checks.length; i += 1) {
-    assert.ok(i < 20, "it comes to rest");
-    if (world.commit) await step(world, form, world.commit.landed ? "answer" : "land");
-    else if (world.checks.length) await step(world, form, "checked");
-    else await step(world, form, "ok");
-  }
+  const rest = async () => {
+    for (let i = 0; world.io.length || world.commit || world.checks.length; i += 1) {
+      assert.ok(i < 20, "it comes to rest");
+      if (world.commit) await step(world, form, world.commit.landed ? "answer" : "land");
+      else if (world.checks.length) await step(world, form, "checked");
+      else await step(world, form, "ok");
+    }
+  };
+  await rest();
   assert.ok(["editing", "closed", "unread"].includes(world.session.getState().phase));
+  if (world.panel) await step(world, form, "close");
+  await step(world, form, "open");
+  await rest();
   await step(world, form, "kill");
   await step(world, form, "open");
-  while (world.io.length) await step(world, form, "ok");
+  await rest();
   assert.equal(world.session.getState().phase, "editing");
 }
 
@@ -356,7 +386,7 @@ function fingerprint(world) {
   const newest = (list, same) => list.map((item, i) => [...same(item), !list.slice(i + 1).some(later => String(same(later)) === String(same(item)))]);
   const names = new Map();
   return JSON.stringify([
-    state, world.today, world.brought, world.panel, world.stalled, world.picked, world.want, world.unsure, world.disk ?? null, world.moods,
+    state, world.today, world.brought, world.panel, world.stalled, world.picked, world.want, world.unsure, world.notTaken, world.refused, world.disk ?? null, world.moods,
     world.ledger.transactions.map(entry => [entry.id, String(Math.abs(entry.amountMinor) / 100), entry.date]),
     newest(world.io, item => [item.kind]), world.io.map(item => [item.typed, Boolean(item.told), Math.min(world.clock - item.at, SLOW_WRITE_MS)]),
     newest(world.timers, timer => [timer.at - world.clock]), world.checks.length, world.commit && world.commit.landed,
@@ -438,6 +468,10 @@ const PATHS = [
   "open ok type save wait close open land answer",
   "open ok type ok close open fail direct type save throw close open close open ok",
   "open ok type ok close stall open ok wait checked stall retry ok", // the look-up hangs: given up, nothing removed
+  "open ok type fail close open ok", // the draft was not stored: memory is shown and stored again
+  "open ok type save close answer open ok", // the write never answered and the save failed
+  "open ok type fail save close answer open ok type fail close open ok", // a full disk: neither was stored
+  "open fail direct type save close answer open close open ok", // a refused direct entry: once more, then dropped
 ];
 
 for (const form of [money, mood]) {
@@ -526,5 +560,6 @@ test("only a write that did not happen is a failed save; a direct entry kept for
   session.close();
   assert.equal(session.getState().restored, undefined);
   session.open();
+  await settle();
   assert.deepEqual([session.getState().restored, session.getState().row.values.expression], [true, "1"]);
 });

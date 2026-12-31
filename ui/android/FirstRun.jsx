@@ -101,7 +101,9 @@ export function Unreadable() {
 // Stores the first record through the one commit entry, which leaves no record behind when that fails.
 let draftsCleared; // set as the welcome page starts; answers within 5 seconds
 async function firstRecord(key, records) {
-  await draftsCleared;
+  // A device that will not clear the old drafts gets a second try, then starts all the same: nothing may keep the app
+  // from being used.
+  if (!await draftsCleared) await clearDrafts();
   const { config } = window.LifeLedgerCore;
   const result = await submit(key, data => {
     const next = config.cloneData(records(data));

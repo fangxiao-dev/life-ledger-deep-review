@@ -767,11 +767,13 @@ async function killWhenShown(taps) {
 // "once shown" asks the narrower question, whether what could be seen survives. The frame can be a few tens of ms
 // ahead of the disk and the stop takes that long to arrive, so it does not show that an instant kill would be safe.
 async function checkDraftKill() {
-  const records = () => js("LifeLedgerData.read().ledger?.transactions.length ?? 0");
+  // null when the ledger cannot be read: that must not pass for "no record".
+  const records = () => js("LifeLedgerData.read().ledger?.transactions?.length ?? null");
   for (const [when, pause] of [["at once", ""], ["after 150ms", "sleep 0.15; "], ["after 300ms", "sleep 0.3; "], ["after 2s", "sleep 2; "], ["once shown", null]]) {
     await restart();
-    const before = await records();
     await openPanel();
+    await soon("a ledger that reads", async () => Number.isInteger(await records()));
+    const before = await records();
     const typed = `draft${when.replace(/\W/g, "")}`;
     await tap(PANEL_NOTE);
     await until("the keyboard", keyboardShown, 15_000);
@@ -788,7 +790,7 @@ async function checkDraftKill() {
     sh(`am start -W -n ${APP}/.MainActivity`);
     await ready();
     const after = await records();
-    expect(after === before, `draft ${when}: no record was added (${before} -> ${after})`);
+    expect(Number.isInteger(before) && Number.isInteger(after) && after === before, `draft ${when}: no record was added (${before} -> ${after})`);
     const stored = await drafts("readonly", "get");
     if (when === "at once") {
       note(`draft at once: not judged, the kill comes before the digits are shown and written (stored ${JSON.stringify(stored?.values ?? null)})`);

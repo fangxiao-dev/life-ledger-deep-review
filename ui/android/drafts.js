@@ -38,19 +38,12 @@ const done = () => true;
 const failed = () => false;
 const CLEAR_WAIT_MS = 5000;
 
-// Set by clearDrafts(): what is written or removed from then on is dropped, until a draft is next read (the panel was
-// opened again). So a late write never puts back what was cleared, and clearing again at a start stops nothing for good.
-let stopped = false;
-const write = work => (stopped ? Promise.resolve(true) : run("readwrite", work).then(done, failed));
 
 /** read rejects when the row cannot be read; put and remove resolve false when the device did not take them. */
 export const drafts = {
-  read: form => {
-    stopped = false;
-    return run("readonly", store => store.get(draftKey(form)));
-  },
-  put: (form, row) => write(store => store.put(row, draftKey(form))),
-  remove: form => write(store => store.delete(draftKey(form))),
+  read: form => run("readonly", store => store.get(draftKey(form))),
+  put: (form, row) => run("readwrite", store => store.put(row, draftKey(form))).then(done, failed),
+  remove: form => run("readwrite", store => store.delete(draftKey(form))).then(done, failed),
 };
 
 /**
@@ -58,8 +51,8 @@ export const drafts = {
  * sent land first (transactions over one store keep their order). Never rejects; false when the device did not do it
  * or has not answered in time. It may be called again, also at once.
  */
+// Call it only while no draft session exists: on the welcome page, or at start-up after a reload.
 export function clearDrafts() {
-  stopped = true;
   let timer;
   const late = new Promise(resolve => { timer = setTimeout(resolve, CLEAR_WAIT_MS, false); });
   return Promise.race([run("readwrite", store => store.clear()).then(done, failed), late]).finally(() => clearTimeout(timer));

@@ -7,6 +7,7 @@ import { MOTION, haptic } from "../../kit/motion.js";
 import { useLang } from "../../kit/T.jsx";
 import { dataRevision, readData, useData } from "../../data-store.js";
 import { showToast } from "../../toast-store.js";
+import { useBackLayer } from "../../back-layers.js";
 import { setCaptureOpener } from "../../capture-entry.js";
 import { pageState } from "../../page.js";
 import { switchToView } from "../../boot.js";
@@ -154,6 +155,8 @@ export function CaptureHost() {
     return () => setCaptureOpener(null);
   }, [session]);
   const shown = panel.open && viewOf(draft).shown;
+  // Back counts from the press on "+", also while the panel still waits for its draft; the sheet takes it over.
+  useBackLayer("sheet", panel.open && !shown, close);
   // Once the panel is on screen: the write copies the whole record.
   useEffect(() => {
     if (!shown) return undefined;
