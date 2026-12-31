@@ -1,7 +1,7 @@
 {
   "productName": "Life Ledger",
   "version": "2.1.2",
-  "identifier": "app.zubinli.lifeledger",
+  "identifier": "app.zubinli.lifeledger.androidtest",
   "build": {
     "beforeBuildCommand": "npm run android:prepare",
     "frontendDist": "../android-dist"
