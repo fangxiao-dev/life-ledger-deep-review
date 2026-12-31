@@ -114,39 +114,47 @@ test("AC-14: Back cancels the confirmation, returns from screen 2, and leaves th
 }, { init: `(${nativeBridge})(); (${pickingBridge})(${JSON.stringify('{"habits":[],"logs":{}}')});` }));
 
 // Every button of the foot, and the top row, stay whole and clear of the system bars.
-const hidden = page => page.evaluate(() => [...document.querySelectorAll(".welcome-foot button, .welcome-top button")].filter(node => {
+const hidden = (page, insets) => page.evaluate(({ top, bottom, left = 0, right = 0 }) => [...document.querySelectorAll(".welcome-foot button, .welcome-top button")].filter(node => {
   const box = node.getBoundingClientRect();
   const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
-  return box.top < 40 || box.bottom > innerHeight - 48 || !node.contains(hit);
-}).map(node => node.textContent || node.className));
+  return box.top < top || box.bottom > innerHeight - bottom || box.left < left || box.right > innerWidth - right || !node.contains(hit);
+}).map(node => node.textContent || node.className), insets);
+// What the native shell sets on a phone: upright with a gesture bar, and in landscape with three buttons on the side.
+const SCREENS = [
+  [412, 915, { top: 40, bottom: 48 }], [360, 800, { top: 40, bottom: 48 }],
+  [915, 412, { top: 24, bottom: 0, left: 0, right: 48 }], [780, 360, { top: 24, bottom: 0, left: 48, right: 0 }],
+];
+const phone = (page, insets) => page.evaluate(({ top, bottom, left = 0, right = 0 }) => {
+  const style = document.documentElement.style;
+  for (const [name, value] of [["--ll-safe-top", top], ["--mobile-nav-safe-bottom", bottom], ["--ll-safe-left", left], ["--ll-safe-right", right]]) style.setProperty(name, `${value}px`);
+}, insets);
 const largeText = page => page.evaluate(() => {
   const nodes = [...document.querySelectorAll(".welcome, .welcome *")];
   const sizes = nodes.map(node => parseFloat(getComputedStyle(node).fontSize));
   nodes.forEach((node, i) => { node.style.fontSize = `${sizes[i] * 1.3}px`; });
 });
 
-for (const [locale, next, importName] of [["zh-CN", "继续", "导入备份"], ["en-US", "Continue", "Import backup"], ["de-DE", "Weiter", "Sicherung importieren"]]) {
-  test(`safe areas ${locale}: the buttons stay in view with a notice and large text, 412x915 and 360x800`, { skip }, () => onFirstRun(async page => {
+for (const [locale, next, importName, theme] of [["zh-CN", "继续", "导入备份", "light"], ["en-US", "Continue", "Import backup", "dark"], ["de-DE", "Weiter", "Sicherung importieren", "light"]]) {
+  test(`safe areas ${locale} ${theme}: the buttons stay in view with a notice and large text, upright and in landscape`, { skip }, () => onFirstRun(async page => {
     await welcome(page);
-    // What the native shell sets on a phone with a status bar and a gesture bar.
-    await page.evaluate(() => {
-      document.documentElement.style.setProperty("--ll-safe-top", "40px");
-      document.documentElement.style.setProperty("--mobile-nav-safe-bottom", "48px");
-    });
-    for (const [width, height] of [[412, 915], [360, 800]]) {
+    // The display setting of the 2001002 release; the second pass below adds the system's font size on top.
+    await page.evaluate(() => { document.documentElement.dataset.fontScale = "large"; });
+    for (const [width, height, insets] of SCREENS) {
+      const at = `${width}x${height}`;
       await page.setViewportSize({ width, height });
-      assert.deepEqual(await hidden(page), [], `screen 1, ${width}`);
+      await phone(page, insets);
+      assert.deepEqual(await hidden(page, insets), [], `screen 1, ${at}`);
       await button(page, next).click();
       await button(page, importName).click(); // no file is picked: a notice appears
       await page.getByRole("alert").waitFor();
-      assert.deepEqual(await hidden(page), [], `screen 2 with notice, ${width}`);
+      assert.deepEqual(await hidden(page, insets), [], `screen 2 with notice, ${at}`);
       await largeText(page);
-      assert.deepEqual(await hidden(page), [], `screen 2, large text, ${width}`);
+      assert.deepEqual(await hidden(page, insets), [], `screen 2, system large text, ${at}`);
       await page.locator(".welcome-back").click();
       await largeText(page);
-      assert.deepEqual(await hidden(page), [], `screen 1, large text, ${width}`);
+      assert.deepEqual(await hidden(page, insets), [], `screen 1, system large text, ${at}`);
     }
-  }, { locale, init: nativeBridge }));
+  }, { locale, theme, init: nativeBridge }));
 }
 
 // ui/android/native.js starts with the script, before the first screen is chosen: its insets reach both screens.

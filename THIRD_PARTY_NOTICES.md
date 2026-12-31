@@ -23,3 +23,9 @@ The optional HEIC/HEIF browser conversion fallback bundles [heic2any](https://gi
 Copyright (c) 2020 Alex Corvi.
 
 Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the conditions in the upstream MIT License.
+
+## Plus Jakarta Sans
+
+The Android app bundles the Latin variable font of [Plus Jakarta Sans](https://github.com/tokotype/PlusJakartaSans), taken unchanged from the npm package `@fontsource-variable/plus-jakarta-sans` version 6.0.2 and distributed under the SIL Open Font License 1.1. The full license text ships next to the font (`ui/android/static/OFL.txt`).
+
+Copyright 2020 The Plus Jakarta Sans Project Authors (https://github.com/tokotype/PlusJakartaSans)

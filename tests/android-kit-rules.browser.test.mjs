@@ -126,6 +126,7 @@ test("R19: neither build takes in the preview", async () => {
 const SHELL_VARIABLES = [
   "--mobile-nav-safe-bottom", // public/pages-858.css
   "--ll-safe-top", "--ll-safe-right", "--ll-safe-left", // set by ui/android/native.js
+  "--ll-dialog-max", // ui/android/shell.css, which also reads it
 ];
 
 test("R19: screens come from ui/, and no look is hard-coded", async () => {
