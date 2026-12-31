@@ -60,3 +60,10 @@ test("dark: the old form fields keep their outline", { skip }, () => onAndroid(a
   await page.evaluate(() => document.activeElement?.blur());
   await notWorse(page, "#moneySheetRoot :is(input:not([type=checkbox]), select, .money-picker-btn)");
 }, { theme: "dark" }));
+
+test("dark: the import sheet's drop zone and later step circles keep their outline", { skip }, () => onAndroid(async page => {
+  await openTab(page, "ledger");
+  await page.locator("#ledgerView [data-money-import]").first().click();
+  await page.locator(".money-import-drop").waitFor();
+  await notWorse(page, ".money-import-drop, .money-import-step:not(.is-on)");
+}, { theme: "dark" }));
