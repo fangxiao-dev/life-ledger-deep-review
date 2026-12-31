@@ -147,30 +147,28 @@ function canPress(button) {
   for (let el = document.elementFromPoint(innerWidth / 2, innerHeight / 2); el; el = el.parentElement) if (getComputedStyle(el).position === "fixed") return false;
   return true;
 }
-// Browser dictation goes on only while its user is here and can stop it: it ends when the window loses focus or is
-// hidden, when the stop button cannot be pressed, or when its field takes no text any more. The browser's question for
-// the microphone takes the focus too; until it is answered (the start event) nothing is heard, so that does not count.
-// Call it after start(); returns the function that ends the watch.
-function endWhenAway(recognition, button, field) {
-  let listening = false, unfocused = 0;
-  const leave = () => { unwatch(); if (listening) recognition.stop(); else recognition.abort(); };
-  const blurred = () => { if (listening) leave(); };
-  const hidden = () => { if (document.hidden) leave(); };
-  const watch = setInterval(() => {
-    // Right after the answer the focus may still be on its way back; still away at the next look is away.
-    unfocused = listening && !document.hasFocus() ? unfocused + 1 : 0;
-    if (unfocused > 1 || document.hidden || field.disabled || !canPress(button)) leave();
-  }, 500);
-  function unwatch() { clearInterval(watch); window.removeEventListener("blur", blurred); document.removeEventListener("visibilitychange", hidden); }
-  window.addEventListener("blur", blurred);
-  document.addEventListener("visibilitychange", hidden);
-  recognition.onstart = () => { listening = true; };
-  return unwatch;
+// Runs one browser dictation on its button. How long it goes on is the browser's business; the app ends it only when the
+// stop button cannot be pressed. `closed` runs once: on the end event, or on an error, as Safari refuses the microphone
+// with no end event after it. Words that still arrive are taken.
+function startDictation(recognition, button, label = () => {}, closed = () => {}) {
+  let started = false, over = false, watch = 0;
+  // While Chromium still asks for the microphone a stop() may get no end event, so until the start event: abort().
+  const end = () => started ? recognition.stop() : recognition.abort();
+  const idle = () => { clearInterval(watch); button.classList.remove("is-listening"); label(); };
+  const finish = () => { if (over) return; over = true; button.recognition = null; idle(); closed(); };
+  recognition.onstart = () => { started = true; };
+  recognition.onend = finish;
+  recognition.onerror = event => { finish(); if (event.error !== "aborted") showToast(languageText("没有听清，请再试一次", "Didn't catch that — try again", "Nicht verstanden — bitte noch einmal")); };
+  recognition.start(); // a start that throws leaves nothing behind
+  // press: the user's Stop. stop: the app ends it (here and on closing the larger window), so "listening" goes at once.
+  button.recognition = { press: end, stop: () => { idle(); end(); } };
+  button.classList.add("is-listening"); label();
+  watch = setInterval(() => { if (!canPress(button)) button.recognition.stop(); }, 500);
 }
 // Daily review (user 10/27): dictation in every edition, and a larger pop-out to read and write the whole entry.
 export function dictateInto(field, button) {
   const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (button.recognition) { button.recognition.stop(); return; } // stopping is always possible, whatever became of the field
+  if (button.recognition) { button.recognition.press(); return; } // stopping is always possible, whatever became of the field
   if (!field || field.disabled) return;
   if (pageState.voiceReflection) { pageState.voiceReflection.setContext({ date: isoDate(new Date()), isToday: true, disabled: false, terms: [] }); pageState.voiceReflection.open(); voiceTarget = text => appendToField(field, text); return; }
   if (!Speech) { showToast(languageText("这个浏览器不支持语音输入，可用 Safari 或 Chrome", "This browser has no dictation — try Safari or Chrome", "Dieser Browser kann nicht diktieren — Safari oder Chrome versuchen")); return; }
@@ -186,12 +184,7 @@ export function dictateInto(field, button) {
     if (targetDay === shownDay(field)) { appendToField(field, text); return; }
     updateData(data => { const note = (getLog(targetDay).note || "").trimEnd(); data.logs[targetDay] = { ...getLog(targetDay), note: note ? `${note}\n${text.trim()}` : text.trim() }; });
   };
-  recognition.onerror = event => { if (event.error !== "aborted") showToast(languageText("没有听清，请再试一次", "Didn't catch that — try again", "Nicht verstanden — bitte noch einmal")); };
-  recognition.onend = () => { unwatch(); button.recognition = null; button.classList.remove("is-listening"); };
-  recognition.start();
-  const unwatch = endWhenAway(recognition, button, field);
-  button.recognition = recognition;
-  button.classList.add("is-listening");
+  startDictation(recognition, button);
 }
 // Month pickers jump the calendar cursor straight to a month.
 export function jumpToMonth(year, month) {
@@ -213,7 +206,6 @@ export function attachVoiceInput(field, existingButton) {
   const label = () => { button.querySelector("span").textContent = button.classList.contains("is-listening") ? languageText("正在听…点按结束", "Listening… tap to stop", "Hört zu … tippen zum Beenden") : languageText("语音输入", "Dictate", "Diktieren"); button.setAttribute("aria-label", button.querySelector("span").textContent); };
   label();
   shell.subscribe(label); // language change (the button lives as long as the page)
-  let active = null;
   button.addEventListener("click", () => {
     if (pageState.voiceReflection) {
       const write = dictationWriter(field, text => appendToField(field, text));
@@ -224,23 +216,17 @@ export function attachVoiceInput(field, existingButton) {
       return;
     }
     if (!Speech) { showToast(languageText("这个浏览器不支持语音输入，可用 Safari 或 Chrome", "This browser has no dictation — try Safari or Chrome", "Dieser Browser kann nicht diktieren — Safari oder Chrome versuchen")); return; }
-    if (active) { active.stop(); return; }
+    if (button.recognition) { button.recognition.press(); return; }
     const recognition = new Speech();
     recognition.lang = { zh: "zh-CN", de: "de-DE" }[pageState.currentLang] || "en-US";
     recognition.interimResults = false;
     recognition.continuous = true;
     recognition.onresult = event => { const text = [...event.results].slice(event.resultIndex).filter(r => r.isFinal).map(r => r[0].transcript).join(""); if (text.trim()) write(text); };
-    recognition.onerror = event => { if (event.error !== "aborted") showToast(languageText("没有听清，请再试一次", "Didn't catch that — try again", "Nicht verstanden — bitte noch einmal")); };
-    recognition.onend = () => {
-      unwatch(); active = null; button.classList.remove("is-listening"); label();
+    startDictation(recognition, button, label, () => {
       endWeekDictation();
       syncWeekReviewEmptyHint(readData().weeklyOutputs[cardWeek("reflection")] || "");
-    };
-    recognition.start();
-    const unwatch = endWhenAway(recognition, button, field);
-    active = recognition;
+    });
     const write = dictationWriter(field, text => appendToField(field, text), true);
-    button.classList.add("is-listening"); label();
   });
   if (!existingButton) field.after(button);
 }

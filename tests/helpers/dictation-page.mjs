@@ -1,5 +1,5 @@
 // The three places with browser dictation, in a real browser as the web page (Chromium) and with the Mac shell (WebKit).
-// Speech recognition, the browser's question for the microphone and the window's focus are driven by hand.
+// Speech recognition, the browser's question for the microphone and the window's focus are driven by hand. All records are fictional.
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -37,7 +37,8 @@ export function both(name, run) {
         for (const key of ["life-ledger-demo-dismissed-v1", "life-ledger-ledger-onboarding-dismissed", "life-ledger-today-cards-onboarding-dismissed"]) localStorage.setItem(key, "1");
         localStorage.setItem("life-ledger-language", "en");
         // asking: the browser's question is open and speech.answer() says yes. ended: how each dictation was ended.
-        // late: the browser still delivers the last words after stop(), with speech.last().
+        // late: the browser still delivers the last words after stop(), with speech.last(). speech.deny(): refused as in
+        // Safari, with an error and no end event.
         Object.assign(window, { asking: false, refuse: false, late: false, focused: true, ended: [] });
         document.hasFocus = () => window.focused;
         window.SpeechRecognition = window.webkitSpeechRecognition = class {
@@ -47,6 +48,7 @@ export function both(name, run) {
           stop() { window.ended.push("stop"); if (!window.late) this.onend(); }
           last(text) { this.say(text); this.onend(); }
           abort() { window.ended.push("abort"); this.onend(); }
+          deny() { this.onerror({ error: "not-allowed" }); }
         };
       });
       if (mac) await page.addInitScript(({ shell, shellCss }) => {
@@ -73,6 +75,11 @@ export const PLACES = {
 export const ended = page => page.evaluate(() => window.ended.splice(0));
 export const listening = (page, { button }) => page.locator(`${button}.is-listening`).count();
 export const press = (page, { button }) => page.locator(button).click();
+export const DAY = "2026-12-27", WEEK = "2026-W52"; // a Sunday
+export const written = page => page.evaluate(() => ({ ...Object.fromEntries(Object.entries(LifeLedgerData.read().logs).filter(([, log]) => log.note).map(([day, log]) => [day, log.note])), ...LifeLedgerData.read().weeklyOutputs }));
+// Something on top of the whole page, whichever place is dictated into: the app ends the dictation.
+export const openSettings = async page => { await page.evaluate(() => document.querySelector("#settingsButton").click()); await page.clock.fastForward(1000); };
+export const closeDialog = page => page.evaluate(() => [...document.querySelectorAll("dialog[open]")].at(-1).close());
 // The window stays visible, another one has the focus.
 export const leaveWindow = page => page.evaluate(() => { window.focused = false; window.dispatchEvent(new Event("blur")); });
 export const comeBack = page => page.evaluate(() => { window.focused = true; window.dispatchEvent(new Event("focus")); });

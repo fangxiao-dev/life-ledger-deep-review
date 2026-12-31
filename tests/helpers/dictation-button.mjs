@@ -11,8 +11,10 @@ export const scrollAway = async page => {
 
 // Puts an element of the page over the button and makes sure that a press there would hit it.
 export const cover = selector => page => page.evaluate(selector => {
-  const element = document.querySelector(selector), button = document.querySelector("#journalDictate"), box = button.getBoundingClientRect();
+  const element = document.querySelector(selector), button = document.querySelector("#journalDictate");
   element.style.cssText = "display:block;position:fixed;z-index:99999;left:0;top:0;right:auto;bottom:auto;margin:0;transform:none;width:200px;height:100px;opacity:1;visibility:visible;pointer-events:auto";
+  button.scrollIntoView({ block: "center", behavior: "instant" }); // a bar taken out of the layout moves the page
+  const box = button.getBoundingClientRect();
   const at = element.getBoundingClientRect(); // a parent with a filter moves the origin of position: fixed
   element.style.left = `${box.x - 20 - at.x}px`;
   element.style.top = `${box.y - 20 - at.y}px`;

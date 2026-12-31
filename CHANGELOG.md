@@ -21,7 +21,7 @@ All notable changes are documented here.
 - "Clear this device": behind the sample link it asks first and leads to a blank workspace. It also takes the archive of earlier undos and a copy that an early version left behind, and is finished at the next start if it was cut off. Its texts now say what stays: your photos.
 - Backup: "Undo last restore" asks first and keeps a name or photo that was changed after the restore. A restored name counts as the newest on all devices. A complete backup without a name or photo keeps the current one. In a synced edition a restore waits for a running sync, so that a late upload cannot delete again what the file brought back.
 - Settings: "Restore earlier records" can be undone including the settings, does not replace a waiting undo copy, and says so.
-- Dictation in the browser ends when you go to another window or tab, when its stop button cannot be pressed (another page, a collapsed card, something open on top) and when its field takes no text any more. "Stop" now also works after going to a future day; it did nothing there. Words the browser delivers after that are saved to the day the dictation began in, also in the larger window.
+- Dictation in the browser: "Stop" now also works after going to a future day, where it did nothing; dictation ends by itself when its stop button cannot be pressed (another page, a collapsed card, something open on top); a refused microphone no longer leaves the button on "listening" (Safari); and words that arrive after Stop are saved to the day the dictation began in, also in the larger window.
 
 ## [2.3.7] - 2026-12-31 (Mac 3.3.7)
 

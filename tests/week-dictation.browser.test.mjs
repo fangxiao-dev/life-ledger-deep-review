@@ -60,3 +60,14 @@ both("dictation going on since Sunday does not hold back a goal or a text starte
   assert.deepEqual(await goals(page), { "2026-W53": ["Monday goal"] });
   assert.deepEqual(await outputs(page), { "2026-W52": "Sunday words", "2026-W53": "Monday text goes on" });
 });
+
+both("a refused microphone lets the empty new week go again", "2026-12-27T23:58:30", async page => {
+  await openView(page, "week");
+  await openEditor(page);
+  await dictate(page).click();
+  await page.clock.fastForward("02:00");
+  assert.equal(await dictate(page).isVisible(), true, "held open while the browser listens");
+  await page.evaluate(() => speech.deny());
+  await page.clock.fastForward("02:00");
+  assert.equal(await dictate(page).isVisible(), false);
+});

@@ -60,9 +60,10 @@ export function both(name, run) {
         for (const key of ["life-ledger-demo-dismissed-v1", "life-ledger-ledger-onboarding-dismissed", "life-ledger-today-cards-onboarding-dismissed"]) localStorage.setItem(key, "1");
         localStorage.setItem("life-ledger-language", "zh");
         window.SpeechRecognition = window.webkitSpeechRecognition = class { // the browser's dictation, driven by hand
-          start() { window.speech = this; }
+          start() { window.speech = this; queueMicrotask(() => this.onstart?.()); }
           say(text) { this.onresult({ resultIndex: 0, results: [Object.assign([{ transcript: text }], { isFinal: true })] }); }
           stop() { this.onend(); }
+          abort() { this.onend(); }
         };
       });
       if (mac) await page.addInitScript(({ shell, shellCss }) => {

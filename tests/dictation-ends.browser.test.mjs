@@ -1,36 +1,39 @@
-// Browser dictation ends when its user has gone: another window (a hidden tab has a file of its own).
+// Browser dictation in the weekly reflection and the larger window ends when its stop button goes.
 import assert from "node:assert/strict";
-import { PLACES, both, comeBack, ended, leaveWindow, listening, press, setHidden } from "./helpers/dictation-page.mjs";
+import { DAY, PLACES, both, ended, listening, openView, press, written } from "./helpers/dictation-page.mjs";
 
-for (const [name, place] of Object.entries(PLACES)) {
-  both(`${name}: it ends when another window gets the focus, although the page stays visible`, async page => {
+both("the weekly dictation ends with another page, with its collapsed card and behind Settings", async page => {
+  const place = PLACES["the weekly reflection"];
+  for (const [name, leave] of [
+    ["another page", () => openView(page, "today")],
+    ["collapsed", () => page.locator('[data-module="review"] .module-collapse-toggle').click()],
+    ["Settings", () => page.evaluate(() => document.querySelector("#settingsButton").click())],
+  ]) {
     await place.open(page);
     await press(page, place);
-    await page.clock.fastForward(3000);
-    assert.equal(await listening(page, place), 1, "goes on while the user is here");
-    await leaveWindow(page);
-    assert.deepEqual([await ended(page), await listening(page, place)], [["stop"], 0]);
-    // Nothing of it is left: the next blur and hidden tab find no dictation to end.
-    await comeBack(page);
-    await leaveWindow(page);
-    await setHidden(page, true);
-    await page.clock.fastForward(3000);
-    assert.deepEqual(await ended(page), []);
-  });
+    await leave();
+    await page.clock.fastForward(1000);
+    assert.deepEqual([await ended(page), await listening(page, place)], [["stop"], 0], name);
+    if (name === "collapsed") await page.locator('[data-module="review"] .module-collapse-toggle').click();
+  }
+});
 
-  both(`${name}: the browser's question for the microphone does not end it, leaving afterwards does`, async page => {
-    await place.open(page);
-    await page.evaluate(() => { window.asking = true; });
-    await press(page, place);
-    await leaveWindow(page); // the question has the focus
-    await page.clock.fastForward(20000);
-    assert.deepEqual([await ended(page), await listening(page, place)], [[], 1], "while the question is open");
-    await page.evaluate(() => window.speech.answer());
-    await page.clock.fastForward(500); // the focus comes back a moment after the answer
-    await comeBack(page);
-    await page.clock.fastForward(3000);
-    assert.deepEqual([await ended(page), await listening(page, place)], [[], 1], "after the answer");
-    await leaveWindow(page);
-    assert.deepEqual(await ended(page), ["stop"]);
-  });
-}
+for (const [how, close] of [
+  ["Done", page => page.locator("#journalPopoutDone").click()],
+  ["a close from outside, as by the Mac menu", page => page.evaluate(() => document.querySelector("#journalPopout").close())],
+]) both(`closing the larger window with ${how} ends its dictation`, async page => {
+  const place = PLACES["its larger window"];
+  await place.open(page);
+  await page.evaluate(() => { window.late = true; });
+  await press(page, place);
+  await page.evaluate(() => window.speech.say("Example words"));
+  // Looked at in the close event itself, after the window's own handler: not after the next tick of the timer.
+  await page.evaluate(() => document.querySelector("#journalPopout").addEventListener("close", () => { window.atClose = [[...window.ended], document.querySelector("#journalPopoutDictate").matches(".is-listening")]; }));
+  await close(page);
+  await page.waitForFunction(() => window.atClose);
+  assert.deepEqual(await page.evaluate(() => window.atClose), [["stop"], false], "at once, before the browser is done");
+  assert.deepEqual(await ended(page), ["stop"]);
+  await page.clock.fastForward(3000);
+  assert.deepEqual(await ended(page), [], "no timer");
+  assert.deepEqual(await written(page), { [DAY]: "Example words" });
+});
