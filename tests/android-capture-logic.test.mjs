@@ -7,7 +7,7 @@ import "../core/ledger-core.js";
 import "../public/bank-import.js";
 import { moneySource } from "./helpers/app-source.mjs";
 import { categorySections, quickCategories, recentCategoryIds } from "../ui/android/capture/categories.js";
-import { buildEntry, saveEntry, withGuess } from "../ui/android/capture/money-submit.js";
+import { buildEntry, completeLedger, saveEntry, withGuess } from "../ui/android/capture/money-submit.js";
 import { blankValue, moneyRules } from "../ui/android/capture/money-draft.js";
 import { afterEntry, catchUp } from "../ui/android/capture/after-entry.js";
 
@@ -154,15 +154,77 @@ test("saving checks first, writes once per record id and reports a failed write"
 test("a category the form showed but nobody stored is stored with the same id", async () => {
   const { categories, ...bare } = fresh();
   for (const data of [{ ledger: bare }, { ledger: { ...bare, categories: [] } }, {}]) {
-    const shown = L.normalize(data.ledger || L.emptyLedger(), { lang: "zh" });
+    const shown = completeLedger(data.ledger, "zh");
     for (const patch of [{ categoryId: idOf(shown, "dining"), catTouched: true }, { note: "Rewe", categoryId: idOf(shown, "groceries") }]) {
       const state = { data: structuredClone(data) };
       const value = typed(shown, patch);
-      assert.deepEqual(await saveEntry({ submit: fakeSubmit(state).submit, ledger: shown, value, recordId: "r", today: TODAY, lang: "zh" }), { ok: true });
+      const save = submit => saveEntry({ submit, ledger: shown, value, recordId: "r", today: TODAY, lang: "zh" });
+      assert.deepEqual(await save(fakeSubmit(state, { fail: true }).submit), { ok: false, error: "save" });
+      assert.deepEqual(await save(fakeSubmit(state).submit), { ok: true }, "the retry, with the same ids");
       assert.equal(state.data.ledger.transactions[0].categoryId, value.categoryId);
       assert.deepEqual(state.data.ledger.categories.map(item => item.id).sort(), shown.categories.map(item => item.id).sort(), "none made twice");
     }
   }
+});
+
+// A ledger as an older version or a backup has it: some default categories are not there yet.
+function lacking(slugs, patch = {}) {
+  const full = fresh();
+  return {
+    ...full,
+    categories: full.categories.filter(item => !slugs.includes(item.defaultSlug)).map(item => ({ ...item, ...patch[item.defaultSlug] })),
+    meta: { ...full.meta, supplementedSlugs: (full.meta.supplementedSlugs || []).filter(slug => !slugs.includes(slug)) },
+  };
+}
+const bySlug = ledger => Object.fromEntries(ledger.categories.map(item => [item.defaultSlug, item.id]));
+
+test("a missing default category gets the same id every time; what is stored is the ledger's own", () => {
+  const before = lacking(["pets", "travel"]);
+  const first = completeLedger(before, "zh");
+  assert.deepEqual(bySlug(completeLedger(structuredClone(before), "zh")), bySlug(first));
+  assert.deepEqual(bySlug(completeLedger(before, "de")), bySlug(first), "also after a change of language");
+  // A backup with the same category ids, renamed and archived since: it keeps every field of its own.
+  const restored = { ...before, categories: before.categories.map(item => item.defaultSlug === "dining" ? { ...item, name: "Name 1", nameZh: "名称 1" }
+    : item.defaultSlug === "health" ? { ...item, archived: true } : item) };
+  const after = completeLedger(restored, "zh");
+  for (const category of restored.categories) assert.deepEqual(after.categories.find(item => item.id === category.id), category);
+  assert.deepEqual([bySlug(after).pets, bySlug(after).travel], [bySlug(first).pets, bySlug(first).travel]);
+  assert.equal(after.categories.length, restored.categories.length + 2);
+});
+
+test("leaves filed under a group made just now point at that group, and it keeps its id", () => {
+  const full = fresh();
+  const flat = {
+    ...full,
+    categories: full.categories.filter(item => !item.isGroup).map(item => ({ ...item, parentId: "" })),
+    meta: { ...full.meta, categoryGroupsV1: false, categoryGroupsV2: false },
+  };
+  const first = completeLedger(flat, "zh");
+  const groups = first.categories.filter(item => item.isGroup).map(item => item.id);
+  const filed = first.categories.filter(item => item.parentId);
+  assert.ok(groups.length && filed.length);
+  for (const leaf of filed) assert.ok(groups.includes(leaf.parentId), leaf.defaultSlug);
+  assert.deepEqual(completeLedger(structuredClone(flat), "zh").categories.map(item => [item.id, item.parentId]), first.categories.map(item => [item.id, item.parentId]));
+});
+
+test("an entry written before and after a restore goes onto the record as it then is", async () => {
+  const state = { data: { ledger: lacking(["pets"]) } };
+  const book = async (ledger, recordId, meanwhile = () => {}) => {
+    const shown = completeLedger(ledger, "zh");
+    meanwhile();
+    const value = typed(shown, { categoryId: idOf(shown, "pets"), catTouched: true });
+    assert.deepEqual(await saveEntry({ submit: fakeSubmit(state).submit, ledger: shown, value, recordId, today: TODAY, lang: "zh" }), { ok: true });
+    return value.categoryId;
+  };
+  const first = await book(state.data.ledger, "one");
+  state.data = { ledger: lacking(["pets"], { dining: { name: "Name 1", nameZh: "名称 1" } }) };
+  const restored = structuredClone(state.data.ledger.categories);
+  assert.equal(await book(state.data.ledger, "two"), first);
+  for (const category of restored) assert.deepEqual(state.data.ledger.categories.find(item => item.id === category.id), category);
+  // Changed between what the form read and the write: the write starts from the record, not from the form's copy.
+  state.data = { ledger: lacking(["pets"]) };
+  await book(state.data.ledger, "three", () => { state.data.ledger.categories.find(item => item.defaultSlug === "health").name = "Name 2"; });
+  assert.equal(state.data.ledger.categories.find(item => item.defaultSlug === "health").name, "Name 2");
 });
 
 // The money rules of the draft session over one ledger; the row is kept as the database would, as a copy.

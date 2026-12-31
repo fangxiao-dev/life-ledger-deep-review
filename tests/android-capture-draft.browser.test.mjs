@@ -366,6 +366,40 @@ test("a slow save: it says so, closing is all there is, and opening again return
   assert.equal(await amount(page), "0");
 }));
 
+// A restore in the app replaces the record without a reload. What the form made for the record before must not come
+// back with it: only the ids of default categories the new one still lacks are used again.
+test("after a restore the panel keeps the restored categories and books onto them", { skip }, app(async page => {
+  // A record as a backup has it: all default categories but two, which are supplemented when it is used.
+  const lacking = await page.evaluate(() => {
+    const L = window.LifeLedgerLedger, full = L.normalize(null, { lang: "zh" }), gone = ["pets", "travel"];
+    return { ...full, categories: full.categories.filter(item => !gone.includes(item.defaultSlug)),
+      meta: { ...full.meta, supplementedSlugs: (full.meta.supplementedSlugs || []).filter(slug => !gone.includes(slug)) } };
+  });
+  const put = ledger => page.evaluate(async value => {
+    window.LifeLedgerData.update(data => { data.ledger = value; });
+    await window.LifeLedgerStateStore.flush();
+  }, ledger);
+  const stored = () => page.evaluate(() => window.LifeLedgerData.read().ledger);
+  const bookOne = async () => {
+    await plus(page);
+    await settled(page);
+    await page.keyboard.type("5");
+    await saveEntry(page);
+  };
+  await put(lacking);
+  await bookOne();
+  const first = await stored();
+  const restored = { ...lacking, categories: lacking.categories.map(item => item.defaultSlug === "dining" ? { ...item, name: "Name 1", nameZh: "名称 1" }
+    : item.defaultSlug === "health" ? { ...item, archived: true } : item) };
+  await put(restored);
+  await bookOne();
+  const second = await stored();
+  for (const category of restored.categories) assert.deepEqual(second.categories.find(item => item.id === category.id), category);
+  const made = ledger => ["pets", "travel"].map(slug => ledger.categories.find(item => item.defaultSlug === slug)?.id);
+  assert.deepEqual(made(second), made(first));
+  assert.equal(second.transactions.length, 1, "the restored record had none before this entry");
+}));
+
 // Aborts every write of the records (not of a draft) while window.__full is set.
 const fullDisk = () => {
   const put = IDBObjectStore.prototype.put;

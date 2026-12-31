@@ -24,42 +24,27 @@ import { recentCategoryIds } from "./categories.js";
 import { pushBack } from "./behind.js";
 import { afterEntry } from "./after-entry.js";
 import { moneyRules, viewValue } from "./money-draft.js";
-import { cachedRate, saveEntry } from "./money-submit.js";
+import { cachedRate, completeLedger, saveEntry } from "./money-submit.js";
 import { moneyText } from "./money-text.js";
 
 const L = () => globalThis.LifeLedgerLedger;
 const today = () => isoDate(new Date());
 const words = () => moneyText[pageState.currentLang] || moneyText.en;
-const normalized = ledger => L().normalize(ledger || L().emptyLedger(), { lang: pageState.currentLang });
 
-// The ledger as the form reads it. Completing it takes the whole record, so that is done once per stored one, not per
-// key. Default categories not stored yet get their ids once, also over a write that fails and is taken back: what the
-// form shows is what gets written.
-let read = {}, made = {};
+// The ledger as the form reads it. Completing it takes the whole record, so that is done once per stored one, not per key.
+let read = {};
 function shownLedger() {
   const stored = readData().ledger, revision = dataRevision(), lang = pageState.currentLang;
-  if (read.lang === lang) {
-    if (read.stored === stored && read.revision === revision) return read.ledger;
-    // What was read is now the stored one (keepCategories): complete already.
-    if (stored === read.ledger && read.stored !== stored) {
-      read = { ...read, stored, revision };
-      return stored;
-    }
+  if (read.stored !== stored || read.revision !== revision || read.lang !== lang) {
+    read = { stored, revision, lang, ledger: completeLedger(stored, lang) };
   }
-  let ledger = normalized(stored);
-  if (ledger.categories.length !== (stored?.categories?.length || 0)) {
-    const kept = (stored?.categories || []).map(category => category.id).join();
-    if (made.kept !== kept) made = { kept, categories: ledger.categories };
-    ledger = { ...ledger, categories: made.categories };
-  }
-  read = { stored, revision, lang, ledger };
-  return ledger;
+  return read.ledger;
 }
 
 // A draft names categories by id and the default ones get theirs when first made, so they are kept before one is used.
 function keepCategories() {
   if (shownLedger().categories.length !== (readData().ledger?.categories?.length || 0)) {
-    void submit("money-setup", data => { data.ledger = shownLedger(); });
+    void submit("money-setup", data => { data.ledger = completeLedger(data.ledger, pageState.currentLang); });
   }
 }
 

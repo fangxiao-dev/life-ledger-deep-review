@@ -1,5 +1,6 @@
 // Controlled bottom sheet: React Aria traps focus, returns it to the trigger and closes on Escape or outside press.
 // The handle and title are the drag zone; tapping the handle also closes.
+// Anything shown over the Android entry panel needs the class kit-scrim, or a physical keyboard types into the amount.
 import React, { useEffect, useLayoutEffect, useRef } from "react";
 import { Button, Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { animate as play } from "motion/mini";
