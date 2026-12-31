@@ -31,8 +31,13 @@ for (const [how, close] of [
   await page.evaluate(() => document.querySelector("#journalPopout").addEventListener("close", () => { window.atClose = [[...window.ended], document.querySelector("#journalPopoutDictate").matches(".is-listening")]; }));
   await close(page);
   await page.waitForFunction(() => window.atClose);
-  assert.deepEqual(await page.evaluate(() => window.atClose), [["stop"], false], "at once, before the browser is done");
-  assert.deepEqual(await ended(page), ["stop"]);
+  // Ended by stop, never abort. Twice when the half-second check falls between the closing of the window and its close
+  // event; browsers ignore the second call.
+  const byStop = /^stop(,stop)?$/;
+  const [atClose, listening] = await page.evaluate(() => window.atClose);
+  assert.match(atClose.join(), byStop, "at once, before the browser is done");
+  assert.equal(listening, false, "no longer listening at once");
+  assert.match((await ended(page)).join(), byStop);
   await page.clock.fastForward(3000);
   assert.deepEqual(await ended(page), [], "no timer");
   assert.deepEqual(await written(page), { [DAY]: "Example words" });
