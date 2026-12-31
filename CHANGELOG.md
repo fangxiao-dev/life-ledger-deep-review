@@ -4,7 +4,7 @@ All notable changes are documented here.
 
 ## [Unreleased]
 
-- Dictation in the browser: "Stop" now also works after going to a future day, where it did nothing; dictation ends by itself when its stop button cannot be pressed (another page, a collapsed card, something open on top); a refused microphone no longer leaves the button on "listening" (Safari); and words that arrive after Stop are saved to the day the dictation began in, also in the larger window.
+- Dictation in the browser: "Stop" now also works after going to a future day, where it did nothing; dictation ends by itself when its stop button cannot be pressed (another page, a collapsed card, something open on top); a refused microphone no longer leaves the button on "listening" (Safari); a start that fails can be tried again; and words that arrive after Stop are saved to the day the dictation began in, also in the larger window.
 - Journal, calendar layout: the note you are writing keeps its cursor and an unfinished word when the page is drawn again, for example after a sync. What arrived in the meantime is shown as soon as you leave the field.
 - Review: a monthly reflection written over the end of the month stays in its month, and a month you opened yourself is not changed at midnight any more (except the month that just ended, when you choose it in the first minute after midnight).
 - Yesterday, chosen right after midnight, stays chosen. In the hosted edition, Quick record pressed right after midnight belongs to the new day when Today showed the current day.

@@ -32,7 +32,7 @@ export const check = (situations, listeningAfter) => async page => {
     assert.equal(await listening.count(), listeningAfter, name);
     await page.evaluate(() => {
       document.body.style.paddingBottom = "";
-      for (const covering of ["#toast", ".sidebar", ".topbar", ".tc-edit-toggle", ".nav-more-sheet"]) document.querySelector(covering).removeAttribute("style");
+      for (const covering of ["#toast", ".sidebar", ".topbar", ".tc-edit-toggle", ".tc-bar", ".nav-more-sheet"]) document.querySelector(covering).removeAttribute("style");
       if (document.querySelector(".nav-more-sheet button")) document.querySelector(".nav-more").click();
       document.querySelector("#toast").classList.remove("show");
       document.querySelector("#journalDictate.is-listening")?.click();
