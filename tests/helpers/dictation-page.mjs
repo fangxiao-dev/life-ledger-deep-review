@@ -37,13 +37,15 @@ export function both(name, run) {
         for (const key of ["life-ledger-demo-dismissed-v1", "life-ledger-ledger-onboarding-dismissed", "life-ledger-today-cards-onboarding-dismissed"]) localStorage.setItem(key, "1");
         localStorage.setItem("life-ledger-language", "en");
         // asking: the browser's question is open and speech.answer() says yes. ended: how each dictation was ended.
-        Object.assign(window, { asking: false, refuse: false, focused: true, ended: [] });
+        // late: the browser still delivers the last words after stop(), with speech.last().
+        Object.assign(window, { asking: false, refuse: false, late: false, focused: true, ended: [] });
         document.hasFocus = () => window.focused;
         window.SpeechRecognition = window.webkitSpeechRecognition = class {
           start() { if (window.refuse) throw new Error("start refused"); window.speech = this; if (!window.asking) this.answer(); }
           answer() { queueMicrotask(() => this.onstart?.()); }
           say(text) { this.onresult({ resultIndex: 0, results: [Object.assign([{ transcript: text }], { isFinal: true })] }); }
-          stop() { window.ended.push("stop"); this.onend(); }
+          stop() { window.ended.push("stop"); if (!window.late) this.onend(); }
+          last(text) { this.say(text); this.onend(); }
           abort() { window.ended.push("abort"); this.onend(); }
         };
       });
