@@ -53,20 +53,22 @@ function CapturePreview({ t }) {
   const [open, setOpen] = useState(Boolean(name));
   const [error, setError] = useState(preset.error || "");
   const [segment, setSegment] = useState("money");
+  const [submits, setSubmits] = useState(0); // for the browser test
   const account = { zh: "账户", en: "Account", de: "Konto" }[lang];
   const accounts = Array.from({ length: preset.accounts || 1 }, (_, i) => ({ id: `a${i + 1}`, label: `${account} ${i + 1}` }));
   // The preview's "save" only clears the amount on this page.
   const submit = () => {
+    setSubmits(count => count + 1);
     const amount = value.expression.replace(/[.+-]$/, "");
     if (!amount || /^0(\.0*)?$/.test(amount)) { setError("amount"); return; }
     setError("");
     setValue({ ...value, expression: "" });
   };
   return (
-    <main className="preview-page">
+    <main className="preview-page" data-submits={submits}>
       <Pill onPress={() => setOpen(true)}>{t.openSheet}</Pill>
       <CaptureSheet open={open} onOpenChange={setOpen} segment={segment} onSegment={setSegment} onFocusTimer={() => setOpen(false)} lang={lang}
-        value={value} onChange={next => { setError(""); setValue(next); }} onSubmit={submit} today={TODAY}
+        value={value} onChange={next => { setError(""); setValue(next); }} onSubmit={submit} onError={setError} today={TODAY}
         categories={categories} recentIds={recentIds} accounts={accounts} currencies={["EUR", "CNY", "USD", "GBP", "CHF", "JPY"]} baseCurrency="EUR"
         rate={value.currency === "USD" ? { rate: 0.92, rateDate: "2026-11-24", source: "estimate" } : null}
         learnKey={globalThis.LifeLedgerLedger.merchantKey(value.note)} error={error} saving={preset.saving}

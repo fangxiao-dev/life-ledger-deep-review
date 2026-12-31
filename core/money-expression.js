@@ -53,6 +53,17 @@ export function evaluateExpression(expression, currency) {
   return minor > 0 ? { ok: true, minor } : { ok: false, reason: "not-positive" };
 }
 
+// A pasted amount, read as the old entry sheet reads its field (parseMoneyInput: "1.239" is 1239 in every language).
+// The expression it becomes, or null: not an amount above zero, too long, or decimals the currency does not have.
+export function pasteAmount(text, currency) {
+  const minor = globalThis.LifeLedgerLedger.parseMoneyInput(text);
+  if (minor === null) return null;
+  const cents = minor % 100;
+  const whole = String((minor - cents) / 100);
+  const expression = cents ? `${whole}.${String(cents).padStart(2, "0")}` : whole;
+  return whole.length <= MAX_WHOLE && fitExpression(expression, currency) === expression ? expression : null;
+}
+
 export function formatExpression(expression, lang, currency) {
   const text = fitExpression(expression, currency).replace(/[+-]/g, sign => (sign === "+" ? " + " : " − ")).trimEnd();
   return String(lang).startsWith("de") ? text.replaceAll(".", ",") : text;

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import "../core/ledger-core.js";
-import { currencyDecimals, evaluateExpression, fitExpression, formatExpression, pressKey } from "../core/money-expression.js";
+import { currencyDecimals, evaluateExpression, fitExpression, formatExpression, pasteAmount, pressKey } from "../core/money-expression.js";
 
 // Keys as the keypad sends them; "00" and "back" are written as "d" and "<" to keep the cases short.
 const type = (keys, currency = "EUR", from = "") =>
@@ -52,6 +52,15 @@ test("a change of currency keeps only what the new one can show, and for good", 
   assert.equal(fitExpression("1.239+2.5", "EUR"), "1.23+2.5");
   assert.equal(fitExpression("4.", "JPY"), "4");
   assert.equal(fitExpression("nonsense", "EUR"), "");
+});
+
+test("a pasted amount is read like the old sheet's field, then held to the currency", () => {
+  const read = [["1.239", "1239"], ["1,239", "1239"], ["1.239,50", "1239.50"], ["1,239.50", "1239.50"], ["12,5", "12.50"], ["€ 12,50", "12.50"],
+    ["12,50 EUR", "12.50"], ["5,123,000", "5123000"], ["007", "7"], ["1 239,50\n", "1239.50"], ["0,05", "0.05"]];
+  for (const [text, expression] of read) assert.equal(pasteAmount(text, "EUR"), expression, text);
+  for (const text of ["-5", "+5", "0", "", "abc", "1.2345", "1.234.56", "31.10.2026", "4+5", "12345678901234"]) assert.equal(pasteAmount(text, "EUR"), null, text);
+  assert.equal(pasteAmount("1.239", "JPY"), "1239");
+  assert.equal(pasteAmount("12,50", "JPY"), null, "yen has no decimals: refused, not cut");
 });
 
 test("the 00 key follows the digit rules", () => {

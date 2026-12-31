@@ -6,13 +6,14 @@ import React, { useLayoutEffect, useRef, useState } from "react";
 import { Button } from "react-aria-components";
 import { Pill } from "../../kit/Pill.jsx";
 import { animate } from "../../kit/motion.js";
-import { currencyDecimals, evaluateExpression, fitExpression, formatExpression } from "../../../core/money-expression.js";
+import { currencyDecimals, evaluateExpression, fitExpression, formatExpression, pasteAmount, pressKey } from "../../../core/money-expression.js";
 import { CalcKeypad } from "../shared/CalcKeypad.jsx";
 import { Segmented } from "../shared/Segmented.jsx";
 import { CategoryPicker, DatePicker, OptionPicker } from "./Pickers.jsx";
 import { EntryExtras } from "./EntryExtras.jsx";
 import { quickCategories } from "./categories.js";
 import { manualRate } from "./money-submit.js";
+import { useHardwareInput } from "./hardware-input.js";
 import { moneyText } from "./money-text.js";
 import "./capture.css";
 
@@ -24,8 +25,9 @@ const symbolOf = (currency, locale) => new Intl.NumberFormat(locale, { style: "c
 // categories: the ledger's own.  recentIds: used lately, newest first.  accounts: [{id, label}].
 // currencies: codes, or null when an entry cannot choose one.  rate: the cached {rate, rateDate, source} for this currency and date, or null.
 // learnKey: what "remember" would be stored under, or "".  error: "" | "amount" | "date" | "category" | "rate" | "save".
+// onError("amount"): a paste that is no amount; the value stays.
 // extras: the EntryExtras layout, "sheet" (behind "More", the default until decided) or "inline".
-export function MoneyEntry({ lang = "zh", value, onChange, onSubmit, today, categories, recentIds = [], accounts, currencies, baseCurrency,
+export function MoneyEntry({ lang = "zh", value, onChange, onSubmit, onError, today, categories, recentIds = [], accounts, currencies, baseCurrency,
   rate = null, learnKey = "", error = "", saving = false, draftRestored = false, extras = "sheet" }) {
   const t = moneyText[lang] || moneyText.en;
   const [picker, setPicker] = useState("");
@@ -47,6 +49,18 @@ export function MoneyEntry({ lang = "zh", value, onChange, onSubmit, today, cate
     length.current = value.expression.length;
   }, [value.expression]);
 
+  const form = useRef(null);
+  useHardwareInput(form, {
+    enabled: !saving,
+    onKey: key => set({ expression: pressKey(value.expression, key, value.currency) }),
+    onPaste: text => {
+      const expression = pasteAmount(text, value.currency);
+      if (expression === null) onError?.("amount");
+      else set({ expression });
+    },
+    onEnter: onSubmit,
+  });
+
   const name = category => ledger().localizedCategoryName(category, lang) || category.name;
   const chosen = categories.find(category => category.id === value.categoryId);
   const pick = categoryId => set({ categoryId, catTouched: true });
@@ -58,7 +72,7 @@ export function MoneyEntry({ lang = "zh", value, onChange, onSubmit, today, cate
     ? ledger().foreignEntryDraft({ amountMinor: result.minor, currency: value.currency }, used, baseCurrency).amountMinor : null;
 
   return (
-    <div className="ll-money" data-kind={value.kind}>
+    <div ref={form} className="ll-money" data-kind={value.kind}>
       <div className="ll-money-info" inert={saving || undefined}>
         <div className="ll-money-top">
           <Segmented label={t.kind} value={value.kind} items={[{ key: "expense", label: t.expense }, { key: "income", label: t.income }]}

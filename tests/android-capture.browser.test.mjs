@@ -266,29 +266,107 @@ test("a restored expression with a decimal too many shows what would be booked",
   }
 });
 
-test("the amount takes no paste and no typing; a physical keyboard works the same keys under the same rules", { skip }, async () => {
-  const { page, problems } = await show(SCREENS.portrait, { state: "blank", lang: "de" });
-  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
-  await page.evaluate(() => navigator.clipboard.writeText("1.239"));
-  // There is no field to take it: not as the panel opens, and not with the amount clicked.
-  for (const prepare of [async () => {}, () => page.locator(".ll-money-amount").click()]) {
-    await prepare();
-    await page.keyboard.press("ControlOrMeta+V");
-    await page.keyboard.type("1.239,5+7");
-    await page.keyboard.press("Backspace");
-    assert.equal(await amountOf(page), "0");
-  }
-  // The same clipboard does paste into the one text field, so the shortcut above was real.
-  const note = page.locator(".ll-money-note input");
-  await note.focus();
+// The panel itself, as after opening it.
+const focusPanel = page => page.locator(".ll-money-sheet .kit-sheet-body").focus();
+const submits = page => page.locator(".preview-page").getAttribute("data-submits").then(Number);
+async function paste(page, text) {
+  await page.evaluate(value => navigator.clipboard.writeText(value), text);
   await page.keyboard.press("ControlOrMeta+V");
-  assert.equal(await note.inputValue(), "1.239");
-  assert.equal(await amountOf(page), "0");
-  for (const [face, key] of [["1", "Enter"], [",", "Enter"], ["9", " "], ["9", " "], ["9", " "]]) {
-    await keyOf(page, face).focus();
-    await page.keyboard.press(key === " " ? "Space" : key);
-  }
-  assert.equal(await amountOf(page), "1,99");
+}
+async function openWithClipboard(options) {
+  const opened = await show(SCREENS.portrait, options);
+  await opened.page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  return opened;
+}
+
+test("a physical keyboard writes the amount under the keypad's rules", { skip }, async () => {
+  const { page, problems } = await show(SCREENS.portrait, { state: "blank", lang: "de" });
+  await page.keyboard.type("12,5+3.999");
+  assert.deepEqual([await sumOf(page), await amountOf(page)], ["12,5 + 3,99", "16,49"]);
+  await page.keyboard.press("Backspace");
+  await page.keyboard.type("-1x");
+  assert.equal(await sumOf(page), "12,5 + 3,9 − 1");
+  // A key button that has the focus does not stop digits.
+  await keyOf(page, "7").click();
+  await page.keyboard.type("5");
+  assert.equal(await sumOf(page), "12,5 + 3,9 − 175");
+  assert.equal(await submits(page), 0);
   assert.deepEqual(problems, []);
   await page.close();
+});
+
+test("Enter saves once; on a button it is that button's", { skip }, async () => {
+  const { page } = await show(SCREENS.portrait, { state: "blank" });
+  await page.keyboard.type("5");
+  await page.keyboard.press("Enter");
+  assert.equal(await submits(page), 1, "from the panel");
+  await page.keyboard.type("6");
+  await page.locator(".kit-key-confirm").focus();
+  await page.keyboard.press("Enter");
+  assert.equal(await submits(page), 2, "from the save key, not twice");
+  await keyOf(page, "7").focus();
+  await page.keyboard.press("Enter");
+  assert.deepEqual([await submits(page), await amountOf(page)], [2, "7"]);
+  await page.getByRole("button", { name: /^币种 / }).focus();
+  await page.keyboard.press("Enter");
+  await page.locator(".ll-picker-sheet").waitFor();
+  assert.equal(await submits(page), 2);
+  await page.close();
+});
+
+test("text fields and pickers keep their own keys and paste", { skip }, async () => {
+  const { page } = await openWithClipboard({ state: "foreign", query: "&layout=inline" });
+  const untouched = async where => assert.deepEqual([await amountOf(page), await submits(page)], ["12.34", 0], where);
+  for (const [where, field] of [["note", ".ll-money-note input"], ["rate", ".ll-money-rate input"]]) {
+    await page.locator(field).focus();
+    await page.keyboard.type("5");
+    await paste(page, "9");
+    await page.keyboard.press("Backspace");
+    await page.keyboard.press("Enter");
+    assert.equal(await page.locator(field).inputValue(), "5", where);
+    await untouched(where);
+  }
+  for (const trigger of [page.locator(".ll-money-category"), page.getByRole("button", { name: /^币种 / })]) {
+    await trigger.click();
+    await page.locator(".ll-picker-sheet").waitFor();
+    await settle(page);
+    await page.keyboard.type("5");
+    await page.keyboard.press("Backspace");
+    await paste(page, "9");
+    await untouched("picker");
+    await page.keyboard.press("Escape");
+    await page.locator(".ll-picker-sheet").waitFor({ state: "detached" });
+  }
+  await page.close();
+});
+
+test("nothing from a keyboard or the clipboard while saving", { skip }, async () => {
+  const { page } = await openWithClipboard({ state: "saving" });
+  await focusPanel(page);
+  await page.keyboard.type("5");
+  await page.keyboard.press("Backspace");
+  await page.keyboard.press("Enter");
+  await paste(page, "99");
+  assert.deepEqual([await amountOf(page), await submits(page)], ["12.34", 0]);
+  await page.close();
+});
+
+test("a paste replaces the amount, or says it is none and leaves it", { skip }, async () => {
+  for (const [lang, whole, cents, error] of [["de", "1239", "1239,50", "Betrag"], ["en", "1239", "1239.50", "amount"], ["zh", "1239", "1239.50", "金额"]]) {
+    const { page, problems } = await openWithClipboard({ state: "calc", lang });
+    await paste(page, "1.239");
+    assert.equal(await amountOf(page), whole, lang);
+    assert.equal(await page.locator(".ll-money-expression").count(), 0, "the sum is replaced, not extended");
+    await paste(page, "1.239,50");
+    assert.equal(await amountOf(page), cents, lang);
+    for (const bad of ["abc", "-5"]) {
+      await paste(page, bad);
+      assert.equal(await amountOf(page), cents, `${lang} ${bad}`);
+      assert.ok((await page.locator(".ll-money-error").textContent()).includes(error), `${lang} ${bad}`);
+    }
+    await paste(page, "7");
+    assert.equal(await page.locator(".ll-money-error").count(), 0);
+    assert.deepEqual(problems, []);
+    await page.close();
+  }
 });
