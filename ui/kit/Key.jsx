@@ -14,7 +14,12 @@ import "./android.css";
 // click of its last one, and a quick second tap would be lost.
 export function Key({ variant = "digit", label, onPress, onType, isDisabled, children, ...rest }) {
   const ref = useRef(null);
-  const act = handler => { runMotion(ref.current, "keypad"); handler?.(); };
+  // React hands a disabled button its pointer events all the same.
+  const act = handler => {
+    if (isDisabled) return;
+    runMotion(ref.current, "keypad");
+    handler?.();
+  };
   const shared = { ...rest, ref, className: `kit-key kit-key-${variant}`, "data-kit": "key", "aria-label": label };
   if (!onType) return <Button {...shared} isDisabled={isDisabled} onPress={event => act(() => onPress?.(event))}>{children}</Button>;
   return (
