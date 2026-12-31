@@ -2,6 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { onFirstRun, skip, welcome, appReady, writes, disk, record } from "./helpers/first-run-page.mjs";
+import { nativeBridge } from "./helpers/android-page.mjs";
 
 const button = (page, name) => page.getByRole("button", { name });
 const defaultCategories = page => page.evaluate(() => window.LifeLedgerLedger.normalize(undefined, { lang: "zh" }).categories.length);
@@ -74,3 +75,89 @@ test("R4: a stored choice wins over the system language", { skip }, () => onFirs
   localStorage.setItem("life-ledger-language", "de");
   localStorage.setItem("life-ledger-language-preference-set", "true");
 } }));
+
+// The native bridge with one JSON file to pick, so that the confirmation can open.
+function pickingBridge(json) {
+  const bytes = new TextEncoder().encode(json);
+  let sent = false;
+  Object.assign(window.LifeLedgerAndroidBackup, {
+    pickImport: async () => { sent = false; return { uri: "file", displayName: "one.json" }; },
+    documentLength: async () => ({ length: bytes.length }),
+    openRead: async () => { sent = false; return { handle: 1 }; },
+    readChunk: async () => (sent ? { done: true } : (sent = true, { done: false, data: btoa(String.fromCharCode(...bytes)) })),
+    closeRead: async () => ({}),
+  });
+}
+const listening = page => page.waitForFunction(() => window.backListeners() === 1);
+const silent = page => page.waitForFunction(() => window.backListeners() === 0);
+const press = page => page.evaluate(() => window.pressBack());
+
+test("AC-14: Back cancels the confirmation, returns from screen 2, and leaves the app from screen 1", { skip }, () => onFirstRun(async page => {
+  await welcome(page);
+  // Screen 1: nothing registered, the system default applies.
+  await page.waitForFunction(() => document.documentElement.lang === "zh");
+  await page.waitForTimeout(500);
+  assert.equal(await press(page), "exit");
+  await button(page, "继续").click();
+  await listening(page);
+  await button(page, "导入备份").click();
+  await page.getByRole("alertdialog").waitFor();
+  assert.equal(await press(page), "handled");
+  await page.getByRole("alertdialog").waitFor({ state: "detached" });
+  await page.getByRole("alert").filter({ hasText: "没有导入任何内容" }).waitFor();
+  await listening(page);
+  assert.equal(await press(page), "handled");
+  await button(page, "继续").waitFor();
+  await silent(page);
+  assert.equal(await press(page), "exit");
+  assert.deepEqual([await writes(page), await disk(page)], ["", null]);
+}, { init: `(${nativeBridge})(); (${pickingBridge})(${JSON.stringify('{"habits":[],"logs":{}}')});` }));
+
+// Every button of the foot, and the top row, stay whole and clear of the system bars.
+const hidden = page => page.evaluate(() => [...document.querySelectorAll(".welcome-foot button, .welcome-top button")].filter(node => {
+  const box = node.getBoundingClientRect();
+  const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+  return box.top < 40 || box.bottom > innerHeight - 48 || !node.contains(hit);
+}).map(node => node.textContent || node.className));
+const largeText = page => page.evaluate(() => {
+  const nodes = [...document.querySelectorAll(".welcome, .welcome *")];
+  const sizes = nodes.map(node => parseFloat(getComputedStyle(node).fontSize));
+  nodes.forEach((node, i) => { node.style.fontSize = `${sizes[i] * 1.3}px`; });
+});
+
+for (const [locale, next, importName] of [["zh-CN", "继续", "导入备份"], ["en-US", "Continue", "Import backup"], ["de-DE", "Weiter", "Sicherung importieren"]]) {
+  test(`safe areas ${locale}: the buttons stay in view with a notice and large text, 412x915 and 360x800`, { skip }, () => onFirstRun(async page => {
+    await welcome(page);
+    // What the native shell sets on a phone with a status bar and a gesture bar.
+    await page.evaluate(() => {
+      document.documentElement.style.setProperty("--ll-safe-top", "40px");
+      document.documentElement.style.setProperty("--mobile-nav-safe-bottom", "48px");
+    });
+    for (const [width, height] of [[412, 915], [360, 800]]) {
+      await page.setViewportSize({ width, height });
+      assert.deepEqual(await hidden(page), [], `screen 1, ${width}`);
+      await button(page, next).click();
+      await button(page, importName).click(); // no file is picked: a notice appears
+      await page.getByRole("alert").waitFor();
+      assert.deepEqual(await hidden(page), [], `screen 2 with notice, ${width}`);
+      await largeText(page);
+      assert.deepEqual(await hidden(page), [], `screen 2, large text, ${width}`);
+      await page.locator(".welcome-back").click();
+      await largeText(page);
+      assert.deepEqual(await hidden(page), [], `screen 1, large text, ${width}`);
+    }
+  }, { locale, init: nativeBridge }));
+}
+
+// ui/android/native.js starts with the script, before the first screen is chosen: its insets reach both screens.
+for (const [name, record, stored] of [["welcome screens", undefined, null], ["unreadable-record screen", '{"logs":{}}', '{"logs":{}}']]) {
+  test(`native shell on the ${name}: insets arrive and the record is left alone`, { skip }, () => onFirstRun(async page => {
+    await page.locator("main.welcome").waitFor();
+    await page.evaluate(() => dispatchEvent(new CustomEvent("life-ledger-insets", { detail: { top: 30, right: 0, bottom: 48, left: 0, keyboard: 0 } })));
+    assert.deepEqual(await page.evaluate(() => {
+      const box = getComputedStyle(document.querySelector("main.welcome"));
+      return [document.documentElement.style.getPropertyValue("--ll-safe-top"), box.paddingBottom];
+    }), ["30px", name === "welcome screens" ? "48px" : "72px"]);
+    assert.equal(await disk(page), stored);
+  }, { record, init: nativeBridge }));
+}

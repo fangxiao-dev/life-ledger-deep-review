@@ -1,12 +1,15 @@
 /* Welcome screens 01 and 02 (docs/android-design/screens-html). Looks come from public/tokens.css; where the
    design has no matching variable the nearest one is used. */
 @layer components {
-.welcome { display: flex; flex-direction: column; min-height: 100dvh; box-sizing: border-box; padding: env(safe-area-inset-top, 0px) 0 env(safe-area-inset-bottom, 0px);
+/* One screen high: the top row and the buttons stay put, what is between them scrolls. The --ll-safe-top and
+   --mobile-nav-safe-bottom values come from the native shell (native.js); env() is what is left without it. */
+.welcome { display: flex; flex-direction: column; height: 100dvh; overflow: hidden; box-sizing: border-box;
+  padding: var(--ll-safe-top, env(safe-area-inset-top, 0px)) 0 var(--mobile-nav-safe-bottom, env(safe-area-inset-bottom, 0px));
   background: var(--paper); color: var(--ink); font-family: var(--font-body); letter-spacing: normal; }
 .welcome *, .welcome *::before { box-sizing: border-box; }
 /* :where keeps the reset weaker than the class margins below. */
 .welcome :where(h1, p, ul) { margin: 0; padding: 0; }
-.welcome-top { display: flex; align-items: center; justify-content: space-between; min-height: 56px; padding: var(--space-1) var(--space-5) 0; }
+.welcome-top { flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; min-height: 56px; padding: var(--space-1) var(--space-5) 0; }
 .welcome-brand, .welcome-badge, .welcome-float { display: inline-flex; align-items: center; gap: var(--space-2); border-radius: 999px; font-size: 12px; font-weight: 600; }
 .welcome-brand { padding: var(--space-1) var(--space-3) var(--space-1) var(--space-1); background: var(--ll-surface-float); border: 1px solid var(--line); font-size: 13px; font-weight: 700; }
 .welcome-brand svg { width: 24px; height: 24px; }
@@ -16,7 +19,7 @@
 .welcome .welcome-skip { padding: 0 var(--space-3); background: none; border: 0; color: var(--muted); font-size: 14px; font-weight: 600; }
 .welcome .welcome-back { display: flex; align-items: center; justify-content: center; width: 48px; height: 48px; padding: 0; border-radius: 50%; background: var(--ll-surface-float); border: 1px solid var(--line); color: var(--ink); }
 .welcome-back svg { width: 18px; height: 18px; }
-.welcome-body { flex: 1; padding: var(--space-3) var(--space-5) 0; }
+.welcome-body { flex: 1; min-height: 0; overflow-y: auto; padding: var(--space-3) var(--space-5) var(--space-2); }
 
 .welcome-art { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-2); min-height: 224px; overflow: hidden;
   background: var(--ll-surface-float); border: 1px solid var(--line); border-radius: var(--radius-2xl); }
@@ -50,9 +53,10 @@
 .welcome-title { display: block; font-size: 14px; font-weight: 600; }
 .welcome-sub { display: block; margin-top: var(--space-1); color: var(--muted); font-size: 12px; line-height: 1.4; }
 
-.welcome-foot { display: flex; flex-direction: column; align-items: center; gap: var(--space-3); padding: var(--space-4) var(--space-5); }
+.welcome-foot { flex-shrink: 0; display: flex; flex-direction: column; align-items: center; gap: var(--space-3); padding: var(--space-4) var(--space-5); }
 .welcome .welcome-notice { width: 100%; padding: var(--space-3) var(--space-4); border: 1px solid var(--coral); border-radius: var(--radius-2xl); font-size: 13px; line-height: 1.45; text-align: center; }
-.welcome-reload { align-items: center; justify-content: center; gap: var(--space-4); padding: var(--space-6); text-align: center; }
+.welcome.welcome-reload { align-items: center; justify-content: center; gap: var(--space-4); overflow-y: auto; text-align: center;
+  padding: calc(var(--space-6) + var(--ll-safe-top, env(safe-area-inset-top, 0px))) var(--space-6) calc(var(--space-6) + var(--mobile-nav-safe-bottom, env(safe-area-inset-bottom, 0px))); }
 .welcome.welcome-reload .welcome-button { max-width: 320px; }
 .welcome-dots { display: flex; gap: var(--space-2); }
 .welcome-dots span { width: 7px; height: 7px; border-radius: 999px; background: var(--line); }
