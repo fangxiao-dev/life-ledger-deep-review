@@ -496,3 +496,41 @@ test("the category chips scroll sideways without a scrollbar, on old WebViews to
     server.close();
   }
 });
+
+// The first-run hint of the Today cards floats above everything (z-index 12000) until dismissed. It is left up here
+// on purpose: a new install has it, and it lay over the keys 4 to 9.
+const hintUp = `${INIT} localStorage.removeItem("life-ledger-today-cards-onboarding-dismissed");`;
+// The controls under the selector whose centre has something else painted on top, by the page's own hit test. An open
+// sheet makes the rest of the page inert, and an inert element is passed over by the test although it is seen: so inert
+// is lifted while asking.
+const covered = (page, selector) => page.evaluate(found => {
+  const inert = [...document.querySelectorAll("[inert]")];
+  for (const node of inert) node.inert = false;
+  const hidden = [...document.querySelectorAll(found)].filter(node => {
+    const box = node.getBoundingClientRect(), x = box.left + box.width / 2, y = box.top + box.height / 2;
+    return y < innerHeight && !node.contains(document.elementFromPoint(x, y));
+  }).map(node => node.dataset.moneyKey || node.textContent);
+  for (const node of inert) node.inert = true;
+  return hidden;
+}, selector);
+
+for (const [width, height] of [[412, 915], [360, 640]]) {
+  test(`the first-run hint never lies over the panel or a picker, and is still there afterwards (${width}x${height})`, { skip }, () => onAndroid(async page => {
+    const hint = page.locator(".tc-onboard-hint");
+    await hint.waitFor();
+    await page.locator(".ll-android-nav .kit-add").click();
+    await opened(page);
+    assert.equal(await page.locator(".ll-money-sheet [data-money-key]").count(), 15);
+    assert.deepEqual(await covered(page, ".ll-money-sheet [data-money-key], .ll-money-sheet [data-money-save]"), []);
+    await page.locator(".ll-money-category").click();
+    await page.locator(".ll-picker-sheet .kit-row").first().waitFor();
+    await settle(page);
+    assert.deepEqual(await covered(page, ".ll-picker-sheet .kit-row"), []);
+    await page.evaluate(() => window.pressBack());
+    await page.locator(".ll-picker-sheet").waitFor({ state: "detached" });
+    await page.evaluate(() => window.pressBack());
+    await closed(page);
+    await hint.waitFor();
+    assert.equal(await page.evaluate(() => localStorage.getItem("life-ledger-today-cards-onboarding-dismissed")), null, "not taken as read");
+  }, { width, height, init: hintUp }));
+}
