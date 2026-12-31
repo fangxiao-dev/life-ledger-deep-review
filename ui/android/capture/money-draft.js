@@ -1,53 +1,67 @@
-// The money form's unsent input (contract capture-draft): what goes into its record, and what the form opens with.
-// Pure; the records are kept by ../drafts.js under the form name "money".
+// The money form's rules for ../draft-session.js. A stored row holds only what the user touched, with its date and the
+// entry's id; everything else is worked out again at each opening, from the ledger as it is and today.
 import { fitExpression } from "../../../core/money-expression.js";
-import { draftKey } from "../drafts.js";
+import { withGuess } from "./money-submit.js";
 
-// The stored record's key (scripts/android-native-check.mjs reads it on the device).
-export const DRAFT_KEY = draftKey("money");
-
-export function blankValue(ledger, today) {
+export function blankValue(ledger, day) {
   return {
     expression: "", kind: "expense", kindTouched: false, categoryId: "", catTouched: false, learn: false, note: "",
     accountId: ledger.accounts.find(account => !account.archived)?.id || "",
-    currency: ledger.settings.defaultCurrency, rate: "", date: today, dateTouched: false,
+    currency: ledger.settings.defaultCurrency, rate: "", date: day,
   };
 }
 
-// A real day, not after today: a broken record must not reach the date formatting.
+// A real day, not after today: a broken row must not reach the date formatting.
 const isDay = (date, today) => /^\d{4}-\d{2}-\d{2}$/.test(date) && date <= today
   && !Number.isNaN(Date.parse(`${date}T00:00:00Z`)) && new Date(`${date}T00:00:00Z`).toISOString().startsWith(date);
 
-// Stored values are untrusted: a field of another type, or one that points at something gone, gets the blank one.
-function restore(stored, ledger, blank) {
+const TOUCHABLE = ["expression", "note", "rate", "kind", "categoryId", "accountId", "currency", "learn"];
+
+/** What the form shows: the untouched values as of now, the touched ones over them where they still hold. */
+export function viewValue(row, ledger, today) {
+  const blank = blankValue(ledger, isDay(row.date, today) ? row.date : today);
   const value = { ...blank };
-  for (const key of Object.keys(blank)) if (typeof stored[key] === typeof blank[key]) value[key] = stored[key];
+  for (const key of TOUCHABLE) if (typeof row.values[key] === typeof blank[key]) value[key] = row.values[key];
   if (value.kind !== "income") value.kind = "expense";
-  if (!isDay(value.date, blank.date)) value.date = blank.date;
+  value.kindTouched = row.values.kind === value.kind;
+  // An amount keeps the currency it was typed in; without the per-entry choice there is only the default one.
   if (!ledger.settings.perEntryCurrency || !/^[A-Z]{3}$/.test(value.currency)) value.currency = blank.currency;
   value.expression = fitExpression(value.expression, value.currency); // shown and booked alike
   if (!ledger.accounts.some(account => account.id === value.accountId && !account.archived)) value.accountId = blank.accountId;
-  if (value.categoryId && !ledger.categories.some(item => item.id === value.categoryId && item.kind === value.kind && !item.archived && !item.isGroup)) {
-    Object.assign(value, { categoryId: "", catTouched: false });
+  value.catTouched = ledger.categories.some(item => item.id === value.categoryId && item.kind === value.kind && !item.archived && !item.isGroup);
+  return value.catTouched ? value : withGuess({ ...value, categoryId: "" }, ledger);
+}
+
+/** patch: what the user just changed; shown: what the form showed. date: null is "use today", which takes a picked date back. */
+export function changeRow(row, patch, shown, today) {
+  const values = { ...row.values };
+  for (const key of TOUCHABLE) if (key in patch) values[key] = patch[key];
+  if ("categoryId" in patch && !patch.categoryId) delete values.categoryId; // the side changed: nothing chosen
+  // Kept with what was touched, because they would be worked out differently later: the currency an amount was typed
+  // in, and the side a category was picked on.
+  if ("expression" in patch && !("currency" in patch)) values.currency = shown.currency;
+  if (patch.categoryId && !("kind" in patch)) values.kind = shown.kind;
+  let { date } = row;
+  if (patch.date === null) {
+    delete values.date;
+    date = today;
+  } else if (patch.date !== undefined) {
+    values.date = date = patch.date;
   }
-  return value;
+  return { ...row, date, values };
 }
 
-/** What the form opens with: {value, recordId, restored}. record: the stored one, if any. */
-export function openDraft(record, { ledger, today, newId }) {
-  const blank = blankValue(ledger, today);
-  const usable = record && typeof record.recordId === "string" && record.values && typeof record.values === "object";
-  // Saved already, only the draft was left behind: empty form, new id.
-  if (!usable || ledger.transactions.some(entry => entry.id === record.recordId)) return { value: blank, recordId: newId(), restored: false };
-  return { value: restore({ ...record.values, date: record.date }, ledger, blank), recordId: record.recordId, restored: true };
-}
-
-/** The record to keep, or null when nothing is written in the form. */
-export function draftRecord(value, recordId, blank) {
-  // A side alone is nothing written. A date is, once the user picked it; the spending card's day is not.
-  const written = value.dateTouched && value.date !== blank.date
-    || Object.keys(blank).some(key => !["date", "dateTouched", "kindTouched"].includes(key) && value[key] !== blank[key]);
-  if (!written) return null;
-  const { date, ...values } = value;
-  return { date, recordId, base: null, values };
+/** ledger(): the ledger with its categories. commit(value, id): writes the entry. */
+export function moneyRules({ ledger, today, newId, commit }) {
+  const view = row => viewValue(row, ledger(), today());
+  return {
+    fresh: day => ({ recordId: newId(), date: day || today(), values: {} }),
+    valid: row => typeof row?.recordId === "string" && typeof row.date === "string" && Boolean(row.values) && typeof row.values === "object",
+    view,
+    change: (row, patch) => changeRow(row, patch, view(row), today()),
+    // An amount, a note or a date picked by hand (today's too) is a draft; only choices are not (AM-15, I7).
+    holds: row => Boolean(row.values.expression || row.values.note) || "date" in row.values,
+    done: row => ledger().transactions.some(entry => entry.id === row.recordId),
+    commit: row => commit(view(row), row.recordId),
+  };
 }

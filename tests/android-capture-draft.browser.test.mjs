@@ -1,8 +1,8 @@
-// The money draft on the device (contract capture-draft): it survives a kill, is read before the form shows, and goes
-// when this device is cleared.
+// The money draft on the device (contract capture-draft, the fourth plan): it survives a kill, nothing is taken before
+// it is read, and it goes when this device is cleared.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { before } from "node:test";
@@ -101,82 +101,280 @@ const holdRead = () => {
     return request;
   };
 };
+const answer = page => page.evaluate(() => { window.__holdRead = false; });
+// The next read of a draft fails.
+const failRead = page => page.evaluate(() => {
+  const get = IDBObjectStore.prototype.get;
+  IDBObjectStore.prototype.get = function (...args) {
+    const request = get.apply(this, args);
+    if (this.name === "drafts") { this.transaction.abort(); IDBObjectStore.prototype.get = get; }
+    return request;
+  };
+});
+// Keeps the write of the records (not of a draft) unfinished while window.__hold is set; window.__fail then aborts it.
+const holdRecord = () => {
+  const put = IDBObjectStore.prototype.put;
+  window.__hold = true;
+  IDBObjectStore.prototype.put = function (...args) {
+    const request = put.apply(this, args);
+    const store = this;
+    const keep = () => {
+      if (window.__hold) store.get("none").onsuccess = keep;
+      else if (window.__fail) store.transaction.abort();
+    };
+    if (this.name !== "drafts") keep();
+    return request;
+  };
+};
+
+// Android's Back: unlike Escape it needs no focus inside the panel.
+async function closePanel(page) {
+  await page.evaluate(() => window.pressBack());
+  await sheet(page).waitFor({ state: "detached" });
+}
 async function leaveDraft(page, keys) {
   await plus(page);
   await page.keyboard.type(keys);
-  await page.keyboard.press("Escape");
+  await closePanel(page);
+}
+async function saveEntry(page) {
+  await page.locator("[data-money-save]").click();
   await sheet(page).waitFor({ state: "detached" });
 }
+const booked = page => page.evaluate(() => window.LifeLedgerData.read().ledger.transactions.map(entry => entry.amountMinor));
+const unread = page => page.getByText("上次的草稿没读出来");
+const dateOf = page => page.getByRole("button", { name: /^日期 / }).textContent();
+async function pickDay(page, day) {
+  await page.getByRole("button", { name: /^日期 / }).click();
+  await page.locator(`.ll-picker-sheet [data-date="${day}"]`).click();
+  await page.locator(".ll-picker-sheet").waitFor({ state: "detached" });
+}
+
+// The three states in which nothing but closing works (plus the two buttons of "unread").
+const LOCKED = {
+  async reading(page) {
+    await leaveDraft(page, "42");
+    await page.evaluate(holdRead);
+    await plus(page);
+    await page.locator(".ll-money-status[role=status]").filter({ hasText: "正在读取草稿" }).waitFor();
+    return "0";
+  },
+  async unread(page) {
+    await leaveDraft(page, "42");
+    await failRead(page);
+    await plus(page);
+    await unread(page).waitFor();
+    return "0";
+  },
+  async saving(page) {
+    await plus(page);
+    await page.keyboard.type("42");
+    await page.evaluate(() => window.LifeLedgerStateStore.flush());
+    await page.evaluate(holdRecord);
+    await page.locator("[data-money-save]").click();
+    await page.locator(".ll-money-status[role=status]").filter({ hasText: "仍在保存" }).waitFor();
+    return "42";
+  },
+};
+// Puts the focus on the dialog, where a physical keyboard's input arrives.
+const focusPanel = page => page.evaluate(() => document.querySelector(".ll-money-sheet [role=dialog], [role=dialog]:has(.ll-money)").focus());
+const paste = (page, text) => page.evaluate(value => {
+  const data = new DataTransfer();
+  data.setData("text/plain", value);
+  document.activeElement.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+}, text);
+// A sheet still sliding in is not where its parts will be: a tap at them would land beside it and close it.
+const settled = page => page.waitForTimeout(600);
+const tapAt = async (page, selector) => {
+  const box = await page.locator(selector).first().boundingBox();
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+};
+
+// One case per way in. Each tries its way and then finds the form as it was: the amount, no picker, no other section.
+const WAYS = {
+  "the keys on screen": async page => { await tapAt(page, '[data-money-key="7"]'); },
+  "a physical keyboard": async page => { await focusPanel(page); await page.keyboard.type("7+"); await page.keyboard.press("Backspace"); },
+  "the Enter key": async page => { await focusPanel(page); await page.keyboard.press("Enter"); },
+  "a long press to paste": async page => {
+    await longPress(page);
+    assert.equal(await page.locator(".ll-money-paste").count(), 0);
+  },
+  "Ctrl+V": async page => { await focusPanel(page); await paste(page, "7"); },
+  "the note field": async page => {
+    await tapAt(page, "[data-money-note]");
+    await page.locator("[data-money-note]").focus();
+    await page.keyboard.type("x");
+    assert.equal(await note(page).inputValue(), "");
+  },
+  "the pickers": async page => {
+    for (const control of [".ll-money-category", ".ll-money-meta .kit-pill", ".ll-money-chips .kit-pill"]) await tapAt(page, control);
+    await page.waitForTimeout(300);
+    assert.equal(await page.locator(".ll-picker-sheet").count(), 0);
+    assert.equal(await page.locator(".ll-money-chips .kit-pill[data-selected]").count(), 0);
+  },
+  "another section": async page => {
+    const tabs = ".ll-money-sheet .ll-segmented-wide [role=tab]";
+    const places = await page.locator(tabs).evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().toJSON()));
+    for (const at of [places[0], places[2]]) await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+    await page.waitForTimeout(300);
+    assert.equal(await page.locator(".ll-capture-mood").count(), 0);
+  },
+  "sending again": async page => { await tapAt(page, "[data-money-save]"); await focusPanel(page); await page.keyboard.press("Enter"); },
+};
+
+for (const [state, enter] of Object.entries(LOCKED)) {
+  test(`while ${state}, no way in changes or sends anything`, { skip }, async t => onAndroid(async page => {
+    const shown = await enter(page);
+    await settled(page);
+    const before = await booked(page);
+    for (const [name, attempt] of Object.entries(WAYS)) {
+      await t.test(name, async () => {
+        await attempt(page);
+        assert.equal(await amount(page), shown);
+        assert.equal(await sheet(page).count(), 1);
+        assert.deepEqual(await booked(page), before);
+      });
+    }
+    await t.test("closing still works", () => closePanel(page));
+    // Nothing that was tried went in: once it answers, the form is what it was.
+    if (state === "reading") {
+      await answer(page);
+      await plus(page);
+      assert.deepEqual([await amount(page), await note(page).inputValue()], ["42", ""]);
+    } else if (state === "saving") {
+      await page.evaluate(() => { window.__hold = false; });
+      await toast(page, "已记一笔");
+      assert.deepEqual(await booked(page), [-4200]);
+    }
+  }, { init: nativeBridge }));
+}
+
+async function longPress(page) {
+  const box = await page.locator(".ll-money-amount-button").boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(700);
+  await page.mouse.up();
+}
+
+test("the same ways do work once the draft is read", { skip }, app(async page => {
+  await plus(page);
+  await settled(page);
+  await focusPanel(page);
+  await page.keyboard.type("4");
+  await paste(page, "7");
+  assert.equal(await amount(page), "7");
+  await longPress(page);
+  await page.locator(".ll-money-paste").waitFor();
+}));
 
 test("the panel shows once the draft is read, never an empty form first", { skip }, app(async page => {
   await leaveDraft(page, "42");
   await page.evaluate(holdRead);
   await page.locator(".ll-android-nav .kit-add").click();
-  await page.waitForTimeout(400);
+  await page.waitForTimeout(150);
   assert.equal(await sheet(page).count(), 0, "still reading");
-  await page.evaluate(() => { window.__holdRead = false; });
+  await answer(page);
   await sheet(page).waitFor();
   assert.equal(await amount(page), "42");
+  assert.equal(await page.locator(".ll-money-status").count(), 0);
 }));
 
-// Opens the panel while the draft's read hangs: after the wait it is there, empty, with nothing said.
-async function openWithoutDraft(page) {
-  await leaveDraft(page, "42");
-  await page.evaluate(holdRead);
-  await plus(page);
-  assert.deepEqual([await amount(page), await page.getByText("草稿没读出来").count()], ["0", 0]);
-}
-const answer = page => page.evaluate(() => { window.__holdRead = false; });
-async function closeAndReopen(page) {
-  await page.keyboard.press("Escape");
-  await sheet(page).waitFor({ state: "detached" });
-  await plus(page);
-}
-
-test("a draft that arrives late, the form untouched, is filled in and named", { skip }, app(async page => {
-  await openWithoutDraft(page);
+test("a slow read: the panel says so in disabled style, then fills", { skip }, app(async page => {
+  await LOCKED.reading(page);
+  assert.equal(await page.locator(".ll-keypad button:not([disabled])").count(), 0);
+  assert.equal(await page.locator(".ll-money-info").evaluate(node => getComputedStyle(node).opacity), "0.5");
   await answer(page);
-  await toast(page, "已填回");
-  assert.equal(await amount(page), "42");
-  assert.equal((await readDraft(page)).values.expression, "42");
+  await page.waitForFunction(() => document.querySelector(".ll-money-number").textContent === "42");
+  assert.equal(await page.locator(".ll-keypad button:not([disabled])").count(), 16);
+  assert.equal(await page.locator(".ll-money-status").count(), 0);
 }));
 
-test("a draft that arrives late never covers what was typed meanwhile, and says it is not restored", { skip }, app(async page => {
-  await openWithoutDraft(page);
+test("the panel can be closed while the draft is read, and stays closed", { skip }, app(async page => {
+  await LOCKED.reading(page);
+  await closePanel(page);
+  await answer(page);
+  await page.waitForTimeout(500);
+  assert.equal(await sheet(page).count(), 0);
+  await plus(page);
+  assert.equal(await amount(page), "42");
+}));
+
+test("a read that fails: try again brings the draft", { skip }, app(async page => {
+  await LOCKED.unread(page);
+  await page.locator("[data-money-retry]").click();
+  await page.waitForFunction(() => document.querySelector(".ll-money-number").textContent === "42");
+  assert.equal(await unread(page).count(), 0);
+}));
+
+test("entering without a draft books the entry and leaves the old one alone; closing drops the new input", { skip }, app(async page => {
+  await LOCKED.unread(page);
+  await page.locator("[data-money-direct]").click();
+  await page.getByText("关掉就不保留").waitFor();
+  await page.keyboard.type("7");
+  await closePanel(page);
+  await plus(page);
+  assert.equal(await amount(page), "42");
+  await closePanel(page);
+  await failRead(page);
+  await plus(page);
+  await page.locator("[data-money-direct]").click();
+  await page.keyboard.type("8");
+  await saveEntry(page);
+  assert.deepEqual(await booked(page), [-800]);
+  await plus(page);
+  assert.equal(await amount(page), "42");
+}));
+
+test("no answer in five seconds is given up, and a late answer is ignored after choosing to go on", { skip }, app(async page => {
+  await LOCKED.reading(page);
+  await unread(page).waitFor({ timeout: 10_000 });
+  await page.locator("[data-money-direct]").click();
   await page.keyboard.type("7");
   await answer(page);
-  await toast(page, "没有恢复");
-  assert.equal(await amount(page), "7");
-  await closeAndReopen(page);
+  await page.waitForTimeout(300);
   assert.equal(await amount(page), "7");
 }));
 
-test("a change with nothing written does not remove the draft still being read", { skip }, app(async page => {
-  await openWithoutDraft(page);
-  // Picking the currency already chosen is a change that writes nothing.
-  await page.getByRole("button", { name: /^币种 / }).click();
-  await page.locator(".ll-picker-sheet .kit-row").filter({ hasText: "EUR" }).click();
-  await page.locator(".ll-picker-sheet").waitFor({ state: "detached" });
-  await answer(page);
-  await toast(page, "没有恢复");
-  assert.equal((await readDraft(page)).values.expression, "42");
-  await closeAndReopen(page);
+test("an entry without a draft that was not saved is shown again, once", { skip }, app(async page => {
+  await LOCKED.unread(page);
+  await page.locator("[data-money-direct]").click();
+  await page.keyboard.type("7");
+  await page.evaluate(() => window.LifeLedgerStateStore.flush());
+  await page.evaluate(holdRecord);
+  await page.locator("[data-money-save]").click();
+  await closePanel(page);
+  await page.evaluate(() => { window.__fail = true; window.__hold = false; });
+  await toast(page, "没有存上");
+  await plus(page);
+  assert.equal(await amount(page), "7");
+  await closePanel(page);
+  await plus(page);
   assert.equal(await amount(page), "42");
 }));
 
-test("a read that fails opens an empty form and says so", { skip }, app(async page => {
-  await leaveDraft(page, "42");
-  await page.evaluate(() => {
-    const get = IDBObjectStore.prototype.get;
-    IDBObjectStore.prototype.get = function (...args) {
-      const request = get.apply(this, args);
-      if (this.name === "drafts") this.transaction.abort();
-      return request;
-    };
-  });
+test("a slow save: it says so, closing is all there is, and opening again returns to it", { skip }, app(async page => {
+  await LOCKED.saving(page);
+  await closePanel(page);
   await plus(page);
-  await toast(page, "草稿没读出来");
+  await page.locator(".ll-money-status[role=status]").filter({ hasText: "仍在保存" }).waitFor();
+  assert.equal(await amount(page), "42");
+  await page.evaluate(() => { window.__hold = false; });
+  await sheet(page).waitFor({ state: "detached" });
+  await toast(page, "已记一笔");
+  await plus(page);
   assert.equal(await amount(page), "0");
+}));
+
+test("an opening that throws says so and the next one works", { skip }, app(async page => {
+  await page.evaluate(() => {
+    const real = window.LifeLedgerLedger.createId;
+    window.LifeLedgerLedger.createId = () => { window.LifeLedgerLedger.createId = real; throw new Error("placeholder failure"); };
+  });
+  await page.locator(".ll-android-nav .kit-add").click();
+  await toast(page, "没能打开");
+  assert.equal(await sheet(page).count(), 0);
+  await plus(page);
 }));
 
 test("a draft that cannot be written says so", { skip }, app(async page => {
@@ -193,38 +391,85 @@ test("a draft that cannot be written says so", { skip }, app(async page => {
   await toast(page, "草稿没能存下");
 }));
 
-test("clearing this device in Settings takes the drafts with it", { skip }, app(async page => {
-  await leaveDraft(page, "8");
-  await putDraft(page, "capture", { values: "other draft" });
-  assert.ok(await readDraft(page));
-  page.on("dialog", dialog => dialog.accept());
-  await page.click(".ll-android-gear");
-  await Promise.all([page.waitForEvent("load"), page.click("#settingsClearLocal")]);
-  await page.locator("main.welcome").waitFor();
-  await page.waitForTimeout(300);
-  assert.deepEqual([await readDraft(page), await readDraft(page, "capture")], [null, null]);
-  assert.equal(await page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith("life-ledger-android-draft")).length), 0);
+test("a draft write that is not answered for says so", { skip }, app(async page => {
+  await plus(page);
+  await page.evaluate(stall);
+  await page.keyboard.type("5");
+  await toast(page, "草稿没能存下");
+  await page.evaluate(() => { window.__stall = false; });
 }));
 
-test("a clear that was cut off takes the drafts when it is finished", { skip }, app(async page => {
-  await leaveDraft(page, "8");
-  await page.evaluate(() => localStorage.setItem("life-ledger-local-edition", "wipe"));
-  await page.reload();
-  await page.waitForFunction(() => localStorage.getItem("life-ledger-local-edition") !== "wipe");
-  await page.waitForTimeout(300);
+// Holds every later draft transaction behind one that does not finish.
+const stall = () => new Promise(resolve => {
+  const open = indexedDB.open("life-ledger-drafts", 1);
+  open.onsuccess = () => {
+    const db = open.result;
+    const store = db.transaction("drafts", "readwrite").objectStore("drafts");
+    window.__stall = true;
+    const keep = () => { if (window.__stall) store.count().onsuccess = keep; else db.close(); };
+    keep();
+    resolve();
+  };
+});
+
+test("a draft store that hangs does not hold up a saved entry", { skip }, app(async page => {
+  await plus(page);
+  await page.keyboard.type("9");
+  await page.evaluate(() => window.LifeLedgerStateStore.flush());
+  await page.evaluate(stall);
+  await saveEntry(page);
+  assert.deepEqual(await booked(page), [-900]);
+  await page.evaluate(() => { window.__stall = false; });
+  await page.waitForTimeout(500);
   assert.equal(await readDraft(page), null);
 }));
 
-test("a date picked by hand is kept with nothing else typed", { skip }, app(async page => {
+test("a booked draft that was not removed opens empty and is not booked twice", { skip }, app(async page => {
+  await plus(page);
+  await page.keyboard.type("5");
+  await saveEntry(page);
+  const recordId = await page.evaluate(() => window.LifeLedgerData.read().ledger.transactions[0].id);
+  await page.evaluate(() => window.LifeLedgerStateStore.flush());
+  await putDraft(page, "money", { recordId, date: "2026-01-02", values: { expression: "5" } });
+  await page.reload();
+  await ready(page);
+  await plus(page);
+  assert.equal(await amount(page), "0");
+  assert.equal(await readDraft(page), null);
+  await page.keyboard.type("6");
+  await saveEntry(page);
+  assert.deepEqual(await booked(page), [-500, -600]);
+}));
+
+test("choices alone are no draft; an amount is, with what was chosen", { skip }, app(async page => {
+  await plus(page);
+  await page.getByRole("tab", { name: "收入" }).click();
+  await closePanel(page);
+  assert.equal(await readDraft(page), null);
+  await plus(page);
+  assert.equal(await page.locator(".ll-money").getAttribute("data-kind"), "expense");
+  await page.getByRole("tab", { name: "收入" }).click();
+  await page.keyboard.type("5");
+  await closePanel(page);
+  await plus(page);
+  assert.deepEqual([await page.locator(".ll-money").getAttribute("data-kind"), await amount(page)], ["income", "5"]);
+}));
+
+test("an untouched panel shows today; a date picked by hand stays until today is chosen again", { skip }, app(async page => {
   await page.clock.setFixedTime(new Date("2027-03-25T12:00:00"));
   await plus(page);
-  await page.getByRole("button", { name: /^日期 / }).click();
-  await page.locator('.ll-picker-sheet [data-date="2027-03-20"]').click();
-  await page.locator(".ll-picker-sheet").waitFor({ state: "detached" });
-  await page.keyboard.press("Escape");
-  await sheet(page).waitFor({ state: "detached" });
+  await closePanel(page);
+  await page.clock.setFixedTime(new Date("2027-03-26T12:00:00"));
   await plus(page);
-  assert.equal(await page.getByRole("button", { name: /^日期 / }).textContent(), "3月20日 ▾");
+  assert.equal(await dateOf(page), "3月26日 ▾");
+  await pickDay(page, "2027-03-20");
+  await closePanel(page);
+  await plus(page);
+  assert.equal(await dateOf(page), "3月20日 ▾");
+  await page.getByRole("button", { name: "改为今天" }).click();
+  assert.equal(await dateOf(page), "3月26日 ▾");
+  await closePanel(page);
+  assert.equal(await readDraft(page), null);
 }));
 
 test("a save that throws leaves the panel usable", { skip }, app(async page => {
@@ -238,9 +483,8 @@ test("a save that throws leaves the panel usable", { skip }, app(async page => {
   await page.locator(".ll-money-error").waitFor();
   assert.equal(await page.locator("[data-money-save]").isDisabled(), false);
   await page.evaluate(() => { window.LifeLedgerLedger.addTransaction = window.__add; });
-  await page.locator("[data-money-save]").click();
-  await sheet(page).waitFor({ state: "detached" });
-  assert.equal(await page.evaluate(() => window.LifeLedgerData.read().ledger.transactions.length), 1);
+  await saveEntry(page);
+  assert.deepEqual(await booked(page), [-500]);
 }));
 
 test("a closed panel does not read the ledger again on every change", { skip }, app(async page => {
@@ -255,34 +499,42 @@ test("a closed panel does not read the ledger again on every change", { skip }, 
   });
   const untouched = await reads();
   await plus(page);
-  await page.keyboard.press("Escape");
-  await sheet(page).waitFor({ state: "detached" });
+  await closePanel(page);
   assert.equal(await reads(), untouched);
 }));
 
-// Keeps the write of the records (not of a draft) unfinished while window.__hold is set.
-const holdRecord = () => {
-  const put = IDBObjectStore.prototype.put;
-  window.__hold = true;
-  IDBObjectStore.prototype.put = function (...args) {
-    const request = put.apply(this, args);
-    const store = this;
-    const keep = () => { if (window.__hold) store.get("none").onsuccess = keep; };
-    if (this.name !== "drafts") keep();
-    return request;
-  };
-};
-
-test("a saved entry removes its own draft only, never one begun since", { skip }, app(async page => {
-  await plus(page);
-  await page.keyboard.type("9");
-  await page.evaluate(() => window.LifeLedgerStateStore.flush());
-  await page.evaluate(holdRecord);
-  await page.locator("[data-money-save]").click();
+test("clearing this device in Settings takes the drafts with it", { skip }, app(async page => {
+  await leaveDraft(page, "8");
+  await putDraft(page, "capture", { values: "other draft" });
+  assert.ok(await readDraft(page));
+  page.on("dialog", dialog => dialog.accept());
+  await page.click(".ll-android-gear");
+  await Promise.all([page.waitForEvent("load"), page.click("#settingsClearLocal")]);
+  await page.locator("main.welcome").waitFor();
   await page.waitForTimeout(300);
-  const newer = { date: "2027-01-01", recordId: "newer", base: null, values: { expression: "1" } };
-  await putDraft(page, "money", newer);
-  await page.evaluate(() => { window.__hold = false; });
-  await sheet(page).waitFor({ state: "detached" });
-  assert.deepEqual(await readDraft(page), newer);
+  assert.deepEqual([await readDraft(page), await readDraft(page, "capture")], [null, null]);
+}));
+
+// What the model test takes the storage to do (tests/android-draft-model.test.mjs), with the real module and database:
+// writes and reads answer in the order they were made, a failed write leaves the old row, and clearing takes what was
+// already sent. That a finished write outlives a kill is the first test of this file.
+test("the draft storage keeps the order of calls, the old row when a write fails, and clears what was sent", { skip }, app(async page => {
+  const source = await readFile(new URL("../ui/android/drafts.js", import.meta.url), "utf8");
+  await page.route("**/__drafts.js", route => route.fulfill({ contentType: "text/javascript", body: source }));
+  const seen = await page.evaluate(async () => {
+    const { drafts, clearDrafts } = await import("/__drafts.js");
+    await drafts.read("money");
+    const calls = [drafts.put("money", { n: 1 }), drafts.put("money", { n: 2 }), drafts.remove("money"), drafts.put("money", { n: 3 })];
+    const ordered = await drafts.read("money");
+    await Promise.all(calls);
+    const failed = await drafts.put("money", { broken: () => {} });
+    const kept = await drafts.read("money");
+    const sent = drafts.put("money", { n: 4 });
+    const cleared = clearDrafts();
+    const late = drafts.put("money", { n: 5 });
+    await Promise.all([sent, cleared, late]);
+    const after = await drafts.read("money");
+    return { ordered, failed, kept, sent: await sent, cleared: await cleared, after: after ?? null };
+  });
+  assert.deepEqual(seen, { ordered: { n: 3 }, failed: false, kept: { n: 3 }, sent: true, cleared: true, after: null });
 }));

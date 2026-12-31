@@ -9,7 +9,7 @@
 import { execFile, execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { DRAFT_KEY } from "../ui/android/capture/money-draft.js";
+import { draftKey } from "../ui/android/drafts.js";
 import { ANDROID_TEST_ID } from "./android-manifest.mjs";
 import { barContrast, missingNavbar, quickTileIcon, systemBarFrames, systemUiCentre, windowAppearance } from "./android-window-flags.mjs";
 
@@ -20,6 +20,7 @@ const TOTAL_TIMEOUT = 30 * 60_000;
 const NAVBAR = "com.android.internal.systemui.navbar.";
 const DND = { 0: "off", 1: "priority", 2: "none", 3: "alarms" };
 const RINGER = { 0: "SILENT", 1: "VIBRATE", 2: "NORMAL" };
+const DRAFT_KEY = draftKey("money");
 const THEME = "theme_customization_overlay_packages";
 
 const adb = (...args) => execFileSync(ADB, args, { maxBuffer: 64e6, timeout: 60_000 });
@@ -802,6 +803,50 @@ async function checkDraftKill() {
   }
 }
 
+// How long "+" takes, printed and not judged: compare builds on one device. From the finger going down on "+" (the
+// page's own pointerdown) to the panel being seen, and to a keypad key being able to take a press. Ten first openings
+// after a cold start and ten later ones. Uses only what build b5172b5 also has.
+async function checkOpenSpeed() {
+  const armed = () => js(`(() => {
+    window.llOpen = null;
+    document.addEventListener("pointerdown", () => {
+      const start = performance.now(), seen = {};
+      const look = () => {
+        const panel = document.querySelector("${PANEL}"), key = panel?.querySelector('[data-money-key="5"]');
+        const visible = node => node?.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+        if (visible(panel)) seen.visible ??= performance.now() - start;
+        if (visible(key) && !key.disabled && !key.closest("[inert]")) seen.accepts ??= performance.now() - start;
+        if (seen.visible !== undefined && seen.accepts !== undefined) window.llOpen = seen;
+        else requestAnimationFrame(look);
+      };
+      requestAnimationFrame(look);
+    }, { capture: true, once: true });
+  })()`);
+  const openOnce = async () => {
+    await armed();
+    await tap(find(".ll-android-nav [data-kit=add]"));
+    await until("the open panel", () => js("!!window.llOpen"), 20_000);
+    const times = await js("window.llOpen");
+    await js(`document.querySelector("${PANEL} .kit-handle").click()`);
+    await until("the panel to leave", () => js(`!document.querySelector("${PANEL}")`), 10_000);
+    await sleep(500);
+    return times;
+  };
+  const runs = { cold: [], later: [] };
+  for (let i = 0; i < 10; i += 1) {
+    await restart();
+    runs.cold.push(await openOnce());
+    runs.later.push(await openOnce());
+  }
+  const median = values => { const sorted = [...values].sort((a, b) => a - b); return (sorted[4] + sorted[5]) / 2; };
+  for (const [kind, times] of Object.entries(runs)) {
+    for (const what of ["visible", "accepts"]) {
+      const values = times.map(time => Math.round(time[what]));
+      note(`open ${kind} ${what}: median ${median(values)} ms, each ${values.join(" ")}`);
+    }
+  }
+}
+
 // What the system itself says is taken by its bars, as edges of the page.
 async function barEdges() {
   const { status, navigation } = await systemBars();
@@ -924,6 +969,7 @@ const suites = {
   },
 
   R33: checkPanelHaptic,
+  open: checkOpenSpeed,
   "paste-panel": checkPastePanel,
   draft: checkDraftKill,
 

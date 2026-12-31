@@ -8,7 +8,7 @@ import "../public/bank-import.js";
 import { moneySource } from "./helpers/app-source.mjs";
 import { categorySections, quickCategories, recentCategoryIds } from "../ui/android/capture/categories.js";
 import { buildEntry, saveEntry, withGuess } from "../ui/android/capture/money-submit.js";
-import { blankValue, draftRecord, openDraft } from "../ui/android/capture/money-draft.js";
+import { blankValue, moneyRules } from "../ui/android/capture/money-draft.js";
 import { afterEntry, catchUp } from "../ui/android/capture/after-entry.js";
 
 const L = globalThis.LifeLedgerLedger;
@@ -150,52 +150,74 @@ test("saving checks first, writes once per record id and reports a failed write"
   assert.deepEqual(good.calls, ["money", "money"]);
 });
 
-// A record kept as the database would: a copy of what was stored.
-const reopen = (record, ledger) => openDraft(record && structuredClone(record), { ledger, today: TODAY, newId: () => "new" });
+// The money rules of the draft session over one ledger; the row is kept as the database would, as a copy.
+const rulesFor = (ledger, ids = ["r1", "r2", "r3"]) => {
+  let next = 0;
+  return moneyRules({ ledger: () => ledger, today: () => TODAY, newId: () => ids[next++] });
+};
+const after = (rules, ...patches) => structuredClone(patches.reduce((row, patch) => rules.change(row, patch), rules.fresh()));
 
-test("a draft comes back with its date and id, and a form with nothing written has none", () => {
+test("a row keeps what was touched, with its date and id; the rest is worked out at each opening", () => {
   const ledger = fresh();
-  const blank = blankValue(ledger, "2026-11-24");
-  const value = { ...blank, expression: "23", note: "Notiz", categoryId: idOf(ledger, "dining"), catTouched: true };
-  const record = draftRecord(value, "r1", blank);
-  assert.deepEqual(Object.keys(record), ["date", "recordId", "base", "values"]);
-  assert.deepEqual(reopen(record, ledger), { value, recordId: "r1", restored: true });
-  assert.equal(draftRecord({ ...blank, kindTouched: true }, "r1", blank), null);
-  assert.deepEqual(reopen(undefined, ledger), { value: blankValue(ledger, TODAY), recordId: "new", restored: false });
+  const rules = rulesFor(ledger);
+  const row = after(rules, { expression: "23" }, { note: "Rewe" });
+  assert.deepEqual(row, { recordId: "r1", date: TODAY, values: { expression: "23", currency: "EUR", note: "Rewe" } });
+  assert.equal(rules.view(row).categoryId, idOf(ledger, "groceries"));
+  ledger.accounts.push({ id: "second", name: "Konto 2" });
+  ledger.accounts[0].archived = true;
+  assert.equal(rules.view(row).accountId, "second");
 });
 
-test("a date the user picked is something written; the day a card brought is not", () => {
-  const ledger = fresh();
-  const blank = blankValue(ledger, TODAY);
-  const picked = { ...blank, date: "2026-11-20", dateTouched: true };
-  assert.equal(reopen(draftRecord(picked, "r1", blank), ledger).value.date, "2026-11-20");
-  assert.equal(draftRecord({ ...blank, date: "2026-11-20" }, "r1", blank), null);
-  assert.equal(draftRecord({ ...blank, dateTouched: true }, "r1", blank), null, "picked today: nothing to keep");
+test("an amount, a note or a day picked by hand is a draft; choices alone are none", () => {
+  const rules = rulesFor(fresh());
+  const holds = (...patches) => rules.holds(after(rules, ...patches));
+  assert.deepEqual([holds({ expression: "1" }), holds({ note: "n" }), holds({ date: "2026-11-20" }), holds({ date: TODAY })], [true, true, true, true]);
+  assert.equal(holds({ kind: "income", kindTouched: true, categoryId: "", catTouched: false }), false);
+  assert.equal(holds({ accountId: "a" }, { currency: "USD", rate: "", expression: "" }, { rate: "0.9" }, { learn: true }), false);
+  assert.equal(holds({ expression: "1" }, { expression: "" }), false);
+  assert.equal(holds({ date: "2026-11-20" }, { date: null }), false, "using today takes the picked day back");
+  assert.deepEqual(after(rules, { expression: "1" }, { date: "2026-11-20" }, { date: null }).date, TODAY);
 });
 
-test("a draft whose entry is saved is dropped", () => {
+test("the currency of a typed amount and the side of a picked category stay as they were", () => {
   const ledger = fresh();
-  const record = draftRecord(typed(ledger, {}), "r1", blankValue(ledger, TODAY));
-  assert.equal(reopen(record, ledger).value.expression, "12.50");
+  const rules = rulesFor(ledger);
+  const amount = after(rules, { expression: "23" });
+  const picked = after(rules, { categoryId: idOf(ledger, "side-income"), catTouched: true, kind: "income", kindTouched: true }, { expression: "1" });
+  ledger.settings.defaultCurrency = "JPY";
+  assert.equal(rules.view(amount).currency, "EUR");
+  assert.deepEqual([rules.view(picked).kind, rules.view(picked).categoryId], ["income", idOf(ledger, "side-income")]);
+  const dining = after(rules, { note: "Nebenjob" }, { categoryId: idOf(ledger, "dining"), catTouched: true });
+  ledger.meta.noteCategoryHints.nebenjob = idOf(ledger, "side-income");
+  assert.deepEqual([rules.view(dining).kind, rules.view(dining).categoryId], ["expense", idOf(ledger, "dining")]);
+});
+
+test("a row whose entry is saved is done", () => {
+  const ledger = fresh();
+  const rules = rulesFor(ledger);
+  const row = after(rules, { expression: "1" });
+  assert.equal(rules.done(row), false);
   ledger.transactions = [{ id: "r1" }];
-  assert.deepEqual([reopen(record, ledger).recordId, reopen(record, ledger).value.expression], ["new", ""]);
+  assert.equal(rules.done(row), true);
 });
 
-test("a broken or outdated draft never brings in values that cannot exist", () => {
+test("a broken or outdated row never brings in values that cannot exist", () => {
   const ledger = fresh();
-  for (const record of [null, "text", [], {}, { recordId: 7, values: {} }, { recordId: "r1", values: "no" }]) {
-    assert.equal(reopen(record, ledger).restored, false, JSON.stringify(record));
+  const rules = rulesFor(ledger);
+  for (const row of [undefined, null, "text", [], {}, { recordId: 7, date: TODAY, values: {} }, { recordId: "r", date: TODAY, values: "no" }, { recordId: "r", values: {} }]) {
+    assert.equal(rules.valid(row), false, JSON.stringify(row));
   }
-  const broken = { date: "soon", recordId: "r1", values: { expression: "5+-2", kind: "other", categoryId: "gone", catTouched: true, accountId: "gone", currency: "€", note: 4 } };
-  assert.deepEqual(reopen(broken, ledger).value, blankValue(ledger, TODAY));
+  const broken = { expression: "5+-2", kind: "other", categoryId: "gone", accountId: "gone", currency: "€", note: 4 };
+  assert.deepEqual(rules.view({ recordId: "r", date: "soon", values: broken }), blankValue(ledger, TODAY));
   for (const date of ["2026-13-45", "2026-02-30", "2026-11-26", 20261101, null]) {
-    assert.equal(reopen({ date, recordId: "r1", values: { expression: "1" } }, ledger).value.date, TODAY, String(date));
+    assert.equal(rules.view({ recordId: "r", date, values: {} }).date, TODAY, String(date));
   }
 });
 
 test("a restored expression is cut to the currency, so what is shown is what gets booked", () => {
   const ledger = fresh();
-  const stored = values => reopen({ date: TODAY, recordId: "r1", values }, ledger).value;
+  const rules = rulesFor(ledger);
+  const stored = values => rules.view({ recordId: "r", date: TODAY, values });
   const euro = stored({ expression: "1.239+2.5" });
   assert.equal(euro.expression, "1.23+2.5");
   assert.equal(buildEntry(ledger, euro, { today: TODAY }).transaction.amountMinor, -373);
