@@ -10,13 +10,13 @@ export function quickCategories(categories, kind) {
   return kind === "income" ? leaves : QUICK.flatMap(slug => leaves.filter(category => category.defaultSlug === slug).slice(0, 1));
 }
 
+// Every one used, newest first: the list takes five of the side it shows (AC-19).
 export function recentCategoryIds(ledger) {
   const ids = [];
   const entries = [...(ledger.transactions || [])].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0) || String(b.date).localeCompare(String(a.date)));
   for (const entry of entries) {
     if (ids.includes(entry.categoryId) || !isLeaf(ledger.categories.find(category => category.id === entry.categoryId))) continue;
     ids.push(entry.categoryId);
-    if (ids.length >= 5) break;
   }
   return ids;
 }

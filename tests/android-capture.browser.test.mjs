@@ -352,7 +352,7 @@ test("nothing from a keyboard or the clipboard while saving", { skip }, async ()
 });
 
 test("a paste replaces the amount, or says it is none and leaves it", { skip }, async () => {
-  for (const [lang, whole, cents, error] of [["de", "1239", "1239,50", "Betrag"], ["en", "1239", "1239.50", "amount"], ["zh", "1239", "1239.50", "金额"]]) {
+  for (const [lang, whole, cents, error] of [["de", "1239", "1239,50", "Zwischenablage"], ["en", "1239", "1239.50", "clipboard"], ["zh", "1239", "1239.50", "剪贴板"]]) {
     const { page, problems } = await openWithClipboard({ state: "calc", lang });
     await paste(page, "1.239");
     assert.equal(await amountOf(page), whole, lang);

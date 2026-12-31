@@ -357,9 +357,22 @@ const typeKeys = async faces => {
   }
 };
 
+// One request on the drafts database (ui/android/drafts.js): its result, or null when there is none.
+const drafts = (mode, call) => js(`new Promise((resolve, reject) => {
+  const open = indexedDB.open("life-ledger-drafts", 1);
+  open.onupgradeneeded = () => open.result.createObjectStore("drafts");
+  open.onerror = () => reject(open.error);
+  open.onsuccess = () => {
+    const db = open.result, transaction = db.transaction("drafts", "${mode}");
+    const request = transaction.objectStore("drafts").${call}(${JSON.stringify(DRAFT_KEY)});
+    transaction.oncomplete = () => { db.close(); resolve(request.result ?? null); };
+    transaction.onabort = () => { db.close(); reject(transaction.error); };
+  };
+})`);
+
 // The "+" of the bottom bar, over whatever page is shown. A draft left by an earlier check is dropped first.
 async function openPanel({ keepDraft = false } = {}) {
-  if (!keepDraft) await js(`localStorage.removeItem(${JSON.stringify(DRAFT_KEY)})`);
+  if (!keepDraft) await drafts("readwrite", "delete");
   await click(".ll-android-nav [data-kit=add]");
   await until("the capture panel", () => js(`!!document.querySelector("${PANEL}")`), 10_000);
   await js(`document.querySelector("${PANEL} .ll-segmented [data-key=money]")?.click()`);
@@ -708,8 +721,7 @@ async function checkPanelHaptic() {
   expect(calls.length === 1 && calls[0] === "KEYBOARD_TAP", `R33: one key, exactly one haptic (${JSON.stringify(calls)})`);
 }
 
-// J9-S3: typed, not submitted, then killed. Each kill time on its own, reported as it comes: Chromium writes
-// localStorage to disk on its own schedule.
+// J9-S3: typed, not submitted, then killed. Each kill time on its own, reported as it comes.
 async function checkDraftKill() {
   const records = () => js("LifeLedgerData.read().ledger?.transactions.length ?? 0");
   for (const [when, pause] of [["at once", ""], ["after 300ms", "sleep 0.3; "], ["after 2s", "sleep 2; "]]) {
@@ -731,6 +743,8 @@ async function checkDraftKill() {
     await ready();
     const after = await records();
     expect(after === before, `draft ${when}: no record was added (${before} -> ${after})`);
+    const stored = await drafts("readonly", "get");
+    expect(stored?.values?.expression === "45" && stored.values.note === note, `draft ${when}: the stored draft survived the kill (${JSON.stringify(stored?.values ?? null)})`);
     await openPanel({ keepDraft: true });
     const amount = await amountShown(), kept = await js(`(${PANEL_NOTE})?.value ?? null`);
     expect(amount === "45", `draft ${when}: the amount survived the kill (${amount})`);

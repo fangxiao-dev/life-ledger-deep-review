@@ -39,7 +39,7 @@ function seed(lang, name) {
   };
   const recentIds = ["dining", "transport", "groceries", "housing", "health"].map(idOf);
   const stored = STATES[name]?.stored;
-  const restored = stored && openDraft(JSON.stringify({ date: TODAY, recordId: "r1", values: stored }), { ledger: book, today: TODAY, newId: () => "r2" }).value;
+  const restored = stored && openDraft({ date: TODAY, recordId: "r1", values: stored }, { ledger: book, today: TODAY, newId: () => "r2" }).value;
   return { categories: book.categories, recentIds, value: restored || value };
 }
 

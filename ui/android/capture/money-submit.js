@@ -28,7 +28,7 @@ export function withGuess(value, ledger) {
 }
 
 /**
- * {ok: false, error: "amount" | "date" | "category" | "rate"} or {ok: true, ledger, transaction}. The ledger passed
+ * {ok: false, error: "amount" | "date" | "category" | "rate" | "converted"} or {ok: true, ledger, transaction}. The ledger passed
  * in is not changed. id: the entry's id, fixed when its draft was made.
  */
 export function buildEntry(ledger, value, { today, lang, id } = {}) {
@@ -54,6 +54,8 @@ export function buildEntry(ledger, value, { today, lang, id } = {}) {
     const rate = manual ? { rate: manual, source: "manual", rateDate: date } : cachedRate(book, currency, date);
     if (!rate) return { ok: false, error: "rate" };
     draft = core().foreignEntryDraft(draft, rate, defaultCurrency);
+    // The amount the ledger counts must hold up too (spec 3.5): not rounded to nothing, not past exact integers.
+    if (!Number.isSafeInteger(draft.amountMinor) || !draft.amountMinor) return { ok: false, error: "converted" };
   }
   const added = core().addTransaction(book, draft, { lang });
   if (id) added.transaction.id = id;

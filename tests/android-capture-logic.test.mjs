@@ -8,7 +8,7 @@ import "../public/bank-import.js";
 import { moneySource } from "./helpers/app-source.mjs";
 import { categorySections, quickCategories, recentCategoryIds } from "../ui/android/capture/categories.js";
 import { buildEntry, saveEntry, withGuess } from "../ui/android/capture/money-submit.js";
-import { DRAFT_KEY, blankValue, openDraft, writeDraft } from "../ui/android/capture/money-draft.js";
+import { blankValue, draftRecord, openDraft } from "../ui/android/capture/money-draft.js";
 import { afterEntry, catchUp } from "../ui/android/capture/after-entry.js";
 
 const L = globalThis.LifeLedgerLedger;
@@ -39,12 +39,16 @@ test("the category list is the old chooser's: search in three languages, recent 
   assert.equal(categorySections(ledger.categories, { kind: "expense", query: "超市", recentIds }).flatMap(s => s.items).length, 1);
 });
 
-test("recently used categories: newest first, five at most, none archived", () => {
+test("recently used categories: newest first, none archived, five of the side the list shows", () => {
   const ledger = fresh();
   const slugs = ["dining", "pets", "groceries", "dining", "transport", "housing", "health", "travel"];
   ledger.transactions = slugs.map((slug, i) => ({ id: `t${i}`, categoryId: idOf(ledger, slug), createdAt: 100 - i, date: TODAY }));
   ledger.categories.find(category => category.defaultSlug === "pets").archived = true;
-  assert.deepEqual(recentCategoryIds(ledger), ["dining", "groceries", "transport", "housing", "health"].map(slug => idOf(ledger, slug)));
+  assert.deepEqual(recentCategoryIds(ledger), ["dining", "groceries", "transport", "housing", "health", "travel"].map(slug => idOf(ledger, slug)));
+  // An income category used last must not take one of the expense list's five places.
+  ledger.transactions.unshift({ id: "pay", categoryId: idOf(ledger, "salary"), createdAt: 200, date: TODAY });
+  const [recent] = categorySections(ledger.categories, { kind: "expense", recentIds: recentCategoryIds(ledger) });
+  assert.deepEqual([recent.id, recent.items.length], ["recent", 5]);
 });
 
 test("the chips are six expense categories, or every income category", () => {
@@ -146,56 +150,52 @@ test("saving checks first, writes once per record id and reports a failed write"
   assert.deepEqual(good.calls, ["money", "money"]);
 });
 
-const memory = () => {
-  const map = new Map();
-  return { map, getItem: key => map.get(key) ?? null, setItem: (key, value) => map.set(key, value), removeItem: key => map.delete(key) };
-};
-const reopen = (storage, ledger, more = {}) => openDraft(storage.getItem(DRAFT_KEY), { ledger, today: TODAY, newId: () => "new", ...more });
+// A record kept as the database would: a copy of what was stored.
+const reopen = (record, ledger) => openDraft(record && structuredClone(record), { ledger, today: TODAY, newId: () => "new" });
 
-test("a draft comes back with its date and id, and a blank form leaves none", () => {
+test("a draft comes back with its date and id, and a form with nothing written has none", () => {
   const ledger = fresh();
-  const storage = memory();
   const blank = blankValue(ledger, "2026-11-24");
   const value = { ...blank, expression: "23", note: "Notiz", categoryId: idOf(ledger, "dining"), catTouched: true };
-  assert.equal(writeDraft(value, "r1", blank, storage), true);
-  assert.deepEqual(Object.keys(JSON.parse(storage.getItem(DRAFT_KEY))), ["date", "recordId", "base", "values"]);
-  assert.deepEqual(reopen(storage, ledger), { value, recordId: "r1", restored: true });
-  writeDraft({ ...blank, date: TODAY, kindTouched: true }, "r1", blank, storage);
-  assert.equal(storage.getItem(DRAFT_KEY), null);
-  assert.deepEqual(reopen(storage, ledger), { value: blankValue(ledger, TODAY), recordId: "new", restored: false });
+  const record = draftRecord(value, "r1", blank);
+  assert.deepEqual(Object.keys(record), ["date", "recordId", "base", "values"]);
+  assert.deepEqual(reopen(record, ledger), { value, recordId: "r1", restored: true });
+  assert.equal(draftRecord({ ...blank, kindTouched: true }, "r1", blank), null);
+  assert.deepEqual(reopen(undefined, ledger), { value: blankValue(ledger, TODAY), recordId: "new", restored: false });
 });
 
-test("a draft whose entry is saved is dropped, unless its submit has not reported yet", () => {
+test("a date the user picked is something written; the day a card brought is not", () => {
   const ledger = fresh();
-  const storage = memory();
-  writeDraft(typed(ledger, {}), "r1", blankValue(ledger, TODAY), storage);
+  const blank = blankValue(ledger, TODAY);
+  const picked = { ...blank, date: "2026-11-20", dateTouched: true };
+  assert.equal(reopen(draftRecord(picked, "r1", blank), ledger).value.date, "2026-11-20");
+  assert.equal(draftRecord({ ...blank, date: "2026-11-20" }, "r1", blank), null);
+  assert.equal(draftRecord({ ...blank, dateTouched: true }, "r1", blank), null, "picked today: nothing to keep");
+});
+
+test("a draft whose entry is saved is dropped", () => {
+  const ledger = fresh();
+  const record = draftRecord(typed(ledger, {}), "r1", blankValue(ledger, TODAY));
+  assert.equal(reopen(record, ledger).value.expression, "12.50");
   ledger.transactions = [{ id: "r1" }];
-  assert.deepEqual([reopen(storage, ledger).recordId, reopen(storage, ledger).value.expression], ["new", ""]);
-  assert.deepEqual([reopen(storage, ledger, { pending: true }).recordId, reopen(storage, ledger, { pending: true }).value.expression], ["r1", "12.50"]);
+  assert.deepEqual([reopen(record, ledger).recordId, reopen(record, ledger).value.expression], ["new", ""]);
 });
 
 test("a broken or outdated draft never brings in values that cannot exist", () => {
   const ledger = fresh();
-  const storage = memory();
-  for (const raw of ["{", "null", "[]", JSON.stringify({ recordId: 7, values: {} })]) {
-    storage.setItem(DRAFT_KEY, raw);
-    assert.equal(reopen(storage, ledger).restored, false, raw);
+  for (const record of [null, "text", [], {}, { recordId: 7, values: {} }, { recordId: "r1", values: "no" }]) {
+    assert.equal(reopen(record, ledger).restored, false, JSON.stringify(record));
   }
-  storage.setItem(DRAFT_KEY, JSON.stringify({ date: "soon", recordId: "r1", values: {
-    expression: "5+-2", kind: "other", categoryId: "gone", catTouched: true, accountId: "gone", currency: "€", note: 4,
-  } }));
-  assert.deepEqual(reopen(storage, ledger).value, blankValue(ledger, TODAY));
-  const full = { setItem: () => { throw new Error("quota"); }, removeItem: () => {} };
-  assert.equal(writeDraft(typed(ledger, {}), "r1", blankValue(ledger, TODAY), full), false);
+  const broken = { date: "soon", recordId: "r1", values: { expression: "5+-2", kind: "other", categoryId: "gone", catTouched: true, accountId: "gone", currency: "€", note: 4 } };
+  assert.deepEqual(reopen(broken, ledger).value, blankValue(ledger, TODAY));
+  for (const date of ["2026-13-45", "2026-02-30", "2026-11-26", 20261101, null]) {
+    assert.equal(reopen({ date, recordId: "r1", values: { expression: "1" } }, ledger).value.date, TODAY, String(date));
+  }
 });
 
 test("a restored expression is cut to the currency, so what is shown is what gets booked", () => {
   const ledger = fresh();
-  const storage = memory();
-  const stored = values => {
-    storage.setItem(DRAFT_KEY, JSON.stringify({ date: TODAY, recordId: "r1", values }));
-    return reopen(storage, ledger).value;
-  };
+  const stored = values => reopen({ date: TODAY, recordId: "r1", values }, ledger).value;
   const euro = stored({ expression: "1.239+2.5" });
   assert.equal(euro.expression, "1.23+2.5");
   assert.equal(buildEntry(ledger, euro, { today: TODAY }).transaction.amountMinor, -373);
@@ -203,6 +203,15 @@ test("a restored expression is cut to the currency, so what is shown is what get
   ledger.settings.perEntryCurrency = false;
   ledger.settings.defaultCurrency = "JPY";
   assert.deepEqual([stored({ expression: "9.99", currency: "EUR" }).currency, stored({ expression: "9.99" }).expression], ["JPY", "9"]);
+});
+
+test("the converted amount must still be a positive amount the ledger can count", () => {
+  const ledger = fresh();
+  const why = patch => buildEntry(ledger, typed(ledger, patch), { today: TODAY }).error;
+  assert.equal(why({ expression: "0.03", currency: "CNY", rate: "0.13" }), "converted");
+  assert.equal(why({ expression: "9999999999999", currency: "USD", rate: "10" }), "converted");
+  assert.equal(why({ expression: "1", currency: "USD", rate: "1e999" }), "converted");
+  assert.equal(why({ expression: "0.04", currency: "CNY", rate: "0.13" }), undefined);
 });
 
 // An old import filed under "Other" that is really this month's rent.

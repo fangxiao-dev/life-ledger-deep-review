@@ -1,7 +1,7 @@
 // The money form of the capture panel (screen 06). Controlled: it shows the draft in `value` and reports the next
 // one with onChange. It saves nothing and picks no category, rate or date on its own; the caller does.
 // Needs core/ledger-core.js loaded (global LifeLedgerLedger) for amounts and conversion.
-// value: {expression, kind, kindTouched, categoryId, catTouched, note, accountId, currency, date, rate, learn}
+// value: {expression, kind, kindTouched, categoryId, catTouched, note, accountId, currency, date, dateTouched, rate, learn}
 import React, { useLayoutEffect, useRef, useState } from "react";
 import { Button } from "react-aria-components";
 import { Pill } from "../../kit/Pill.jsx";
@@ -25,8 +25,8 @@ const symbolOf = (currency, locale) => new Intl.NumberFormat(locale, { style: "c
 
 // categories: the ledger's own.  recentIds: used lately, newest first.  accounts: [{id, label}].
 // currencies: codes, or null when an entry cannot choose one.  rate: the cached {rate, rateDate, source} for this currency and date, or null.
-// learnKey: what "remember" would be stored under, or "".  error: "" | "amount" | "date" | "category" | "rate" | "save".
-// onError("amount"): a paste that is no amount; the value stays.
+// learnKey: what "remember" would be stored under, or "".  error: a key of moneyText.error, or "".
+// onError("paste"): a paste that is no amount; the value stays.
 // readClipboard(): the clipboard's text; without it there is no "Paste" on a long press.
 // saving: false, true (nothing can be changed or sent) or "slow" (and the panel says it is still saving).
 // extras: the EntryExtras layout, "sheet" (behind "More", the default until decided) or "inline".
@@ -59,7 +59,7 @@ export function MoneyEntry({ lang = "zh", value, onChange, onSubmit, onError, to
     const now = latest.current;
     if (now.saving) return;
     const expression = pasteAmount(text, now.value.currency);
-    if (expression === null) now.onError?.("amount");
+    if (expression === null) now.onError?.("paste");
     else now.onChange({ ...now.value, expression });
   };
   const form = useRef(null);
@@ -94,7 +94,7 @@ export function MoneyEntry({ lang = "zh", value, onChange, onSubmit, onError, to
         </div>
         {draftRestored && value.date !== today && (
           <p className="ll-money-draft"><span>{t.draftDate(day(value.date))}</span>
-            <Button className="ll-money-link" onPress={() => set({ date: today })}>{t.toToday}</Button></p>
+            <Button className="ll-money-link" onPress={() => set({ date: today, dateTouched: true })}>{t.toToday}</Button></p>
         )}
 
         <div className="ll-money-stage">
@@ -141,7 +141,7 @@ export function MoneyEntry({ lang = "zh", value, onChange, onSubmit, onError, to
       {currencies && <OptionPicker open={picker === "currency"} onClose={close} title={t.currency} closeLabel={t.close}
         groups={[{ items: currencies.map(code => ({ id: code, label: code })) }]} value={value.currency} onPick={currency => set({ currency, rate: "", expression: fitExpression(value.expression, currency) })} />}
       <DatePicker open={picker === "date"} onClose={close} title={t.date} closeLabel={t.close} value={value.date} max={today} locale={t.locale}
-        prevLabel={t.prevMonth} nextLabel={t.nextMonth} onPick={date => set({ date })} />
+        prevLabel={t.prevMonth} nextLabel={t.nextMonth} onPick={date => set({ date, dateTouched: true })} />
     </div>
   );
 }
