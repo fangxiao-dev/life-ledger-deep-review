@@ -24,8 +24,11 @@ export function viewValue(row, ledger, today) {
   for (const key of TOUCHABLE) if (typeof row.values[key] === typeof blank[key]) value[key] = row.values[key];
   if (value.kind !== "income") value.kind = "expense";
   value.kindTouched = row.values.kind === value.kind;
-  // An amount keeps the currency it was typed in; without the per-entry choice there is only the default one.
-  if (!ledger.settings.perEntryCurrency || !/^[A-Z]{3}$/.test(value.currency)) value.currency = blank.currency;
+  // An amount keeps the currency it was typed in. Without the per-entry choice there is only the default one: an amount
+  // typed in another is not booked as if it were that; it goes, the note and the date stay.
+  const only = !ledger.settings.perEntryCurrency;
+  if (only && row.values.currency && row.values.currency !== blank.currency) value.expression = "";
+  if (only || !/^[A-Z]{3}$/.test(value.currency)) value.currency = blank.currency;
   value.expression = fitExpression(value.expression, value.currency); // shown and booked alike
   if (!ledger.accounts.some(account => account.id === value.accountId && !account.archived)) value.accountId = blank.accountId;
   value.catTouched = ledger.categories.some(item => item.id === value.categoryId && item.kind === value.kind && !item.archived && !item.isGroup);

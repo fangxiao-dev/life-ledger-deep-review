@@ -1,7 +1,7 @@
 // The one owner of a form's unsent input (contract capture-draft): when its row is read, written and removed, and what
 // state the form is in. One row per form. No UI and no field names; the form's rules say the rest:
 //   fresh(day) -> row            valid(row)            view(row) -> what the form shows
-//   change(row, patch) -> row    holds(row): worth keeping        done(row): its record is saved
+//   change(row, patch) -> row    holds(row): worth keeping        done(row): its record is saved (may answer later)
 //   commit(row) -> {ok} | {ok: false, error}
 // closed -> reading -> editing -> saving -> closed. reading -> unread when the row cannot be had: the user retries, or
 // goes on without a draft ("direct"), which leaves the stored row alone.
@@ -37,12 +37,15 @@ export function createDraftSession({ form, rules, store, on, timers = globalThis
       set({ phase: "unread", day, row: rules.fresh(day) });
     };
     const limit = after(GIVE_UP_MS, giveUp);
-    store.read(form).then(stored => {
+    store.read(form).then(async stored => {
+      if (turn !== mine) return;
+      let row = rules.valid(stored) ? stored : null;
+      // May take a while (a photo to look up): within the same five seconds, and nothing is removed when they pass.
+      const done = row !== null && await rules.done(row);
       if (turn !== mine) return;
       timers.clearTimeout(soon);
       timers.clearTimeout(limit);
-      let row = rules.valid(stored) ? stored : null;
-      if (row && rules.done(row)) {
+      if (done) {
         void store.remove(form);
         row = null;
       }
@@ -60,8 +63,8 @@ export function createDraftSession({ form, rules, store, on, timers = globalThis
     /** day: what the opening carries in; it starts a new draft only. */
     open(day) {
       if (now.phase === "saving") return; // a write under way is shown again as it is
-      // So is, once, a direct input that was not saved: closing it again drops it.
-      if (now.phase === "editing" && now.direct && now.failed) set({ ...now, failed: false });
+      // So is, once, a direct input that was not saved, now with its date line: closing it again drops it.
+      if (now.phase === "editing" && now.direct && now.failed) set({ ...now, failed: false, restored: true });
       else read(day, false);
     },
     retry() { if (now.phase === "unread") read(now.day, true); },
@@ -92,7 +95,8 @@ export function createDraftSession({ form, rules, store, on, timers = globalThis
       timers.clearTimeout(slow);
       turn += 1;
       if (!result.ok) {
-        set({ phase: "editing", row, direct, restored, error: result.error, failed: true });
+        // "Not saved" is the disk; an input that was never sent (no amount, say) is not one.
+        set({ phase: "editing", row, direct, restored, error: result.error, failed: failed || result.error === "save" });
         on.failed(result.error);
         return;
       }

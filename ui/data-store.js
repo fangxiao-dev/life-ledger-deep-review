@@ -16,7 +16,9 @@ function attachCore() {
 }
 const subscribe = listener => { attachCore(); listeners.add(listener); return () => listeners.delete(listener); };
 // The core may load after the first render subscribed; reading attaches it then (idempotent).
+// Also for whoever keeps something worked out from the data: it moves with every save.
 const read = () => { attachCore(); return revision; };
+export const dataRevision = read;
 
 export function notifyData() {
   attachCore();
