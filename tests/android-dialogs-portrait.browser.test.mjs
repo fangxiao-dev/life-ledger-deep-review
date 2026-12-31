@@ -23,3 +23,15 @@ test("R15: floating buttons and the toast keep clear of a side bar, and the toas
   for (const piece of pieces) assert.ok(piece.left >= 0 && piece.right <= 915 - 48, JSON.stringify(piece));
   assert.ok(pieces.at(-1).width <= 520, `toast ${pieces.at(-1).width}`);
 }));
+
+test("R15: without a side bar the old dialogs are as wide as before", { skip }, () => onAndroid(async page => {
+  // The browser's own cap for a modal dialog on a 412 wide screen: what the build before the insets measured.
+  const widths = await page.evaluate(() => ["exportDialog", "focusDialog", "dayPlanDialog"].map(id => {
+    const dialog = document.getElementById(id);
+    dialog.showModal();
+    const width = dialog.offsetWidth;
+    dialog.close();
+    return width;
+  }));
+  assert.deepEqual(widths, [374, 374, 374]);
+}));

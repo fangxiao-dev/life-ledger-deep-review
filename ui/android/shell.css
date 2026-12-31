@@ -59,8 +59,8 @@ dialog:not(.insight-lightbox) {
   top: var(--ll-safe-top, env(safe-area-inset-top, 0px)); bottom: var(--mobile-nav-safe-bottom, env(safe-area-inset-bottom, 0px));
   left: var(--ll-safe-left, env(safe-area-inset-left, 0px)); right: var(--ll-safe-right, env(safe-area-inset-right, 0px));
   max-height: min(900px, var(--ll-dialog-max));
-  /* Their widths count the whole screen too. */
-  max-width: calc(100vw - 16px - var(--ll-safe-left, env(safe-area-inset-left, 0px)) - var(--ll-safe-right, env(safe-area-inset-right, 0px)));
+  /* Their widths count the whole screen too: the browser's own cap for a modal dialog, less the side insets. */
+  max-width: calc(100% - 6px - 2em - var(--ll-safe-left, env(safe-area-inset-left, 0px)) - var(--ll-safe-right, env(safe-area-inset-right, 0px)));
   /* Several clip what no longer fits (focus, mood reason, calendar settings, voice): let each scroll. */
   overflow: auto; }
 /* Their own inner heights are measured against the whole screen too. */
