@@ -605,19 +605,53 @@ test("an opening that throws says so and the next one works", { skip }, app(asyn
   await plus(page);
 }));
 
-test("a draft that cannot be written says so", { skip }, app(async page => {
-  await plus(page);
-  await page.evaluate(() => {
-    const put = IDBObjectStore.prototype.put;
-    IDBObjectStore.prototype.put = function (...args) {
-      const request = put.apply(this, args);
-      if (this.name === "drafts") this.transaction.abort();
-      return request;
-    };
+// Seen, not only present: drawn on top, inside the window, over neither a key nor the amount. The hit test passes over
+// what is inert (all but the open sheet) or takes no pointer, so both are lifted while asking.
+const noticeSeen = async (page, words) => {
+  const notice = page.locator(".toast.show").filter({ hasText: words });
+  await notice.waitFor();
+  await page.waitForTimeout(300); // it fades in
+  return notice.evaluate(node => {
+    const inert = [...document.querySelectorAll("[inert]")], pointer = node.style.pointerEvents;
+    for (const item of inert) item.inert = false;
+    node.style.pointerEvents = "auto";
+    const box = node.getBoundingClientRect(), y = box.top + box.height / 2;
+    const onTop = [box.left + 16, box.left + box.width / 2, box.right - 16].every(x => node.contains(document.elementFromPoint(x, y)));
+    for (const item of inert) item.inert = true;
+    node.style.pointerEvents = pointer;
+    const under = [...document.querySelectorAll(".ll-money-sheet [data-money-key], .ll-money-sheet [data-money-save], .ll-money-amount-button")]
+      .filter(control => {
+        const other = control.getBoundingClientRect();
+        return other.left < box.right && other.right > box.left && other.top < box.bottom && other.bottom > box.top;
+      }).length;
+    return { onTop, under, inside: box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight, opacity: getComputedStyle(node).opacity };
   });
-  await page.keyboard.type("5");
-  await toast(page, "草稿没能存下");
-}));
+};
+
+for (const [width, height] of [[412, 915], [915, 412]]) {
+  test(`a draft that cannot be written says so where it is seen, over the panel (${width}x${height})`, { skip }, () => onAndroid(async page => {
+    await plus(page);
+    await settled(page);
+    await page.evaluate(() => {
+      const put = IDBObjectStore.prototype.put;
+      IDBObjectStore.prototype.put = function (...args) {
+        const request = put.apply(this, args);
+        if (this.name === "drafts") this.transaction.abort();
+        return request;
+      };
+    });
+    await page.keyboard.type("5");
+    assert.deepEqual(await noticeSeen(page, "草稿没能存下"), { onTop: true, under: 0, inside: true, opacity: "1" });
+    // One with a button (an undo) takes nothing from the panel either: the keys under it still type.
+    await page.evaluate(() => window.LifeLedgerPage.showToast("占位", { actionLabel: "撤销", onAction() {}, duration: 10_000 }));
+    assert.deepEqual(await noticeSeen(page, "占位"), { onTop: true, under: 0, inside: true, opacity: "1" });
+    for (const key of ["7", "8"]) {
+      const box = await page.locator(`.ll-money-sheet [data-money-key="${key}"]`).boundingBox();
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    }
+    assert.equal(await amount(page), "578");
+  }, { width, height, init: nativeBridge }));
+}
 
 test("a draft write that is not answered for says so", { skip }, app(async page => {
   await plus(page);

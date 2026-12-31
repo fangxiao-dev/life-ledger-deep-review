@@ -40,6 +40,14 @@ html.ll-keyboard-open .ll-android-nav { display: none; }
 .toast { bottom: calc(92px + var(--mobile-nav-safe-bottom, 0px)); }
 .tc-edit-toggle, .tc-bar { bottom: calc(96px + var(--mobile-nav-safe-bottom, 0px)); }
 .tc-onboard-hint { bottom: calc(160px + var(--mobile-nav-safe-bottom, 0px)); }
+/* It floats above every sheet (public/v210.css): out of the way while one is up. Not dismissed, so it comes back. */
+body:has(.kit-scrim) .tc-onboard-hint { display: none !important; }
+/* A notice under a sheet is not seen: then it goes above the scrim, to the top, clear of the keys and the amount.
+   Low and wide, the keys reach up there as well, so it keeps to the form's half. */
+body:has(.kit-scrim) .toast { z-index: 101; top: calc(var(--ll-safe-top, env(safe-area-inset-top, 0px)) + var(--space-2)); bottom: auto; }
+@media (orientation: landscape) and (max-height: 599px) {
+  body:has(.kit-scrim) .toast { left: calc(25% + var(--ll-safe-left, env(safe-area-inset-left, 0px)) / 2); max-width: calc(50% - var(--space-4)); }
+}
 /* A side bar (three buttons in landscape) or a cutout: the floating pieces move in by what it takes. The
    breakpoints and distances are those of public/today-cards.css and v210.css. */
 .tc-edit-toggle, .tc-onboard-hint { right: calc(28px + var(--ll-safe-right, env(safe-area-inset-right, 0px))); }
