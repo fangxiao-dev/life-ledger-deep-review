@@ -766,22 +766,84 @@ async function killWhenShown(taps) {
 // disk). "at once" kills about 20 ms after the tap, before the digits are on screen: it is printed, not judged.
 // "once shown" asks the narrower question, whether what could be seen survives. The frame can be a few tens of ms
 // ahead of the disk and the stop takes that long to arrive, so it does not show that an instant kill would be safe.
-// One touch, one key (ui/android/one-click.js): 4 and 5 tapped in quick succession, twenty times, each pair read
-// once the late clicks of an old WebView (up to about 450 ms) have had time to come.
+// Sends several protocol commands over one connection, so that their timing is the caller's.
+async function devtools() {
+  const pid = sh(`pidof ${APP}`).split(" ")[0];
+  if (port) adb("forward", "--remove", `tcp:${port}`);
+  port = adb("forward", "tcp:0", `localabstract:webview_devtools_remote_${pid}`).toString().trim();
+  const pages = await (await fetch(`http://127.0.0.1:${port}/json`, { signal: AbortSignal.timeout(5000) })).json();
+  const socket = new WebSocket(pages.find(page => page.type === "page").webSocketDebuggerUrl);
+  const waiting = new Map();
+  let next = 0;
+  await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = () => reject(new Error("debug socket failed")); });
+  socket.onmessage = event => {
+    const data = JSON.parse(event.data);
+    waiting.get(data.id)?.(data);
+  };
+  return {
+    send: (method, params) => new Promise((resolve, reject) => {
+      const id = ++next;
+      const timer = setTimeout(() => reject(new Error(`${method}: no answer`)), 10_000);
+      waiting.set(id, data => { clearTimeout(timer); if (data.error) reject(new Error(`${method}: ${data.error.message}`)); else resolve(data.result); });
+      socket.send(JSON.stringify({ id, method, params }));
+    }),
+    close: () => socket.close(),
+  };
+}
+
+// One touch, one key, however fast (ui/kit/Key.jsx, ui/android/one-click.js): 4 then 5 and 4 twice through adb, two
+// fingers that overlap through the page's debug protocol (adb cannot hold two), and a hardware keyboard through adb.
+// Every time exactly the digits pressed; an amount that cannot be read fails. About a minute.
 async function checkTapsOnce() {
+  const started = Date.now();
   await restart();
   await openPanel();
   const [four, five] = [await centre(keyFor("4")), await centre(keyFor("5"))];
-  for (let pair = 1; pair <= 20; pair += 1) {
-    sh(`input tap ${four.join(" ")}; input tap ${five.join(" ")}`);
-    await sleep(1000);
+  const clear = () => js(`(async () => { for (let i = 0; i < 6; i++) {
+    document.querySelector('${PANEL} [data-money-key="back"]').click(); await new Promise(done => setTimeout(done, 30)); } })()`);
+  const typed = async (what, want, press) => {
+    await press();
+    await sleep(600); // the late click of an old WebView comes up to about 450 ms after the finger
     const shown = await amountShown();
-    expect(shown === "45", `taps ${pair}: two taps, two digits (${shown ?? "the amount was not read"})`);
-    for (let i = 0; i < 6 && await amountShown() !== "0"; i += 1) {
-      await tap(find(`${PANEL} [data-money-key="back"]`));
-      await sleep(700);
+    expect(shown === want, `taps, ${what}: ${want} expected (${shown ?? "the amount was not read"})`);
+    await clear();
+  };
+  await clear();
+  for (let i = 1; i <= 8; i += 1) await typed(`4 then 5 (${i})`, "45", () => sh(`input tap ${four.join(" ")}; input tap ${five.join(" ")}`));
+  for (let i = 1; i <= 6; i += 1) await typed(`4 twice (${i})`, "44", () => sh(`input tap ${four.join(" ")}; input tap ${four.join(" ")}`));
+
+  // In the page's own pixels; touchEnd lifts the fingers it lists, the empty list the rest.
+  const [p4, p5] = await js(`["4", "5"].map((face, id) => {
+    const box = document.querySelector('${PANEL} [data-money-key="' + face + '"]').getBoundingClientRect();
+    return { x: box.left + box.width / 2, y: box.top + box.height / 2, id }; })`);
+  await js(`window.llLifts = []; addEventListener("pointerup", event => window.llLifts.push(event.target.closest("[data-money-key]")?.dataset.moneyKey), true)`);
+  const page = await devtools();
+  try {
+    const touch = (type, touchPoints) => page.send("Input.dispatchTouchEvent", { type, touchPoints });
+    for (const [i, first] of [p4, p5, p4, p5, p4, p5].entries()) {
+      await typed(`two fingers, ${first === p4 ? "4" : "5"} lifted first (${i + 1})`, "45", async () => {
+        await touch("touchStart", [p4]);
+        await sleep(40);
+        await touch("touchStart", [p4, p5]);
+        await sleep(40);
+        await touch("touchEnd", [first]);
+        await sleep(40);
+        await touch("touchEnd", []);
+      });
     }
+  } finally {
+    page.close();
   }
+  const lifts = await js("window.llLifts.join()");
+  expect(lifts === "4,5,5,4,4,5,5,4,4,5,5,4", `taps: the fingers were lifted as asked (${lifts})`);
+
+  // A hardware keyboard: digits typed at the panel, and Enter on a key reached with Tab.
+  await typed("keyboard digits", "45", () => sh("input keyevent KEYCODE_4 KEYCODE_5"));
+  await typed("keyboard Tab and Enter", "4", async () => {
+    for (let i = 0; i < 40 && await js("document.activeElement?.dataset.moneyKey") !== "4"; i += 1) sh("input keyevent KEYCODE_TAB");
+    sh("input keyevent KEYCODE_ENTER");
+  });
+  note(`taps: ${Math.round((Date.now() - started) / 1000)} s`);
 }
 
 async function checkDraftKill() {

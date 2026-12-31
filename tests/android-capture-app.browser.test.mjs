@@ -8,7 +8,7 @@ import { hasPlaywright, playwrightRoot } from "./playwright-resolve.mjs";
 import { androidDist, assertAndroidDistFresh } from "./helpers/android-dist.mjs";
 import { nativeBridge, onAndroid, openTab } from "./helpers/android-page.mjs";
 import { putDraft, readDraft } from "./helpers/android-drafts.mjs";
-import { fingers, lateClicks } from "./helpers/late-click.mjs";
+import { fingers, lateClicks, touches } from "./helpers/late-click.mjs";
 import { existingUser } from "./helpers/existing-user.mjs";
 import { serve } from "./helpers/static-server.mjs";
 
@@ -596,4 +596,64 @@ for (const [when, order] of [["after the second lift", "lifted"], ["while the se
     await shows(page, "45");
   }));
 }
+
+test("Android 9: the next key down before the library has clicked for the last one, both system clicks late", { skip }, nine(async (page, hand, key) => {
+  const first = await hand.tap(key("4"));
+  await page.waitForTimeout(20);
+  const second = await hand.tap(key("5"));
+  await pause(page);
+  await first();
+  await second();
+  await shows(page, "45");
+}));
+
+test("Android 9: a finger that slid from one key to another, then a late tap on that one", { skip }, nine(async (page, hand, key) => {
+  const real = await touches(page);
+  const [four, five] = [await real.centre(key("4"), 0), await real.centre(key("5"), 0)];
+  await real.down(four);
+  await real.move(five);
+  await real.up();
+  await shows(page, "4");
+  const click = await hand.tap(key("5"));
+  await pause(page);
+  await click();
+  await shows(page, "45");
+}));
+
+test("Android 9: after two thumbs together, the next late tap counts once", { skip }, nine(async (page, hand, key) => {
+  const real = await touches(page);
+  const [four, five] = [await real.centre(key("4"), 0), await real.centre(key("5"), 1)];
+  await real.down(four);
+  await real.down(four, five);
+  await page.waitForTimeout(30);
+  await real.up(four);
+  await real.up();
+  await shows(page, "45");
+  const click = await hand.tap(key("5"));
+  await pause(page);
+  await click();
+  await shows(page, "455");
+}));
+
+// The same on a control that waits for the release (a category chip): a touch that slid off it leaves nothing behind
+// to take the next tap's click for its own.
+test("Android 9: an earlier touch that got no click does not take the next one's", { skip }, nine(async (page, hand) => {
+  const real = await touches(page);
+  const chips = page.locator(".ll-money-chips .kit-pill");
+  // Slid leftwards: a rightward swipe on this row, at its start, is history "back" to the desktop browser.
+  const [second, first] = [await real.centre(chips.nth(0), 0), await real.centre(chips.nth(1), 0)];
+  await real.down(first);
+  await real.move(second);
+  await real.up();
+  await pause(page);
+  const click = await hand.tap(chips.nth(0));
+  await pause(page);
+  await page.evaluate(() => {
+    window.__heard = 0;
+    document.querySelector(".ll-money-chips").addEventListener("click", () => { window.__heard += 1; });
+  });
+  await click();
+  await pause(page);
+  assert.deepEqual([await page.evaluate(() => window.__heard), await chips.nth(0).getAttribute("aria-pressed")], [0, "true"]);
+}));
 

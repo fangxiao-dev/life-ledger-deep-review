@@ -1,5 +1,6 @@
 // The calculator keypad (screen 06). Controlled: value is the stored expression, onChange gets the next one.
 // It saves nothing and decides nothing; the arithmetic is core/money-expression.js. Every text comes from the caller.
+// Its keys type as the finger goes down; only the save key waits for the release (ui/kit/Key.jsx).
 import React from "react";
 import { Key } from "../../kit/Key.jsx";
 import { currencyDecimals, pressKey } from "../../../core/money-expression.js";
@@ -11,7 +12,7 @@ const CHECK = "M5 13l4 4L19 7";
 
 export function CalcKeypad({ value, onChange, currency, decimal = ".", labels, confirm, isDisabled }) {
   const key = (code, face = code, more = {}) => (
-    <Key key={code} data-money-key={code} isDisabled={isDisabled} onPress={() => onChange(pressKey(value, code, currency))} {...more}>{face}</Key>
+    <Key key={code} data-money-key={code} isDisabled={isDisabled} onType={() => onChange(pressKey(value, code, currency))} {...more}>{face}</Key>
   );
   const op = (code, face, label) => key(code, face, { variant: "op", label });
   return (
