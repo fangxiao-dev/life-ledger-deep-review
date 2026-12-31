@@ -3,6 +3,7 @@
 // live in pageState (ui/page.js); initRuntime() fills them before the page runtime's other modules start.
 import { pageState } from "./page.js";
 import { isoDate, isoWeekKey, monthKey } from "../core/model.js";
+/* global __LL_ANDROID__ */
 
 // Saves reach IndexedDB in the background; let them land before the page goes away.
 export function reloadAfterSave() {
@@ -107,8 +108,10 @@ export function initRuntime() {
   pageState.stateStorage = core.store.stateStorage;
   Object.assign(pageState, pick(core.i18n, ["i18n", "dailyQuoteLibrary", "monthNames", "supportedLanguages"]));
   pageState.requestedLanguage = new URLSearchParams(location.search).get("lang");
+  pageState.fallbackLanguage = __LL_ANDROID__ ? core.i18n.systemLanguage(navigator.language) : "en";
   pageState.currentLang = core.i18n.initialLanguage({
     search: location.search, stored: localStorage.getItem(config.LANGUAGE_KEY), explicit: localStorage.getItem(config.LANGUAGE_PREFERENCE_KEY),
+    fallback: pageState.fallbackLanguage,
   });
   pageState.cursor.setHours(12, 0, 0, 0);
   pageState.selectedDate = isoDate(pageState.cursor);

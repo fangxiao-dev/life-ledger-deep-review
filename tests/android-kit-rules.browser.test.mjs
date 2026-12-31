@@ -121,6 +121,14 @@ test("R19: neither build takes in the preview", async () => {
   }
 });
 
+// Variables the Android shell reads that tokens.css does not define, each with where it is defined. Only for
+// ui/android/.
+const SHELL_VARIABLES = [
+  "--mobile-nav-safe-bottom", // public/pages-858.css
+  "--ll-safe-top", "--ll-safe-right", "--ll-safe-left", // set by ui/android/native.js
+  "--ll-dialog-max", // ui/android/shell.css, which also reads it
+];
+
 test("R19: screens come from ui/, and no look is hard-coded", async () => {
   const imports = async file => [...(await readFile(new URL(file, root), "utf8")).matchAll(/^import .*?from "([^"]+)"|^import "([^"]+)"/gm)].map(match => match[1] || match[2]);
   const registry = (await imports("tests/preview/screens.jsx")).filter(from => !from.startsWith("../../ui/"));
@@ -130,13 +138,13 @@ test("R19: screens come from ui/, and no look is hard-coded", async () => {
   const tokens = await readFile(new URL("public/tokens.css", root), "utf8");
   const defined = new Set([...tokens.matchAll(/(--[\w-]+)\s*:/g)].map(match => match[1]));
   const bad = [];
-  for (const [file, code] of [...await sources("ui/kit/"), ...await sources("tests/preview/")]) {
+  for (const [file, code] of [...await sources("ui/kit/"), ...await sources("ui/android/"), ...await sources("tests/preview/")]) {
     if (!/\.(css|jsx)$/.test(file)) continue;
     // Popover.jsx is the Web kit that was here before; it is not an Android component.
     if (file.endsWith("Popover.jsx")) continue;
     const plain = code.replace(/\/\*[\s\S]*?\*\//g, "");
     for (const match of plain.matchAll(/#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?)\(|\b(?:white|black)\b(?=\s*[;,)])/g)) bad.push(`${file}: ${match[0]}`);
-    for (const match of plain.matchAll(/var\((--[\w-]+)/g)) if (!defined.has(match[1])) bad.push(`${file}: undefined ${match[1]}`);
+    for (const match of plain.matchAll(/var\((--[\w-]+)/g)) if (!defined.has(match[1]) && !(file.startsWith("ui/android/") && SHELL_VARIABLES.includes(match[1]))) bad.push(`${file}: undefined ${match[1]}`);
     for (const match of plain.matchAll(/(border(?:-[a-z]+)*-radius|box-shadow)\s*:\s*([^;}]+)/g)) {
       const allowed = match[1] === "box-shadow" ? /^(var\(--[\w-]+(, none)?\)|none)$/ : /^((var\(--[\w-]+\)|999px|50%|0)(\s+|$))+$/;
       if (!allowed.test(match[2].trim())) bad.push(`${file}: ${match[1]}: ${match[2]}`);

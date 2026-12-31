@@ -9,7 +9,7 @@ export const pageState = {
   LOCAL_EDITION_KEY: undefined, LOCAL_EDITION: undefined, LOCAL_BACKUP_KEY: undefined, KEEP_ON_CLEAR: undefined,
   FOCUS_ACTIVE_KEY: undefined, MAX_IMPORT_BYTES: undefined, NAV_PAGES: undefined, cloneData: undefined,
   createId: undefined, seed: undefined, STARTER_PACK_VERSION: undefined, coreStore: undefined, coreCloud: undefined,
-  stateStorage: undefined, i18n: undefined, dailyQuoteLibrary: undefined, monthNames: undefined,
+  stateStorage: undefined, fallbackLanguage: undefined, i18n: undefined, dailyQuoteLibrary: undefined, monthNames: undefined,
   supportedLanguages: undefined, requestedLanguage: undefined, previewName: undefined, dayPlanPrototype: undefined,
   searchParams: undefined, desktopMode: undefined, cloudBaseConfigured: undefined, deploymentMode: undefined,
   hostedCloudMode: undefined, cloudProvider: undefined, photosEnabled: undefined, cloudMode: undefined,

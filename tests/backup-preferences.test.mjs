@@ -614,7 +614,7 @@ function loadRestoreHarness({ stored = {}, state, permission = "granted", suffix
     extractFunctionSource(app, "function importedPayload(raw)"),
     extractFunctionSource(app, "function mergeBackupData(current, incoming, lang)"),
     extractFunctionSource(app, "function syncBackupPreferencesToRuntime()"),
-    extractFunctionSource(app, "async function restorePendingImport()"),
+    extractFunctionSource(app, "async function restorePendingImport("),
     extractFunctionSource(app, "async function undoLastRestore()"),
   ].join("\n"), context);
   assert.equal(vm.runInContext("RESTORE_SAFETY_KEY", context), SAFETY_KEY);

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { haptic, onInsets, ringerMode, startNative } from "../ui/android/native.js";
 import { MOTION } from "../ui/kit/motion.js";
-import { windowAppearance } from "../scripts/android-window-flags.mjs";
+import { barContrast, quickTileIcon, systemBarFrames, systemUiCentre, windowAppearance } from "../scripts/android-window-flags.mjs";
 
 const file = path => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 
@@ -183,4 +183,81 @@ test("the appearance flags come from the app window's apr line; none is not the 
   assert.deepEqual(read(WINDOW.replace(/ +apr=.*\n/, "")), []);
   assert.equal(read(""), null);
   assert.equal(read(WINDOW.split("\n").slice(0, 2).join("\n")), null, "a block without its attribute lines");
+});
+
+// Lines cut from real `dumpsys window` outputs of the emulators.
+const BARS_API33 = `      mPrivacyIndicatorBounds=PrivacyIndicatorBounds {static bounds=Rect(827, 0 - 1043, 128) rotation=0}
+        InsetsSource type=ITYPE_STATUS_BAR frame=[0,0][1080,128] visible=true insetsRoundedCornerFrame=false
+        InsetsSource type=ITYPE_NAVIGATION_BAR frame=[0,2337][1080,2400] visible=true insetsRoundedCornerFrame=false
+        InsetsSource type=ITYPE_LEFT_GESTURES frame=[0,0][78,2400] visible=true insetsRoundedCornerFrame=false
+`;
+const BARS_API35 = `        InsetsSource id=a07f0001 type=navigationBars frame=[0,2274][1080,2400] visible=true flags=INSETS_ROUNDED_CORNER sideHint=BOTTOM boundingRects=null
+        InsetsSource id=ed3c0000 type=statusBars frame=[0,0][1080,128] visible=true flags= sideHint=TOP boundingRects=null
+`;
+const BARS_API28 = `  Window #0 Window{a18ffac u0 NavigationBar}:
+    mAttrs={(0,0)(fillxfill) sim={adjust=pan} ty=NAVIGATION_BAR fmt=TRANSLUCENT
+    mViewVisibility=0x0 mHaveFrame=true mObscured=false
+    mFrame=[0,2274][1080,2400] last=[0,2274][1080,2400]
+    isOnScreen=true
+    isVisible=true
+  Window #1 Window{3dfc35e u0 StatusBar}:
+    mFrame=[0,0][1080,63] last=[0,0][1080,63]
+    isOnScreen=true
+    isVisible=true
+`;
+const APP_API28 = `  Window #4 Window{e81f1d3 u0 app.example/app.example.MainActivity}:
+    mAttrs={(0,0)(fillxfill) sim={adjust=resize} layoutInDisplayCutoutMode=always ty=BASE_APPLICATION wanim=0x10302f8
+      fl=LAYOUT_IN_SCREEN LAYOUT_INSET_DECOR SPLIT_TOUCH HARDWARE_ACCELERATED DRAWS_SYSTEM_BAR_BACKGROUNDS
+      pfl=FORCE_DRAW_STATUS_BAR_BACKGROUND
+      vsysui=LAYOUT_STABLE LAYOUT_HIDE_NAVIGATION LAYOUT_FULLSCREEN LIGHT_STATUS_BAR LIGHT_NAVIGATION_BAR}
+    mViewVisibility=0x0 mHaveFrame=true mObscured=false
+    mSeq=0 mSystemUiVisibility=0x2710
+`;
+
+test("system bar frames are read from each version's format, and unread is null", () => {
+  assert.deepEqual(systemBarFrames(BARS_API35), { status: [0, 0, 1080, 128], navigation: [0, 2274, 1080, 2400] });
+  assert.deepEqual(systemBarFrames(BARS_API33), { status: [0, 0, 1080, 128], navigation: [0, 2337, 1080, 2400] });
+  assert.deepEqual(systemBarFrames(BARS_API28), { status: [0, 0, 1080, 63], navigation: [0, 2274, 1080, 2400] });
+  assert.equal(systemBarFrames(BARS_API33.replace("visible=true", "visible=false")).status, null);
+  assert.equal(systemBarFrames(BARS_API28.replace(/isVisible=true\n$/, "isVisible=false\n")).status, null);
+  assert.deepEqual(systemBarFrames(""), { status: null, navigation: null });
+});
+
+test("on Android 9 the appearance flags are bits of the window's systemUiVisibility", () => {
+  const read = dump => windowAppearance(dump, "app.example", 28);
+  assert.deepEqual(read(APP_API28), ["LIGHT_STATUS_BARS", "LIGHT_NAVIGATION_BARS"]);
+  assert.deepEqual(read(APP_API28.replace("0x2710", "0x700")), []);
+  assert.equal(read(APP_API28.replace(/ +mSeq=.*\n/, "")), null);
+  assert.equal(read(""), null);
+});
+
+test("the volume dialog's ringer choices and the quick-settings tile are found in a UI dump", () => {
+  const mute = `<node index="1" text="" resource-id="com.android.systemui:id/volume_drawer_mute" class="android.widget.FrameLayout" package="com.android.systemui" content-desc="mute" clickable="true" bounds="[930,674][1040,784]">`;
+  assert.deepEqual(systemUiCentre(mute, "volume_drawer_mute"), [985, 729]);
+  assert.equal(systemUiCentre(mute, "volume_drawer_normal"), null);
+  const tile = `<node index="1" text="Off" resource-id="" class="android.widget.Switch" package="com.android.systemui" content-desc="Do not disturb." checkable="true" bounds="[391,378][686,656]">`;
+  assert.deepEqual(quickTileIcon(tile, "Do not disturb"), [539, 448]);
+  // Switched on, the name is followed by more words.
+  assert.deepEqual(quickTileIcon(tile.replace("Do not disturb.", "Do not disturb., "), "Do not disturb"), [539, 448]);
+  assert.equal(quickTileIcon(tile, "Airplane mode"), null);
+});
+
+test("the navigation keys' contrast is measured on the bar's pixels, smoothing left out", () => {
+  const width = 100, pixels = Buffer.alloc(width * 40 * 4, 255);
+  const paint = (from, to, rows, value) => {
+    for (let y = 0; y < rows; y++) for (let x = from; x < to; x++) pixels.fill(value, (y * width + x) * 4, (y * width + x) * 4 + 3);
+  };
+  paint(10, 30, 10, 117); // a grey key: 200 pixels
+  paint(40, 45, 10, 0); // 50 black pixels, too few to be a key
+  const found = barContrast(pixels, width, [0, 0, width, 40]);
+  assert.deepEqual([found.background, found.key], ["255,255,255", "117,117,117"]);
+  assert.ok(Math.abs(found.ratio - 4.6) < 0.05);
+  assert.equal(barContrast(pixels, width, [0, 0, 0, 0]), null);
+});
+
+test("R15: from Android 10 a navigation mode that cannot be switched to fails the check, older versions note it", async () => {
+  const { missingNavbar } = await import("../scripts/android-window-flags.mjs");
+  const overlay = "com.android.internal.systemui.navbar.gestural";
+  assert.equal(missingNavbar(`[ ] ${overlay}`, overlay, 35), null);
+  for (const [list, sdk, want] of [["", 35, "fail"], ["", 29, "fail"], ["", 28, "note"]]) assert.equal(missingNavbar(list, overlay, sdk), want);
 });

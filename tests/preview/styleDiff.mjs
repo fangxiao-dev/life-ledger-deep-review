@@ -1,4 +1,6 @@
 // Computed styles of every kit element in every state, with and without the app's global stylesheets.
+import { fontsLoaded } from "../helpers/fonts.mjs";
+
 const PROPS = [
   "width", "height", "display", "position", "top", "opacity", "transform", "filter", "gap",
   "border-top-left-radius", "border-top-right-radius", "border-bottom-left-radius", "border-bottom-right-radius",
@@ -36,6 +38,7 @@ async function read(page, state, locator) {
 }
 
 export async function walk(page, t) {
+  await fontsLoaded(page); // both sides of every comparison go through here
   const rows = [...await read(page, "default")];
   const buttons = async (scope, name) => {
     const all = page.locator(`${scope} button[data-kit], ${scope} button.kit-handle, ${scope} button.kit-action`);

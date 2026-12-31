@@ -9,6 +9,7 @@ import { hasPlaywright, playwrightRoot } from "./playwright-resolve.mjs";
 import { serve } from "./helpers/static-server.mjs";
 import { androidDist, assertAndroidDistFresh } from "./helpers/android-dist.mjs";
 import { onAndroid as onPhone, ready } from "./helpers/android-page.mjs";
+import { existingUser } from "./helpers/existing-user.mjs";
 import { assertUIBuilt, buildUI } from "../scripts/build-ui.mjs";
 import { prepare, REMOVE_FILES } from "../scripts/android-prepare.mjs";
 
@@ -51,6 +52,7 @@ async function onAndroid(dist, run) {
     const context = await browser.newContext({ viewport: { width: 412, height: 915 } });
     // The shared style sheet asks Google Fonts; the app cannot reach it, and the test must not depend on it.
     await context.route(url => url.hostname !== "127.0.0.1", route => route.fulfill({ contentType: "text/css", body: "" }));
+    await existingUser(context);
     const page = await context.newPage();
     const errors = [];
     page.on("pageerror", error => errors.push(error.message));

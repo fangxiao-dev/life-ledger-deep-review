@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { hasPlaywright } from "../playwright-resolve.mjs";
 import { assertAndroidDistFresh } from "./android-dist.mjs";
 import { onAndroid, openTab, ready } from "./android-page.mjs";
+import { fontsLoaded } from "./fonts.mjs";
 
 export const skip = !hasPlaywright;
 const TOP = 52;
@@ -76,6 +77,7 @@ export function everyControlReachable(sizes) {
         // Fictional sample records, so that lists have something in them; a fresh page for each dialog.
         await page.goto(`${url}/?local-preview=demo-showcase-v1`);
         await ready(page);
+        await fontsLoaded(page);
         await page.evaluate(values => {
           for (const [name, value] of Object.entries(values)) document.documentElement.style.setProperty(name, value);
         }, { "--ll-safe-top": `${TOP}px`, "--mobile-nav-safe-bottom": `${bottom}px`, "--ll-safe-right": `${right}px` });

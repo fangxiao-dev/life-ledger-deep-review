@@ -5,6 +5,7 @@ import { after, before } from "node:test";
 import { hasPlaywright, playwrightRoot } from "../playwright-resolve.mjs";
 import { startPreview } from "../../scripts/android-preview.mjs";
 import { text } from "./text.js";
+import { fontsLoaded } from "../helpers/fonts.mjs";
 
 export const root = new URL("../../", import.meta.url);
 export const skip = !hasPlaywright;
@@ -42,6 +43,7 @@ export async function open({ lang = "zh", width = 412, screen = "components", in
   if (init) await page.addInitScript(init);
   await page.goto(`${url}?lang=${lang}&screen=${screen}`);
   await page.locator("#root > *").first().waitFor();
+  await fontsLoaded(page);
   return { page, problems, external };
 }
 

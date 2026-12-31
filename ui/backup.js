@@ -276,7 +276,7 @@ export function syncBackupPreferencesToRuntime() {
     ? storedLang
     : pageState.supportedLanguages.includes(pageState.requestedLanguage)
       ? pageState.requestedLanguage
-      : "en";
+      : pageState.fallbackLanguage;
   pageState.voiceReflection?.setLanguage?.(pageState.currentLang);
   pageState.photoMemories?.setLanguage?.(pageState.currentLang);
   const storedTheme = localStorage.getItem(pageState.THEME_KEY);
@@ -306,11 +306,15 @@ export function syncBackupPreferencesToRuntime() {
     pageState.coreStore.replaceState(Object.keys(nextPrefs).length ? { ...records, prefs: nextPrefs } : records);
   }
 }
-export async function restorePendingImport() {
+// `firstRun` (the Android welcome screen): the device has no records, and the caller has already asked. There is
+// nothing to undo, so no safety copy; `firstRun.commit(records)` stores them, and the settings in the backup are
+// applied only once that succeeded. It then answers { ok, message } instead of showing alerts and toasts.
+export async function restorePendingImport(firstRun) {
   if (!pageState.pendingImport) return;
   const isComplete = pageState.pendingImport.scope === "all";
   const warning = `${tr(isComplete ? "backup.confirmFull" : "backup.confirmPartial")}${pageState.cloudMode ? `\n\n${tr("backup.cloudWarning")}` : ""}`;
-  if (!(await window.appConfirm(warning))) return;
+  if (!firstRun && !(await window.appConfirm(warning))) return;
+  const fail = message => (firstRun ? { ok: false, message } : void window.appAlert(message));
   const media = pageState.pendingMediaImport;
   // Validate media first. A truncated/unreadable bundle must never replace the current records.
   try {
@@ -322,18 +326,19 @@ export async function restorePendingImport() {
     }
   } catch (error) {
     console.warn("Media backup validation failed", error);
-    void window.appAlert(tr("backup.mediaInvalid"));
-    return;
+    return fail(tr("backup.mediaInvalid"));
   }
   const suffix = window.LifeLedgerStorageSuffix || "";
   // Refuse to overwrite an outstanding undo point: undo or export it first.
-  if (pageState.stateStorage.getItem(pageState.RESTORE_SAFETY_KEY)) {
+  if (!firstRun && pageState.stateStorage.getItem(pageState.RESTORE_SAFETY_KEY)) {
     void window.appAlert(languageText("请先撤销上次恢复或导出当前记录，再处理恢复副本。", "Undo the previous restore before restoring again. Export current records first.", "Vor einer weiteren Wiederherstellung zuerst die letzte rückgängig machen. Aktuelle Einträge vorher exportieren."));
     return;
   }
-  pageState.stateStorage.setItem(pageState.RESTORE_SAFETY_KEY, JSON.stringify(createRestoreSafetySnapshot(readData(), localStorage, { suffix })));
-  const safetyError = await pageState.stateStorage.flush?.();
-  if (safetyError) throw safetyError;
+  if (!firstRun) {
+    pageState.stateStorage.setItem(pageState.RESTORE_SAFETY_KEY, JSON.stringify(createRestoreSafetySnapshot(readData(), localStorage, { suffix })));
+    const safetyError = await pageState.stateStorage.flush?.();
+    if (safetyError) throw safetyError;
+  }
   const beforeRestore = pageState.cloneData(readData());
   const beforePreferences = createRestoreSafetySnapshot(beforeRestore, localStorage, { suffix }).preferences;
   const demoWasActive = isDemoWorkspaceActive();
@@ -360,7 +365,8 @@ export async function restorePendingImport() {
   const restoreOnePhoto = async (photo, blob) => {
     try { await pageState.photoMemories.restorePhoto(photo, blob); return 0; } catch (error) {
       if (error?.code === "PHOTO_DAY_LIMIT") return 1;
-      throw error;
+      // On a first start, a photo that could not be written is not the file's fault (spec 5: say it was not saved).
+      throw firstRun ? Object.assign(error, { saving: true }) : error;
     }
   };
   if (media?.androidImport && media?.androidUri) {
@@ -374,10 +380,9 @@ export async function restorePendingImport() {
       await source.close(); // surfaces a native checksum mismatch; the finally below only cleans up
     } catch (error) {
       console.warn("Photo restore failed", error);
-      void window.appAlert(tr("backup.mediaInvalid"));
       pageState.backupRestoring = "";
       pageState.coreStore.removeRestoreSafety(pageState.RESTORE_SAFETY_KEY); // nothing was replaced
-      return;
+      return fail(error?.saving ? firstRun.unsaved : tr("backup.mediaInvalid"));
     } finally {
       await source?.close().catch(() => {});
     }
@@ -388,16 +393,23 @@ export async function restorePendingImport() {
       for (const entry of media.entries) skippedPhotos += await restoreOnePhoto(entry.photo, entry.blob);
     } catch (error) {
       console.warn("Photo restore failed", error);
-      void window.appAlert(tr("backup.mediaInvalid"));
       pageState.backupRestoring = "";
       pageState.coreStore.removeRestoreSafety(pageState.RESTORE_SAFETY_KEY); // nothing was replaced
-      return;
+      return fail(error?.saving ? firstRun.unsaved : tr("backup.mediaInvalid"));
     }
   }
   if (JSON.stringify(readData()) !== JSON.stringify(beforeRestore)) {
     pageState.backupRestoring = "";
     pageState.coreStore.removeRestoreSafety(pageState.RESTORE_SAFETY_KEY); // nothing was replaced
     throw new Error("records-changed-during-restore");
+  }
+  if (firstRun) {
+    const ok = await firstRun.commit(keepCloudWallMedia(restored, readData().wallMedia));
+    pageState.backupRestoring = "";
+    if (!ok) return { ok: false, message: "" };
+    if (isComplete && pageState.pendingImport.preferences) applyBackupPreferences(localStorage, pageState.pendingImport.preferences, { suffix });
+    if (skippedPhotos) await window.appAlert(tr("backup.mediaDayFull").replace("{n}", String(skippedPhotos)));
+    return { ok: true };
   }
   let replacementText;
   try {

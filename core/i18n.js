@@ -2098,9 +2098,12 @@ export function translate(lang, path, vars = {}) {
 
 export function pick(lang, zh, en, de) { return lang === "zh" ? zh : lang === "de" ? de : en; }
 
-// URL ?lang= wins, then the stored language unless the user turned the preference off, else English.
-export function initialLanguage({ search = "", stored = null, explicit = null } = {}) {
+// The system's language as one of ours (Android follows it until a language is chosen).
+export function systemLanguage(tag) { return supportedLanguages.find(lang => String(tag || "").toLowerCase().startsWith(lang)) || "en"; }
+
+// URL ?lang= wins, then the stored language unless the user turned the preference off, else `fallback`.
+export function initialLanguage({ search = "", stored = null, explicit = null, fallback = "en" } = {}) {
   const requested = new URLSearchParams(search).get("lang");
   if (supportedLanguages.includes(requested)) return requested;
-  return explicit !== "false" && supportedLanguages.includes(stored) ? stored : "en";
+  return explicit !== "false" && supportedLanguages.includes(stored) ? stored : fallback;
 }
