@@ -10,6 +10,7 @@ import { serve } from "./helpers/static-server.mjs";
 import { androidDist, assertAndroidDistFresh } from "./helpers/android-dist.mjs";
 import { nativeBridge } from "./helpers/android-page.mjs";
 import { existingUser } from "./helpers/existing-user.mjs";
+import { deleteDraft } from "./helpers/android-drafts.mjs";
 import { blankValue } from "../ui/android/capture/money-draft.js";
 import { pasteAmount } from "../core/money-expression.js";
 import { buildEntry } from "../ui/android/capture/money-submit.js";
@@ -112,7 +113,7 @@ async function panel(ledger, input, { keep = false } = {}) {
   // A case that failed half way must not take the next ones with it.
   while (await page.locator("[data-kit=sheet]").count()) { await page.keyboard.press("Escape"); await page.waitForTimeout(300); }
   if (!keep) await give(page, ledger);
-  await page.evaluate(() => localStorage.removeItem("life-ledger-android-draft-money"));
+  await deleteDraft(page);
   await page.locator(".ll-android-nav .kit-add").click();
   const sheet = page.locator(".ll-money-sheet");
   await sheet.waitFor();

@@ -1,32 +1,29 @@
-// The money form's unsent input (contract capture-draft). Every read and write of it is here, so that the place it is
-// kept can be changed in one file. localStorage for now; the storage argument is for tests.
+// The money form's unsent input (contract capture-draft): what goes into its record, and what the form opens with.
+// Pure; the records are kept by ../drafts.js under the form name "money".
 import { fitExpression } from "../../../core/money-expression.js";
+import { draftKey } from "../drafts.js";
 
-export const DRAFT_KEY = "life-ledger-android-draft-money";
-const device = () => globalThis.localStorage;
-
-export function readDraft(storage = device()) {
-  try { return storage.getItem(DRAFT_KEY); } catch { return null; }
-}
-
-export function clearDraft(storage = device()) {
-  try { storage.removeItem(DRAFT_KEY); } catch { /* a saved entry's draft is dropped when it is next opened */ }
-}
+// The stored record's key (scripts/android-native-check.mjs reads it on the device).
+export const DRAFT_KEY = draftKey("money");
 
 export function blankValue(ledger, today) {
   return {
     expression: "", kind: "expense", kindTouched: false, categoryId: "", catTouched: false, learn: false, note: "",
     accountId: ledger.accounts.find(account => !account.archived)?.id || "",
-    currency: ledger.settings.defaultCurrency, rate: "", date: today,
+    currency: ledger.settings.defaultCurrency, rate: "", date: today, dateTouched: false,
   };
 }
+
+// A real day, not after today: a broken record must not reach the date formatting.
+const isDay = (date, today) => /^\d{4}-\d{2}-\d{2}$/.test(date) && date <= today
+  && !Number.isNaN(Date.parse(`${date}T00:00:00Z`)) && new Date(`${date}T00:00:00Z`).toISOString().startsWith(date);
 
 // Stored values are untrusted: a field of another type, or one that points at something gone, gets the blank one.
 function restore(stored, ledger, blank) {
   const value = { ...blank };
   for (const key of Object.keys(blank)) if (typeof stored[key] === typeof blank[key]) value[key] = stored[key];
   if (value.kind !== "income") value.kind = "expense";
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value.date)) value.date = blank.date;
+  if (!isDay(value.date, blank.date)) value.date = blank.date;
   if (!ledger.settings.perEntryCurrency || !/^[A-Z]{3}$/.test(value.currency)) value.currency = blank.currency;
   value.expression = fitExpression(value.expression, value.currency); // shown and booked alike
   if (!ledger.accounts.some(account => account.id === value.accountId && !account.archived)) value.accountId = blank.accountId;
@@ -36,33 +33,21 @@ function restore(stored, ledger, blank) {
   return value;
 }
 
-/**
- * What the form opens with: {value, recordId, restored}. raw: the stored string or null. pending: this draft's submit
- * has not reported yet, so its entry being in the ledger does not mean it reached the disk.
- */
-export function openDraft(raw, { ledger, today, newId, pending = false }) {
+/** What the form opens with: {value, recordId, restored}. record: the stored one, if any. */
+export function openDraft(record, { ledger, today, newId }) {
   const blank = blankValue(ledger, today);
-  let draft = null;
-  try { draft = JSON.parse(raw); } catch { /* unreadable: start empty */ }
-  const usable = draft && typeof draft.recordId === "string" && draft.values && typeof draft.values === "object";
+  const usable = record && typeof record.recordId === "string" && record.values && typeof record.values === "object";
   // Saved already, only the draft was left behind: empty form, new id.
-  if (!usable || !pending && ledger.transactions.some(entry => entry.id === draft.recordId)) {
-    return { value: blank, recordId: newId(), restored: false };
-  }
-  return { value: restore({ ...draft.values, date: draft.date }, ledger, blank), recordId: draft.recordId, restored: true };
+  if (!usable || ledger.transactions.some(entry => entry.id === record.recordId)) return { value: blank, recordId: newId(), restored: false };
+  return { value: restore({ ...record.values, date: record.date }, ledger, blank), recordId: record.recordId, restored: true };
 }
 
-/** Writes the draft, or removes it once nothing is written in the form. False when the device could not store it. */
-export function writeDraft(value, recordId, blank, storage = device()) {
-  try {
-    // A date or a side alone is nothing written.
-    if (Object.keys(blank).every(key => key === "date" || key === "kindTouched" || value[key] === blank[key])) storage.removeItem(DRAFT_KEY);
-    else {
-      const { date, ...values } = value;
-      storage.setItem(DRAFT_KEY, JSON.stringify({ date, recordId, base: null, values }));
-    }
-    return true;
-  } catch {
-    return false;
-  }
+/** The record to keep, or null when nothing is written in the form. */
+export function draftRecord(value, recordId, blank) {
+  // A side alone is nothing written. A date is, once the user picked it; the spending card's day is not.
+  const written = value.dateTouched && value.date !== blank.date
+    || Object.keys(blank).some(key => !["date", "dateTouched", "kindTouched"].includes(key) && value[key] !== blank[key]);
+  if (!written) return null;
+  const { date, ...values } = value;
+  return { date, recordId, base: null, values };
 }

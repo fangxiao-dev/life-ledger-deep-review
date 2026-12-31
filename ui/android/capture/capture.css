@@ -57,7 +57,10 @@
   color: var(--amber-fg); font: inherit; font-size: calc(13px * var(--font-scale)); font-weight: 600; cursor: pointer; }
 .ll-money-badge { padding: 1px 6px; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--amber-fg) 12%, transparent); font-size: calc(11px * var(--font-scale)); }
 
+/* No scrollbar (screen 06): the cut-off chip says there is more. The second rule is for WebViews before 121, where
+   the old pages' `*::-webkit-scrollbar` rule would show one. */
 .ll-money-chips { display: flex; gap: var(--space-2); overflow-x: auto; scrollbar-width: none; }
+.ll-money-chips::-webkit-scrollbar { display: none; }
 .ll-money-chips .kit-pill { flex-shrink: 0; color: var(--muted); }
 .ll-money-chips .kit-pill[data-selected] { background: var(--brand-ink); border-color: var(--brand-ink); color: var(--on-brand); }
 .ll-money-info > .kit-pill { align-self: center; }

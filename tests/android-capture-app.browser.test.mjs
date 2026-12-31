@@ -2,9 +2,14 @@
 // keys are in android-capture.browser.test.mjs, the comparison with the old sheet in android-capture-parity.
 import assert from "node:assert/strict";
 import test, { before } from "node:test";
-import { hasPlaywright } from "./playwright-resolve.mjs";
-import { assertAndroidDistFresh } from "./helpers/android-dist.mjs";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { hasPlaywright, playwrightRoot } from "./playwright-resolve.mjs";
+import { androidDist, assertAndroidDistFresh } from "./helpers/android-dist.mjs";
 import { nativeBridge, onAndroid, openTab } from "./helpers/android-page.mjs";
+import { putDraft, readDraft } from "./helpers/android-drafts.mjs";
+import { existingUser } from "./helpers/existing-user.mjs";
+import { serve } from "./helpers/static-server.mjs";
 
 const skip = !hasPlaywright;
 before(async () => { if (!skip) await assertAndroidDistFresh(); });
@@ -67,7 +72,7 @@ const stored = async page => page.evaluate(async () => {
   await window.LifeLedgerStateStore.flush();
   return (JSON.parse(window.LifeLedgerStateStore.getItem("life-ledger-v1")).ledger?.transactions || []).length;
 });
-const draft = page => page.evaluate(() => JSON.parse(localStorage.getItem("life-ledger-android-draft-money")));
+const draft = page => readDraft(page);
 const hapticCalls = (page, kind) => page.evaluate(k => window.__calls.filter(call => call[0] === "android_haptic" && call[1] === k).length, kind);
 const chip = page => page.locator(".ll-money-chips [data-selected]").textContent();
 async function closePanel(page) { await back(page); await closed(page); }
@@ -142,7 +147,7 @@ test("R6: past midnight today moves on and the open draft keeps its date", { ski
 }));
 
 test("R10: the draft survives Back and a reload, is cleared by saving, and never books twice", { skip }, app(async page => {
-  await page.evaluate(() => localStorage.setItem("life-ledger-android-draft-capture", "other draft"));
+  await putDraft(page, "capture", { values: "other draft" });
   await plus(page);
   await page.keyboard.type("23");
   await note(page).fill("Notiz 1");
@@ -156,8 +161,8 @@ test("R10: the draft survives Back and a reload, is cleared by saving, and never
   assert.ok(!exported.includes("Notiz 1"), "a draft is not exported");
   // Killed after the entry reached the disk and before its draft was cleared.
   await page.evaluate(() => {
-    const remove = Storage.prototype.removeItem;
-    Storage.prototype.removeItem = function (key) { if (key !== "life-ledger-android-draft-money") remove.call(this, key); };
+    const remove = IDBObjectStore.prototype.delete;
+    IDBObjectStore.prototype.delete = function (...args) { return this.name === "drafts" ? this.count() : remove.apply(this, args); };
   });
   await save(page);
   await closed(page);
@@ -171,7 +176,7 @@ test("R10: the draft survives Back and a reload, is cleared by saving, and never
   await closed(page);
   assert.deepEqual(await entries(page), [-2300, -700]);
   assert.equal(await draft(page), null);
-  assert.equal(await page.evaluate(() => localStorage.getItem("life-ledger-android-draft-capture")), "other draft");
+  assert.deepEqual(await readDraft(page, "capture"), { values: "other draft" });
 }));
 
 test("R11: a failed write keeps the panel and the draft and takes the entry back; retrying books it once", { skip }, app(async page => {
@@ -467,3 +472,27 @@ test("each thing done in the panel sends the haptic of the motion table, once", 
   await page.keyboard.type("3");
   assert.deepEqual(await sent(async () => { await page.keyboard.press("Enter"); await closed(page); }), ["CONFIRM"], "Enter");
 }));
+
+// Headless Chromium hides scrollbars unless told not to. Screen 06 shows none under the chips; WebViews before 121
+// know neither scrollbar-width nor scrollbar-color, so that is also checked with both taken away.
+test("the category chips scroll sideways without a scrollbar, on old WebViews too", { skip }, async () => {
+  const { chromium } = await import(pathToFileURL(join(playwrightRoot, "index.mjs")));
+  const server = await serve(androidDist);
+  const browser = await chromium.launch({ headless: true, channel: "chromium", ignoreDefaultArgs: ["--hide-scrollbars"] });
+  try {
+    const context = await browser.newContext({ viewport: { width: 360, height: 800 } });
+    await context.addInitScript(nativeBridge);
+    await existingUser(context);
+    const page = await context.newPage();
+    await page.goto(server.url);
+    await page.locator(".ll-android-nav .kit-add").click();
+    await page.locator(".ll-money-chips").waitFor();
+    const taken = () => page.locator(".ll-money-chips").evaluate(node => [node.offsetHeight - node.clientHeight, node.scrollWidth > node.clientWidth]);
+    assert.deepEqual(await taken(), [0, true]);
+    await page.addStyleTag({ content: "* { scrollbar-width: auto !important; scrollbar-color: auto !important; }" });
+    assert.deepEqual(await taken(), [0, true], "as an old WebView reads it");
+  } finally {
+    await browser.close();
+    server.close();
+  }
+});
