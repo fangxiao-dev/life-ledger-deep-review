@@ -1,6 +1,6 @@
 // Checks the native shell on a booted emulator that already has the app installed (debug or test-signed build,
 // its WebView open to debugging). It starts no emulator. The system settings it changes are put back at the end.
-//   node scripts/android-native-check.mjs [R7 R8 R15 recreate]
+//   node scripts/android-native-check.mjs [R7 R8 R15 bars recreate]
 // One change of `recreate` by itself: density, fontScale, fontWeight or colours.
 // `replaced` runs only when named, on a probe build whose manifest leaves a display size change to the system, so
 // that the Activity really is replaced.
@@ -543,6 +543,29 @@ const suites = {
       await checkInsets(`R15-${navbar}-landscape`);
       await rotate(0);
     }
+  },
+
+  // The page's theme is set from script, both ways, whatever the system's is. The window dump names the light
+  // appearance flags it has (apr=LIGHT_STATUS_BARS ...); without such a window block they cannot be read.
+  async bars() {
+    await restart();
+    const was = await js("document.documentElement.dataset.theme");
+    const flags = () => sh("dumpsys window windows").split(/(?=Window #\d+ )/)
+      .find(block => block.includes(`${APP}/`) && block.includes("mAttrs="))?.match(/mAttrs=\{[\s\S]*?\}/)?.[0];
+    for (const [theme, light] of [["dark", false], ["light", true], ["dark", false]]) {
+      await js(`document.documentElement.dataset.theme = "${theme}"`);
+      await sleep(1000);
+      const attributes = flags();
+      if (!attributes) {
+        expect(false, `bars: not read, no attributes of the app window in dumpsys window`);
+        break;
+      }
+      for (const flag of ["LIGHT_STATUS_BARS", "LIGHT_NAVIGATION_BARS"]) {
+        expect(attributes.includes(flag) === light, `bars: ${theme} page, ${flag} is ${light ? "set" : "not set"}`);
+      }
+      shot(`bars-${theme}`);
+    }
+    await js(`document.documentElement.dataset.theme = ${JSON.stringify(was)}`);
   },
 
   // A rule of its own: each configuration change restores the settings itself.

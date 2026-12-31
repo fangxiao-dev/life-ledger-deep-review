@@ -12,9 +12,15 @@ const INSETS = { top: 52, right: 0, bottom: 24, left: 0, keyboard: 0 };
 function fakePage(invoke) {
   const style = new Map(), classes = new Set();
   globalThis.window = new EventTarget();
+  let themed = () => {};
+  globalThis.MutationObserver = class {
+    constructor(run) { themed = run; }
+    observe(node, options) { assert.deepEqual(options, { attributeFilter: ["data-theme"] }); }
+  };
   globalThis.document = {
     activeElement: null,
     documentElement: {
+      dataset: { theme: "light" },
       style: { setProperty: (name, value) => style.set(name, value) },
       classList: { toggle: (name, on) => (on ? classes.add(name) : classes.delete(name)) },
     },
@@ -22,7 +28,8 @@ function fakePage(invoke) {
   globalThis.requestAnimationFrame = run => run();
   globalThis.__TAURI__ = invoke && { core: { invoke } };
   const push = detail => window.dispatchEvent(Object.assign(new Event("life-ledger-insets"), { detail }));
-  return { style, classes, push };
+  const theme = value => { document.documentElement.dataset.theme = value; themed(); };
+  return { style, classes, push, theme };
 }
 
 test("without a bridge, or when it fails, nothing throws and the ringer mode is unknown", async () => {
@@ -44,6 +51,26 @@ test("haptics and ringer mode go through the bridge; an unexpected answer is unk
   assert.deepEqual(calls, [["android_haptic", { kind: "CONFIRM" }]]);
   assert.deepEqual(await ringerMode(), { mode: "dnd" });
   for (answer of [{ mode: "loud" }, {}, null]) assert.deepEqual(await ringerMode(), { mode: "unknown" });
+});
+
+test("the system bar icons follow the page theme, at start and on each change", async () => {
+  const calls = [];
+  const page = fakePage(async (command, args) => { if (command === "android_system_bars") calls.push(args); return INSETS; });
+  startNative();
+  page.theme("dark");
+  page.theme("light");
+  await tick();
+  assert.deepEqual(calls, [{ dark: false }, { dark: true }, { dark: false }]);
+  // The same names on the way through Rust to the plugin, and applied again on a new Activity and a system change.
+  const kotlin = file("src-tauri/android/src/main/java/ShellPlugin.kt");
+  const rust = file("src-tauri/src/mobile/shell.rs");
+  assert.match(rust, /call\(shell, "systemBars", json!\(\{ "dark": dark \}\)\)/);
+  assert.match(kotlin, /class SystemBarsArgs \{\s*var dark: Boolean/);
+  assert.match(kotlin, /fun systemBars\(invoke: Invoke\)/);
+  assert.match(kotlin, /isAppearanceLightStatusBars = !dark\s*isAppearanceLightNavigationBars = !dark/);
+  const body = start => kotlin.slice(kotlin.indexOf(start)).split("\n    }")[0];
+  assert.match(body("private fun bind("), /paintBars\(\)/);
+  assert.match(body("override fun onConfigurationChanged("), /post \{ paintBars\(\) \}/);
 });
 
 test("insets are asked once, follow pushes and ignore malformed values", async () => {

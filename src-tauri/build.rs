@@ -29,6 +29,7 @@ const COMMANDS: &[&str] = &[
     "android_haptic",
     "android_ringer_mode",
     "android_insets",
+    "android_system_bars",
 ];
 
 fn main() {
