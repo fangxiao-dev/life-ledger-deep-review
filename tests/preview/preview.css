@@ -12,5 +12,4 @@ html:not([data-styles="app"]) body { margin: 0; background: var(--paper); color:
 .preview-wrap { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .preview-page > .kit-add, .preview-page > .kit-pill { align-self: flex-start; }
 .preview-amount { display: block; min-height: 56px; margin-bottom: var(--space-2); text-align: center; font-size: 40px; font-weight: 700; overflow-wrap: anywhere; }
-.preview-keypad { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--space-2); }
 }
