@@ -93,7 +93,7 @@ jobs:
         run: node scripts/android-prepare.mjs src-tauri/gen/android
 
       - name: Build the arm64 release APK
-        run: npx tauri android build --apk --target aarch64
+        run: npx tauri android build --apk --target x86_64
 
       - name: Sign with an ephemeral test key
         shell: bash
