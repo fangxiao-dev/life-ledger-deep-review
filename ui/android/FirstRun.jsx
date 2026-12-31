@@ -113,21 +113,22 @@ function FirstRun() {
   const [page, setPage] = useState(1);
   const [notice, setNotice] = useState("");
   const [preview, setPreview] = useState(null);
-  const [importing, setImporting] = useState(false);
+  const [progress, setProgress] = useState(""); // what an import is doing: "", "reading" or "importing"
+  const working = Boolean(progress);
   const file = useRef(null);
   const busy = useRef(false);
   // System Back: screen 2 returns to screen 1; screen 1 registers nothing and leaves the app.
   const back = () => { setNotice(""); setPage(1); };
   useBackLayer("page", page === 2, back);
-  // While an import runs, system Back does nothing: going back to screen 1 would look like cancelling it. The layer
+  // While a backup is read or imported, system Back does nothing: going back to screen 1 would look like cancelling it. The layer
   // is registered anew each time, so that the controller does not take the unanswered close for a stuck layer.
   useEffect(() => {
-    if (!importing) return undefined;
+    if (!working) return undefined;
     let drop;
     const hold = () => { drop = registerBackLayer("dialog", () => { drop(); hold(); }); };
     hold();
     return () => drop();
-  }, [importing]);
+  }, [working]);
   const once = async task => {
     if (busy.current) return;
     busy.current = true;
@@ -156,15 +157,24 @@ function FirstRun() {
     else if (view) setPreview(view);
     else setNotice(t.cancelled);
   };
+  // Reading and checking a chosen file takes a while on a big backup: say so until the answer is there.
+  const look = async read => {
+    try { await read(); } finally { setProgress(""); }
+    picked();
+  };
   const choose = () => {
-    if (window.LifeLedgerAndroidBackup?.pickImport) void once(async () => { await previewAndroidImport(); picked(); });
+    // The native picker is part of the call: "reading" starts once it has answered with a file.
+    if (window.LifeLedgerAndroidBackup?.pickImport) void once(() => look(() => previewAndroidImport(() => setProgress("reading"))));
     else if (window.__TAURI__) setNotice(t.noBridge); // the app without its native file bridge (spec 5)
     else file.current.click(); // a plain browser: the tests
   };
   const readFile = event => {
     const chosen = event.target.files?.[0];
     event.target.value = "";
-    void once(async () => { await previewImportFile(chosen); picked(); });
+    void once(() => look(async () => {
+      if (chosen) setProgress("reading");
+      await previewImportFile(chosen);
+    }));
   };
   const cancel = () => {
     clearImportSelection();
@@ -173,7 +183,7 @@ function FirstRun() {
   };
   const confirm = () => {
     setPreview(null);
-    setImporting(true);
+    setProgress("importing");
     void once(async () => {
       const commit = records => firstRecord("first-import", () => withLedger(records, lang));
       // What an earlier, failed import wrote goes first: another backup must not inherit it.
@@ -183,14 +193,14 @@ function FirstRun() {
       setPref(PHOTOS_BEFORE, null);
       location.reload();
       await new Promise(() => {}); // stays "importing" until the page is gone
-    }).finally(() => setImporting(false));
+    }).finally(() => setProgress(""));
   };
 
   return (
     <>
       {page === 1
         ? <WelcomeIntro lang={lang} onContinue={() => { setNotice(""); setPage(2); }} onSkip={start} notice={notice} />
-        : <WelcomeStart lang={lang} onStart={start} onImport={choose} onBack={back} notice={notice} progress={importing ? t.importing : ""} />}
+        : <WelcomeStart lang={lang} onStart={start} onImport={choose} onBack={back} notice={notice} progress={progress ? t[progress] : ""} />}
       <input type="file" id="firstRunFile" hidden ref={file} accept="application/json,.json,application/x-life-ledger-media,.llmedia" onChange={readFile} />
       <ConfirmDialog open={Boolean(preview)} title={t.confirmTitle} body={preview ? `${preview.name} · ${preview.summary}` : ""}
         confirm={t.confirm} cancel={t.cancel} onConfirm={confirm} onCancel={cancel} />

@@ -55,10 +55,19 @@ export const SEED = {
 };
 
 // Runs in the page: the app of this repository has rendered the welcome screens, or Today with its scripts done.
-// A blank page, or one still loading, has neither. (The old builds that are seeded are not asked.)
+// A blank page, or one still loading, has neither.
 export function appStarted() {
   return Boolean(document.querySelector("main.welcome")
     || (document.readyState === "complete" && window.LifeLedgerTodayWidgets && document.querySelector(".ll-android-nav")));
+}
+
+// The same for the old builds that are seeded. 6d2c061 sets LifeLedgerUI after its last page script (ui/start.js).
+// 1c4034e has no such object: its Android face publishes the core at the end of app.js, and writes the tab names
+// once the core is there and the launch quote is gone.
+export function oldAppStarted() {
+  if (document.readyState !== "complete" || !window.LifeLedgerTodayWidgets) return false;
+  return Boolean(window.LifeLedgerUI
+    || (window.LifeLedgerAndroidCore && document.querySelector("#androidBottomNav .a-nav-label")?.textContent));
 }
 
 // Every difference between two snapshots, as lines; none means the upgrade kept everything.
@@ -176,10 +185,13 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     // Newer than anything the old build stored itself, so that it is not set aside as an older copy.
     const seed = { ...SEED, record: { ...SEED.record, meta: { ...SEED.record.meta, updatedAt: Date.now() } } };
     const taken = await withApp(async page => {
+      // Both waits throw, and so fail the seed, when the old build never comes up.
+      await page.waitForFunction(oldAppStarted, null, { timeout: 60_000 });
       await read(page, seed);
       // Read again after a reload: what the old app itself keeps is what the candidate must keep.
       await page.reload();
-      await page.waitForTimeout(5000);
+      await page.waitForFunction(oldAppStarted, null, { timeout: 60_000 });
+      await page.waitForTimeout(2000); // let it write what it writes on a start
       return read(page);
     });
     for (const row of taken.stores.photos) row.date = "";

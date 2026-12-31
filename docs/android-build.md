@@ -129,6 +129,16 @@ For page errors, forward the debug WebView and open `chrome://inspect` in Chrome
 
 Shut the emulator down once the checks above are done, not before — `"$adb" emu kill`.
 
+## The four first-entry screens
+
+`node scripts/android-matrix-check.mjs` checks screens 01, 02, 04 and 06 on a booted emulator with the test build installed. It **erases that app's data**, refuses the release id and real devices, and puts the display size and font size back when it ends, also after an error or Ctrl+C. If the process is killed outright, run `adb shell wm size reset`, `adb shell wm density reset` and set the font size back by hand.
+
+Each screen is checked in 54 conditions: three languages, widths 360, 390 and 412 dp, light and dark, and three text sizes (normal; the app's own large setting, `--font-scale` 1.2; the system font size 1.3 — the two are not combined). Each combination is read back (right screen, language, theme, width, text size) and must have no horizontal overflow, no text cut off, off screen or under a system bar, and its main button in reach. One further case per screen kills the process. A screen the app does not have yet fails; it is never skipped.
+
+The script cannot see a visual difference by itself. It writes `side-<screen>.png` (approved picture beside the 412 dp Chinese light screenshot); compare them and record every difference in `scripts/android-matrix-differences.json` as `removed`, or `accepted` with a reason. A screen without that comparison, or with an unsettled difference, fails.
+
+`--screen`, `--lang`, `--width`, `--theme` and `--size` take comma-separated values to run a part; such a run is marked as partial. `--inject overflow` breaks each screen on purpose, to see the check fail. Screenshots go to `output/qa/tkt32` (`OUT` changes it). A full run of the four screens takes about 15 minutes (screens 01 and 02 alone: under 6); run it in the background if your shell limits a command.
+
 ## Known traps
 
 - **An older test app refuses the update** with `INSTALL_FAILED_VERSION_DOWNGRADE`. Before `versionCode` was explicit, test builds derived it from the Mac version (3003006). Install once with `adb install -r -d`, which keeps the data of a debug build, or uninstall the old app.
