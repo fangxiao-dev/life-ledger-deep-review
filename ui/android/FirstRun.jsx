@@ -58,10 +58,13 @@ const ready = new Promise(resolve => { coreReady = resolve; });
 export const firstRun = {
   welcoming: () => welcoming,
   mount(mountRoot, App) {
+    // The hidden sample route (release screenshots, spec 6) has its own storage key and no first run: it opens as on
+    // Web, with the starter habits its fictional records are built from, and never touches the user's record.
+    const sample = new URLSearchParams(location.search).get("local-preview") === "demo-showcase-v1";
     // Read by core/config.js: no starter habits on Android.
-    globalThis.LifeLedgerBlankStart = true;
+    globalThis.LifeLedgerBlankStart = !sample;
     const verdict = recordVerdict(window.LifeLedgerStateStore);
-    if (verdict === "existing") return void mountRoot(App);
+    if (verdict === "existing" || (sample && verdict === "new")) return void mountRoot(App);
     document.documentElement.lang = language();
     if (verdict === "new") {
       welcoming = true;

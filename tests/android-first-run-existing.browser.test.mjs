@@ -101,3 +101,22 @@ test("R2: an existing user keeps every kept key through the four tabs and one ne
   sessionStorage.setItem("kept", "1");
   for (const [key, value] of Object.entries(kept)) localStorage.setItem(key, value);
 } }));
+
+// R23: the hidden sample route keeps working (release screenshots) and leaves the user's record key alone.
+const OWN = '{"habits":[],"logs":{},"meta":{"starterPackVersion":2}}';
+for (const [name, stored] of [["on fresh storage", undefined], ["beside the user's records", OWN]]) {
+  test(`R23: the sample route ${name} shows the fictional records, no welcome screens, the main record unchanged`, { skip }, () => onFirstRun(async (page, { url }) => {
+    await (stored ? appReady(page) : page.locator("main.welcome").waitFor());
+    const before = await disk(page);
+    assert.equal(before, stored ?? null);
+    await page.goto(`${url}/?local-preview=demo-showcase-v1`);
+    await appReady(page);
+    await page.locator("#todayHabits .habit-card").first().waitFor();
+    assert.deepEqual(await page.evaluate(() => {
+      const data = window.LifeLedgerData.read();
+      return [document.querySelectorAll("main.welcome").length, data.habits.length, data.meta.demo.active, data.ledger.transactions.length > 0];
+    }), [0, 8, true, true]);
+    await page.evaluate(() => window.LifeLedgerStateStore.flush());
+    assert.equal(await disk(page), before);
+  }, { record: stored }));
+}
