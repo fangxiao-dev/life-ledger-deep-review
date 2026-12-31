@@ -8,6 +8,7 @@ import { hasPlaywright, playwrightRoot } from "./playwright-resolve.mjs";
 import { androidDist, assertAndroidDistFresh } from "./helpers/android-dist.mjs";
 import { nativeBridge, onAndroid, openTab } from "./helpers/android-page.mjs";
 import { putDraft, readDraft } from "./helpers/android-drafts.mjs";
+import { fingers, lateClicks } from "./helpers/late-click.mjs";
 import { existingUser } from "./helpers/existing-user.mjs";
 import { serve } from "./helpers/static-server.mjs";
 
@@ -534,3 +535,65 @@ for (const [width, height] of [[412, 915], [360, 640]]) {
     assert.equal(await page.evaluate(() => localStorage.getItem("life-ledger-today-cards-onboarding-dismissed")), null, "not taken as read");
   }, { width, height, init: hintUp }));
 }
+
+// One touch, one click (ui/android/one-click.js): on Android 9 the system's click comes after the library has already
+// clicked for the lifted finger. See helpers/late-click.mjs for how that is made here.
+const nine = run => () => onAndroid(async page => {
+  await plus(page);
+  const hand = await fingers(page);
+  await run(page, hand, digit => page.locator(`.ll-money-sheet [data-money-key="${digit}"]`));
+}, { init: `${INIT} (${lateClicks})();` });
+const pause = page => page.waitForTimeout(250); // past the library's 80 ms
+const shows = async (page, digits) => { await pause(page); assert.equal(await amount(page), digits); };
+
+test("Android 9: a late system click does not press the key again", { skip }, nine(async (page, hand, key) => {
+  await key("4").tap();
+  await shows(page, "4");
+  const click = await hand.tap(key("5"));
+  await shows(page, "45"); // the library's own click, the finger's only one so far
+  await click();
+  await shows(page, "45");
+}));
+
+test("Android 9: a long press gets the library's click and no other", { skip }, nine(async (page, hand, key) => {
+  const lift = await hand.press(key("4"));
+  await page.waitForTimeout(600);
+  await lift(); // no system click ever
+  await shows(page, "4");
+}));
+
+test("clicks with no touch behind them count: the keyboard, a screen reader, the program", { skip }, nine(async (page, hand, key) => {
+  await key("4").focus();
+  await page.keyboard.press("Enter");
+  await shows(page, "4");
+  await key("5").evaluate(node => node.click());
+  await key("5").evaluate(node => node.click());
+  await shows(page, "455");
+  await key("6").tap();
+  await key("6").evaluate(node => node.click()); // also right after a tap on the same key
+  await shows(page, "45566");
+}));
+
+test("Android 9: a second tap right after the library's click counts", { skip }, nine(async (page, hand, key) => {
+  const first = await hand.tap(key("4"));
+  await page.waitForTimeout(130);
+  await key("4").tap();
+  await shows(page, "44");
+  await first();
+  await shows(page, "44");
+}));
+
+for (const [when, order] of [["after the second lift", "lifted"], ["while the second finger is down", "down"]]) {
+  test(`Android 9: two quick taps, the first system click ${when}: each counts once`, { skip }, nine(async (page, hand, key) => {
+    const first = await hand.tap(key("4"));
+    await page.waitForTimeout(150);
+    const lift = await hand.press(key("5"));
+    if (order === "down") await first();
+    const second = await lift();
+    if (order === "lifted") await first();
+    await pause(page);
+    await second();
+    await shows(page, "45");
+  }));
+}
+
