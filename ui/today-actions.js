@@ -134,16 +134,17 @@ function appendToField(field, text) {
 }
 // Would a press on the button reach it? The browser answers that for anything that hides or covers it: another page or
 // tab, a collapsed or removed card, a dialog, sheet or drawer on top. Two things do not count, as the button is still
-// there: scrolling it out of the window, and the small bars that float over every page
+// there: scrolling it out of the window, and the small bars that float over a page without blocking it
 // (not the phone's "More" menu, which belongs to one of them).
+const inBar = element => !element.closest(".nav-more-sheet") && Boolean(element.closest(".toast, .sidebar, .topbar, .focus-mini-player, .tc-edit-toggle, .tc-bar, .tc-onboard-hint, .ll-drag"));
 function canPress(button) {
   const box = button.getClientRects()[0];
   if (!box || button.closest("[inert]")) return false;
   const x = box.x + box.width / 2, y = box.y + box.height / 2;
   const hit = document.elementFromPoint(x, y);
-  if (hit) return button.contains(hit) || (!hit.closest(".nav-more-sheet") && Boolean(hit.closest(".toast, .sidebar, .topbar, .focus-mini-player, .tc-edit-toggle, .ll-drag")));
+  if (hit) return button.contains(hit) || inBar(hit);
   // Scrolled away: whatever is open on top of the page is fixed to the window and covers its middle, the page itself is not fixed.
-  for (let el = document.elementFromPoint(innerWidth / 2, innerHeight / 2); el; el = el.parentElement) if (getComputedStyle(el).position === "fixed") return false;
+  for (let el = document.elementFromPoint(innerWidth / 2, innerHeight / 2); el && !inBar(el); el = el.parentElement) if (getComputedStyle(el).position === "fixed") return false;
   return true;
 }
 // Runs one browser dictation on its button. How long it goes on is the browser's business; the app ends it only when the
