@@ -119,9 +119,61 @@ test("the panel shows once the draft is read, never an empty form first", { skip
   assert.equal(await amount(page), "42");
 }));
 
-test("a draft that cannot be read in time opens an empty form and says so", { skip }, app(async page => {
+// Opens the panel while the draft's read hangs: after the wait it is there, empty, with nothing said.
+async function openWithoutDraft(page) {
   await leaveDraft(page, "42");
   await page.evaluate(holdRead);
+  await plus(page);
+  assert.deepEqual([await amount(page), await page.getByText("草稿没读出来").count()], ["0", 0]);
+}
+const answer = page => page.evaluate(() => { window.__holdRead = false; });
+async function closeAndReopen(page) {
+  await page.keyboard.press("Escape");
+  await sheet(page).waitFor({ state: "detached" });
+  await plus(page);
+}
+
+test("a draft that arrives late, the form untouched, is filled in and named", { skip }, app(async page => {
+  await openWithoutDraft(page);
+  await answer(page);
+  await toast(page, "已填回");
+  assert.equal(await amount(page), "42");
+  assert.equal((await readDraft(page)).values.expression, "42");
+}));
+
+test("a draft that arrives late never covers what was typed meanwhile, and says it is not restored", { skip }, app(async page => {
+  await openWithoutDraft(page);
+  await page.keyboard.type("7");
+  await answer(page);
+  await toast(page, "没有恢复");
+  assert.equal(await amount(page), "7");
+  await closeAndReopen(page);
+  assert.equal(await amount(page), "7");
+}));
+
+test("a change with nothing written does not remove the draft still being read", { skip }, app(async page => {
+  await openWithoutDraft(page);
+  // Picking the currency already chosen is a change that writes nothing.
+  await page.getByRole("button", { name: /^币种 / }).click();
+  await page.locator(".ll-picker-sheet .kit-row").filter({ hasText: "EUR" }).click();
+  await page.locator(".ll-picker-sheet").waitFor({ state: "detached" });
+  await answer(page);
+  await toast(page, "没有恢复");
+  assert.equal((await readDraft(page)).values.expression, "42");
+  await closeAndReopen(page);
+  assert.equal(await amount(page), "42");
+}));
+
+test("a read that fails opens an empty form and says so", { skip }, app(async page => {
+  await leaveDraft(page, "42");
+  await page.evaluate(() => {
+    const get = IDBObjectStore.prototype.get;
+    IDBObjectStore.prototype.get = function (...args) {
+      const request = get.apply(this, args);
+      if (this.name === "drafts") this.transaction.abort();
+      return request;
+    };
+  });
   await plus(page);
   await toast(page, "草稿没读出来");
   assert.equal(await amount(page), "0");

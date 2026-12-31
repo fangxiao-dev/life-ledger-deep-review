@@ -6,7 +6,7 @@
 // that the Activity really is replaced.
 // env: ADB or ANDROID_HOME, APP_ID (default: the test id), OUT (folder for screenshots).
 // Runs from Android 9. What a version does not have is printed as `note`, which is not a pass.
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DRAFT_KEY } from "../ui/android/capture/money-draft.js";
@@ -721,34 +721,83 @@ async function checkPanelHaptic() {
   expect(calls.length === 1 && calls[0] === "KEYBOARD_TAP", `R33: one key, exactly one haptic (${JSON.stringify(calls)})`);
 }
 
-// J9-S3: typed, not submitted, then killed. Each kill time on its own, reported as it comes.
+// Kills the app as soon as the page itself says it shows the amount "45": after a painted frame it logs a line, this
+// script hears it on the debug socket and sends force-stop. The taps run beside, so that the line is heard at once.
+async function killWhenShown(taps) {
+  await js("1"); // forwards the port to the app that is running now
+  const pages = await (await fetch(`http://127.0.0.1:${port}/json`, { signal: AbortSignal.timeout(5000) })).json();
+  const socket = new WebSocket(pages.find(page => page.type === "page").webSocketDebuggerUrl);
+  const mark = "ll-draft-shown";
+  const watch = `new MutationObserver((_, observer) => {
+    if (document.querySelector("${PANEL} .ll-money-number")?.textContent !== "45") return;
+    observer.disconnect();
+    requestAnimationFrame(() => setTimeout(() => console.log("${mark}")));
+  }).observe(document.body, { subtree: true, childList: true, characterData: true })`;
+  let installed, shown, timer;
+  const watching = new Promise(resolve => { installed = resolve; });
+  const seen = new Promise((resolve, reject) => {
+    shown = resolve;
+    timer = setTimeout(() => reject(new Error("the page never said it shows 45")), 20_000);
+  });
+  try {
+    socket.onmessage = event => {
+      const data = JSON.parse(event.data);
+      if (data.id === 2) installed();
+      if (data.method === "Runtime.consoleAPICalled" && data.params.args[0]?.value === mark) shown(Date.now());
+    };
+    await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = () => reject(new Error("debug socket failed")); });
+    socket.send(JSON.stringify({ id: 1, method: "Runtime.enable" }));
+    socket.send(JSON.stringify({ id: 2, method: "Runtime.evaluate", params: { expression: watch } }));
+    await watching;
+    const tapping = new Promise(resolve => execFile(ADB, ["shell", taps], () => resolve()));
+    const heard = await seen;
+    sh(`am force-stop ${APP}`);
+    console.log(`     the app was stopped within ${Date.now() - heard} ms of the page saying it shows 45`);
+    await tapping;
+  } finally {
+    clearTimeout(timer);
+    socket.close();
+  }
+}
+
+// J9-S3: typed, not submitted, then killed. Each kill time on its own, reported as it comes. On the emulator about
+// 110 ms pass from the finger going down to the draft on disk (65 until the page handles the key, 20 to write, 20 to
+// disk). "at once" kills about 20 ms after the tap, before the digits are on screen: it is printed, not judged.
+// "once shown" asks the narrower question, whether what could be seen survives. The frame can be a few tens of ms
+// ahead of the disk and the stop takes that long to arrive, so it does not show that an instant kill would be safe.
 async function checkDraftKill() {
   const records = () => js("LifeLedgerData.read().ledger?.transactions.length ?? 0");
-  for (const [when, pause] of [["at once", ""], ["after 300ms", "sleep 0.3; "], ["after 2s", "sleep 2; "]]) {
+  for (const [when, pause] of [["at once", ""], ["after 150ms", "sleep 0.15; "], ["after 300ms", "sleep 0.3; "], ["after 2s", "sleep 2; "], ["once shown", null]]) {
     await restart();
     const before = await records();
     await openPanel();
-    const note = `draft${when.replace(/\W/g, "")}`;
+    const typed = `draft${when.replace(/\W/g, "")}`;
     await tap(PANEL_NOTE);
     await until("the keyboard", keyboardShown, 15_000);
     await steady(bounds);
-    sh(`input text ${note}`);
-    await soon("the note", () => js(`(${PANEL_NOTE}).value === ${JSON.stringify(note)}`));
-    expect(await js(`(${PANEL_NOTE}).value === ${JSON.stringify(note)}`), `draft ${when}: the note was typed`);
+    sh(`input text ${typed}`);
+    await soon("the note", () => js(`(${PANEL_NOTE}).value === ${JSON.stringify(typed)}`));
+    expect(await js(`(${PANEL_NOTE}).value === ${JSON.stringify(typed)}`), `draft ${when}: the note was typed`);
     await hideKeyboard();
     const [four, five] = [await centre(keyFor("4")), await centre(keyFor("5"))];
+    const taps = `input tap ${four.join(" ")}; input tap ${five.join(" ")}`;
     // One shell command, so nothing of this script's comes between the last key and the kill.
-    sh(`input tap ${four.join(" ")}; input tap ${five.join(" ")}; ${pause}am force-stop ${APP}`);
+    if (pause === null) await killWhenShown(taps);
+    else sh(`${taps}; ${pause}am force-stop ${APP}`);
     sh(`am start -W -n ${APP}/.MainActivity`);
     await ready();
     const after = await records();
     expect(after === before, `draft ${when}: no record was added (${before} -> ${after})`);
     const stored = await drafts("readonly", "get");
-    expect(stored?.values?.expression === "45" && stored.values.note === note, `draft ${when}: the stored draft survived the kill (${JSON.stringify(stored?.values ?? null)})`);
+    if (when === "at once") {
+      note(`draft at once: not judged, the kill comes before the digits are shown and written (stored ${JSON.stringify(stored?.values ?? null)})`);
+      continue;
+    }
+    expect(stored?.values?.expression === "45" && stored.values.note === typed, `draft ${when}: the stored draft survived the kill (${JSON.stringify(stored?.values ?? null)})`);
     await openPanel({ keepDraft: true });
     const amount = await amountShown(), kept = await js(`(${PANEL_NOTE})?.value ?? null`);
     expect(amount === "45", `draft ${when}: the amount survived the kill (${amount})`);
-    expect(kept === note, `draft ${when}: the note survived the kill (${JSON.stringify(kept)})`);
+    expect(kept === typed, `draft ${when}: the note survived the kill (${JSON.stringify(kept)})`);
     shot(`draft-${when.replace(/\W/g, "")}`);
   }
 }

@@ -9,7 +9,7 @@ export const moneyText = {
     learn: (key, name) => `以后「${key}」都归为 ${name}`, prevMonth: "上个月", nextMonth: "下个月",
     error: { paste: "剪贴板里没有可用的金额。", converted: "换算后的金额不在可记的范围内。", amount: "请输入大于 0 的金额。", date: "日期不能晚于今天。", category: "请选择类别。", rate: "没有汇率，请手动填写汇率。", save: "没有存上，内容还在，请重试。" },
     segments: { mood: "心情与习惯", money: "记一笔 €", focus: "专注计时" }, segmentLabel: "记录类型",
-    amount: "金额", paste: "粘贴", pasteHint: "长按可以粘贴金额", saved: "已记一笔", draftFailed: "草稿没能存下，关闭前请先记完。", draftUnread: "草稿没读出来，这次从空白开始。",
+    amount: "金额", paste: "粘贴", pasteHint: "长按可以粘贴金额", saved: "已记一笔", draftFailed: "草稿没能存下，关闭前请先记完。", draftUnread: "草稿没读出来，这次从空白开始。", draftLate: "刚读到上次的草稿，已填回。", draftTooLate: "上次的草稿读得太晚，没有恢复；保留你刚输入的。",
     moodHint: "心情和习惯请先在今日页记录。", openMood: "去今日页记心情",
   },
   en: {
@@ -21,7 +21,7 @@ export const moneyText = {
     learn: (key, name) => `Always use ${name} for “${key}”`, prevMonth: "Previous month", nextMonth: "Next month",
     error: { paste: "No usable amount in the clipboard.", converted: "The converted amount is outside what can be recorded.", amount: "Enter an amount above 0.", date: "The date can't be after today.", category: "Pick a category.", rate: "No rate. Enter one.", save: "Not saved. Your input is kept; try again." },
     segments: { mood: "Mood & habits", money: "Entry €", focus: "Focus" }, segmentLabel: "What to record",
-    amount: "Amount", paste: "Paste", pasteHint: "Long press to paste an amount", saved: "Entry saved", draftFailed: "The draft could not be kept. Finish the entry before closing.", draftUnread: "The draft could not be read. Starting empty.",
+    amount: "Amount", paste: "Paste", pasteHint: "Long press to paste an amount", saved: "Entry saved", draftFailed: "The draft could not be kept. Finish the entry before closing.", draftUnread: "The draft could not be read. Starting empty.", draftLate: "Your draft has arrived and is filled in.", draftTooLate: "Your earlier draft was read too late and is not restored. What you entered is kept.",
     moodHint: "Record mood and habits on Today for now.", openMood: "Open today's mood",
   },
   de: {
@@ -33,7 +33,7 @@ export const moneyText = {
     learn: (key, name) => `„${key}“ immer als ${name}`, prevMonth: "Vormonat", nextMonth: "Nächster Monat",
     error: { paste: "In der Zwischenablage steht kein verwendbarer Betrag.", converted: "Der umgerechnete Betrag liegt außerhalb dessen, was gebucht werden kann.", amount: "Bitte einen Betrag über 0 eingeben.", date: "Das Datum darf nicht nach heute liegen.", category: "Bitte eine Kategorie wählen.", rate: "Kein Kurs. Bitte eintragen.", save: "Nicht gespeichert. Eingaben bleiben; erneut versuchen." },
     segments: { mood: "Stimmung", money: "Buchung €", focus: "Fokus" }, segmentLabel: "Was erfassen",
-    amount: "Betrag", paste: "Einfügen", pasteHint: "Lange drücken, um einen Betrag einzufügen", saved: "Eintrag gespeichert", draftFailed: "Der Entwurf konnte nicht behalten werden. Vor dem Schließen fertig buchen.", draftUnread: "Der Entwurf konnte nicht gelesen werden. Es geht leer weiter.",
+    amount: "Betrag", paste: "Einfügen", pasteHint: "Lange drücken, um einen Betrag einzufügen", saved: "Eintrag gespeichert", draftFailed: "Der Entwurf konnte nicht behalten werden. Vor dem Schließen fertig buchen.", draftUnread: "Der Entwurf konnte nicht gelesen werden. Es geht leer weiter.", draftLate: "Der Entwurf ist da und wurde eingesetzt.", draftTooLate: "Der frühere Entwurf kam zu spät und wurde nicht wiederhergestellt. Ihre Eingabe bleibt.",
     moodHint: "Stimmung und Routinen vorerst auf „Heute“ erfassen.", openMood: "Heutige Stimmung öffnen",
   },
 };

@@ -69,3 +69,23 @@ for (const mac of [false, true]) {
     assert.deepEqual(await visibleButtons(page, ".main-nav > .nav-item"), ["ledger:记账", "review:复盘", "timeline:时间轴", "today:今日", "more:更多"]);
   }, () => localStorage.setItem("life-ledger-nav-order", JSON.stringify(["ledger", "review", "timeline", "today", "week", "longrange"]))));
 }
+
+// Added by TKT-06, run on the base before its changes: here the spending card keeps its own quick sheet (Android opens
+// the capture panel instead), and the entry goes on the day Today shows.
+for (const mac of [false, true]) {
+  test(`${mac ? "Mac shell" : "Web"}: the spending card opens its quick sheet and books on the day shown`, { skip: !hasPlaywright }, () => onPhone(mac, async page => {
+    const past = await page.evaluate(() => {
+      const day = new Date();
+      day.setDate(day.getDate() - 2);
+      window.LifeLedgerTodayCards.show("rhythm");
+      window.LifeLedgerTodayCards.show("spending");
+      return `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`;
+    });
+    await page.locator(`[data-card="rhythm"] button[data-date="${past}"]`).click();
+    await page.locator('[data-card="spending"] .tc-card-hit').click({ position: { x: 60, y: 16 } });
+    await page.locator("#todayLedgerSheet.is-open input[name=quick]").fill("12 Rewe");
+    await page.locator("#todayLedgerSheet [data-tls-save]").click();
+    await page.waitForFunction(() => window.LifeLedgerData.read().ledger?.transactions.length === 1);
+    assert.deepEqual(await page.evaluate(() => window.LifeLedgerData.read().ledger.transactions.map(entry => [entry.date, entry.amountMinor])), [[past, -1200]]);
+  }, () => localStorage.setItem("life-ledger-today-cards-onboarding-dismissed", "1")));
+}
