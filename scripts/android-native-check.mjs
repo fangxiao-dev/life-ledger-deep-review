@@ -5,11 +5,12 @@
 // `replaced` runs only when named, on a probe build whose manifest leaves a display size change to the system, so
 // that the Activity really is replaced.
 // env: ADB or ANDROID_HOME, APP_ID (default: the test id), OUT (folder for screenshots).
+// Runs from Android 9. What a version does not have is printed as `note`, which is not a pass.
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ANDROID_TEST_ID } from "./android-manifest.mjs";
-import { windowAppearance } from "./android-window-flags.mjs";
+import { barContrast, quickTileIcon, systemBarFrames, systemUiCentre, windowAppearance } from "./android-window-flags.mjs";
 
 const ADB = process.env.ADB || join(process.env.ANDROID_HOME || "", "platform-tools", "adb");
 const APP = process.env.APP_ID || ANDROID_TEST_ID;
@@ -29,6 +30,12 @@ const expect = (ok, message) => {
   console.log(`${ok ? "ok  " : "FAIL"} ${message}`);
 };
 const near = (a, b) => Math.abs(a - b) <= 2;
+let notes = 0;
+const note = message => {
+  notes += 1;
+  console.log(`note ${message}`);
+};
+const SDK = Number(sh("getprop ro.build.version.sdk"));
 
 let port;
 async function js(expression) {
@@ -123,19 +130,91 @@ function saveSettings() {
     haptics: sh("settings get system haptic_feedback_enabled"),
     fontWeight: sh("settings get secure font_weight_adjustment"),
     theme: sh(`settings get secure ${THEME}`),
+    night: sh("cmd uimode night 2>&1").match(/Night mode: (\w+)/)?.[1],
+    media: mediaVolume(),
   };
 }
+
+const volume = () => (SDK >= 30 ? "cmd media_session volume" : "media volume");
+const mediaVolume = () => sh(`${volume()} --stream 3 --get 2>&1`).match(/volume is (\d+)/)?.[1];
 
 const put = (table, name, value) =>
   (value === "null" ? `settings delete ${table} ${name}` : `settings put ${table} ${name} '${value}'`);
 
-function restoreSettings(saved) {
+const hasVibrator = () => !/mHasVibrator=false/.test(sh("dumpsys audio"));
+
+// `cmd audio set-ringer-mode` is only on newer versions. Elsewhere the volume dialog's own ringer button is tapped,
+// which is what gives a real "silent" without Do Not Disturb. Either way the ringer mode is read back: not set is red.
+const RINGER_CODE = Object.fromEntries(Object.entries(RINGER).map(([code, name]) => [name, code]));
+let ringerButtons;
+// `uiautomator dump` fails now and then ("null root node") and would leave the last file behind: remove it first and
+// try again. An empty answer is an element not found, which the caller reports.
+const uiDump = (options = "--windows") => {
+  for (let i = 0; i < 3; i++) {
+    const xml = sh(`rm -f /sdcard/ll-ui.xml; uiautomator dump ${options} /sdcard/ll-ui.xml >/dev/null 2>&1; cat /sdcard/ll-ui.xml 2>/dev/null || true`);
+    if (xml.includes("<hierarchy")) return xml;
+    sh("sleep 1");
+  }
+  return "";
+};
+const openVolume = "input keyevent KEYCODE_VOLUME_UP; sleep 0.7";
+
+function findRingerButtons() {
+  sh(openVolume);
+  const toggle = systemUiCentre(uiDump(), "volume_new_ringer_active_icon_container");
+  if (!toggle) throw new Error("the ringer button is not in the volume dialog");
+  sh(`sleep 3; ${openVolume}; input tap ${toggle.join(" ")}; sleep 0.7`);
+  const drawer = uiDump();
+  const items = Object.fromEntries(Object.entries({ NORMAL: "normal", VIBRATE: "vibrate", SILENT: "mute" })
+    .map(([mode, id]) => [mode, systemUiCentre(drawer, `volume_drawer_${id}`)]));
+  if (Object.values(items).some(item => !item)) throw new Error("the ringer choices are not in the volume dialog");
+  sh("sleep 3.5"); // the dialog closes by itself
+  return { toggle, items };
+}
+
+// Android 9's dumps do not show the volume dialog. Its ringer button sits 40dp from the right edge and 142.5dp above
+// the middle of the screen, and each tap goes to the next mode.
+function tapRingerCycle(mode) {
+  const [width, height] = sh("wm size").match(/(\d+)x(\d+)\s*$/).slice(1).map(Number);
+  const dp = Number(sh("wm density").match(/(\d+)\s*$/)[1]) / 160;
+  for (let i = 0; i < 3 && sh("settings get global mode_ringer") !== RINGER_CODE[mode]; i++) {
+    sh(`${openVolume}; input tap ${Math.round(width - 40 * dp)} ${Math.round(height / 2 - 142.5 * dp)}; sleep 3.5`);
+  }
+}
+
+async function setRinger(mode) {
+  if (/set-ringer-mode/.test(sh("cmd audio help 2>&1 || true"))) {
+    sh(`cmd audio set-ringer-mode ${mode}`);
+  } else if (sh("settings get global mode_ringer") !== RINGER_CODE[mode] && SDK < 30) {
+    tapRingerCycle(mode);
+  } else if (sh("settings get global mode_ringer") !== RINGER_CODE[mode]) {
+    ringerButtons ||= findRingerButtons();
+    const { toggle, items } = ringerButtons;
+    sh(`${openVolume}; input tap ${toggle.join(" ")}; sleep 0.8; input tap ${items[mode].join(" ")}; sleep 3.5`);
+  }
+  await soon(`ringer ${mode}`, () => sh("settings get global mode_ringer") === RINGER_CODE[mode]);
+  const now = sh("settings get global mode_ringer");
+  if (now !== RINGER_CODE[mode]) throw new Error(`could not set the ringer to ${mode} (mode_ringer is ${now})`);
+}
+
+// Android 9 has no shell command for Do Not Disturb: its quick-settings tile is tapped instead.
+async function setDnd(mode) {
+  const answer = sh(`cmd notification set_dnd ${mode} 2>&1 || true`); // Android 9 exits with an error
+  if (!/Unknown command/.test(answer)) return;
+  if ((sh("settings get global zen_mode") === "0") === (mode === "off")) return;
+  sh("cmd statusbar expand-settings; sleep 2");
+  const tile = quickTileIcon(uiDump(""), "Do not disturb");
+  if (tile) sh(`input tap ${tile.join(" ")}; sleep 2`);
+  sh("cmd statusbar collapse; sleep 1");
+  const zen = sh("settings get global zen_mode");
+  if ((zen === "0") !== (mode === "off")) throw new Error(`could not set Do Not Disturb to ${mode} (zen_mode is ${zen})`);
+}
+
+async function restoreSettings(saved) {
   const system = (name, value) => put("system", name, value);
   const commands = [
     saved.navbar && `cmd overlay enable-exclusive --category ${saved.navbar}`,
-    "cmd notification set_dnd off",
-    RINGER[saved.ringer] && `cmd audio set-ringer-mode ${RINGER[saved.ringer]}`,
-    DND[saved.zen] && `cmd notification set_dnd ${DND[saved.zen]}`,
+    SDK < 31 && saved.night && `cmd uimode night ${saved.night}`,
     system("user_rotation", saved.rotation),
     system("accelerometer_rotation", saved.autoRotate),
     system("font_scale", saved.fontScale),
@@ -144,9 +223,16 @@ function restoreSettings(saved) {
     put("secure", "font_weight_adjustment", saved.fontWeight),
     put("secure", THEME, saved.theme),
   ];
-  for (const command of commands.filter(Boolean)) {
+  const run = command => {
     try { sh(command); } catch (error) { console.error(`could not restore: ${command}: ${error.message}`); }
-  }
+  };
+  commands.filter(Boolean).forEach(run);
+  try {
+    await setDnd("off");
+    if (RINGER[saved.ringer]) await setRinger(RINGER[saved.ringer]);
+    await setDnd(DND[saved.zen] ?? "off");
+  } catch (error) { console.error(`could not restore the ringer or Do Not Disturb: ${error.message}`); }
+  if (saved.media && mediaVolume() !== saved.media) run(`${volume()} --stream 3 --set ${saved.media}`);
 }
 
 const bounds = () => js(`[innerWidth, innerHeight, document.documentElement.getAttribute("style")]`);
@@ -159,17 +245,20 @@ const rotate = async value => {
   await steady(bounds);
 };
 
+// Before Android 11 only the windows section, asked for by itself, has the bars' frames.
+const windowDump = () => sh(SDK < 30 ? "dumpsys window windows" : "dumpsys window");
+
 // What the system itself says the bars measure, in CSS pixels.
 async function systemBars() {
-  const dump = sh("dumpsys window");
+  const dump = windowDump();
   const ratio = await js("devicePixelRatio");
-  const size = type => {
-    const match = dump.match(new RegExp(`type=${type} frame=\\[(-?\\d+),(-?\\d+)\\]\\[(-?\\d+),(-?\\d+)\\][^\\n]*?visible=true`));
-    if (!match) throw new Error(`no visible ${type} in dumpsys window`);
-    const [left, top, right, bottom] = match.slice(1).map(Number);
+  const frames = systemBarFrames(dump);
+  const size = bar => {
+    if (!frames[bar]) throw new Error(`not read: no visible ${bar} bar in dumpsys window`);
+    const [left, top, right, bottom] = frames[bar];
     return { left, width: (right - left) / ratio, height: (bottom - top) / ratio };
   };
-  return { status: size("statusBars"), navigation: size("navigationBars") };
+  return { status: size("status"), navigation: size("navigation") };
 }
 
 async function checkInsets(label) {
@@ -190,27 +279,27 @@ async function checkInsets(label) {
   shot(label);
 }
 
-const note = `document.querySelector("#homeDayNote")`;
+const noteField = `document.querySelector("#homeDayNote")`;
 const keyboardShown = () => /mInputShown=true/.test(sh("dumpsys input_method"));
 
 // Taps the note field into focus and returns the page as it was just before.
 async function openKeyboard() {
   // Put the field low on the screen, where the keyboard will be, but clear of a bar at the bottom edge.
-  await js(`scrollBy({ top: ${note}.getBoundingClientRect().top - innerHeight * 0.65, behavior: "instant" })`);
-  await steady(() => js(`${note}.getBoundingClientRect().top`));
-  const before = await js(`(() => { const r = ${note}.getBoundingClientRect();
+  await js(`scrollBy({ top: ${noteField}.getBoundingClientRect().top - innerHeight * 0.65, behavior: "instant" })`);
+  await steady(() => js(`${noteField}.getBoundingClientRect().top`));
+  const before = await js(`(() => { const r = ${noteField}.getBoundingClientRect();
     return { height: innerHeight, ratio: devicePixelRatio, x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
   sh(`input tap ${Math.round(before.x * before.ratio)} ${Math.round(before.y * before.ratio)}`);
   await until("the keyboard", keyboardShown, 15_000);
   await soon("the page to shrink", async () => await js("innerHeight") < before.height);
-  await steady(() => js(`[innerHeight, ${note}.getBoundingClientRect().top]`));
+  await steady(() => js(`[innerHeight, ${noteField}.getBoundingClientRect().top]`));
   return before;
 }
 
 async function checkKeyboard(label) {
   const before = await openKeyboard();
   const { keyboard } = await invoke("android_insets");
-  const after = await js(`(() => { const field = ${note}, r = field.getBoundingClientRect();
+  const after = await js(`(() => { const field = ${noteField}, r = field.getBoundingClientRect();
     const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
     return { height: innerHeight, top: r.top, bottom: r.bottom, focused: document.activeElement === field, hit: hit === field }; })()`);
   expect(after.focused && keyboard > 0, `${label}: the field has focus and the keyboard is ${keyboard} high`);
@@ -331,14 +420,15 @@ async function backAfterReload() {
 
 // The system's own list of vibrations is the only trace a haptic leaves; a device without a vibrator has none.
 async function checkHapticRecords(types) {
-  if (!sh("cmd vibrator_manager list || true")) {
-    console.log("note R8: no vibrator here, so whether anything is felt is NOT checked (names: tests/android-native.test.mjs)");
+  if (SDK < 31 ? !hasVibrator() : !sh("cmd vibrator_manager list || true")) {
+    note("R8: no vibrator on this device, so whether anything is felt is NOT checked (names: tests/android-native.test.mjs)");
     return;
   }
   sh("settings put system haptic_feedback_enabled 1");
-  const records = () => sh("dumpsys vibrator_manager").split(APP).length - 1;
+  const records = () => sh(`dumpsys ${SDK < 31 ? "vibrator" : "vibrator_manager"}`).split(APP).length - 1;
   const before = records();
   for (const kind of types) await invoke("android_haptic", { kind });
+  // Android 9 has no constant for CONFIRM, REJECT or the gesture threshold: the plugin skips them there.
   await soon("the records", () => records() > before, 3000);
   const after = records();
   expect(after > before, `R8: the system recorded the app's haptics (${before} -> ${after} mentions)`);
@@ -348,19 +438,22 @@ async function checkHapticRecords(types) {
 // the amount must still be there, Back must still close one layer per press, and the page must look as it would
 // after a cold start with the same settings.
 const amount = `document.querySelector('#moneySheetRoot.money-open input[name="amount"]')`;
-const accent = () => sh("cmd overlay lookup android android:color/system_accent1_500");
+// What shows that the system's look did change: its accent colour, or before Android 12, which has none, its
+// configuration.
+const accent = () => sh(SDK >= 31 ? "cmd overlay lookup android android:color/system_accent1_500" : "am get-config");
 const CHANGES = {
   density: () => `wm density ${Math.round(Number(sh("wm density").match(/(\d+)\s*$/)[1]) * 1.15)}`,
   fontScale: () => "settings put system font_scale 1.3",
   fontWeight: () => "settings put secure font_weight_adjustment 300",
   // New system colours, as a new wallpaper brings them. An Android 15 emulator keeps the page. Android 12 to 14 are
   // not verified: where the Activity is recreated, the page checks are red and the rest checks the reconnection.
-  colours: () => `settings put secure ${THEME} '${JSON.stringify({
+  // Android 9 takes nothing from the wallpaper: the system's dark mode is the change of the same kind it has.
+  colours: () => (SDK < 31 ? "cmd uimode night yes" : `settings put secure ${THEME} '${JSON.stringify({
     "android.theme.customization.color_source": "preset",
     "android.theme.customization.system_palette": "B3261E",
     "android.theme.customization.accent_color": "B3261E",
     "android.theme.customization.theme_style": "VIBRANT",
-  })}'`,
+  })}'`),
 };
 
 async function openMoneySheet() {
@@ -384,7 +477,7 @@ const sameLook = (a, b) => Object.keys(a).every(key => Math.abs(a[key] - b[key])
 async function away(change, applied) {
   sh("input keyevent 3"); // Home
   await soon("the app to leave", () => !inFront());
-  change();
+  await change();
   if (applied) await soon("the change", applied, 15_000);
   await sleep(1000); // the system hands the new configuration out
   sh(`am start -W -n ${APP}/.MainActivity`);
@@ -446,7 +539,7 @@ async function checkInFront(before, changed, saved) {
   };
   sh(CHANGES.density());
   await follows("density: changed in front, as after a cold start", changed);
-  restoreSettings(saved);
+  await restoreSettings(saved);
   await follows("density: restored in front", before);
 
   await openKeyboard();
@@ -463,12 +556,17 @@ async function checkInFront(before, changed, saved) {
 async function checkChanges(names = Object.keys(CHANGES)) {
   const saved = saveSettings();
   for (const name of names) {
+    if (SDK < 31 && name === "fontWeight") {
+      note("fontWeight: not on this version");
+      continue;
+    }
+    if (SDK < 31 && name === "colours") note("colours: system colours are not on this version; system dark mode is changed instead");
     try {
       await checkChange(name, saved);
     } catch (error) {
       expect(false, `${name}: ${error.message}`);
     } finally {
-      restoreSettings(saved);
+      await restoreSettings(saved);
     }
   }
 }
@@ -497,8 +595,19 @@ async function checkReplaced() {
     }
     await leaves("replaced");
   } finally {
-    restoreSettings(saved);
+    await restoreSettings(saved);
   }
+}
+
+// The flags say which icons were asked for; on Android 9 the pixels say whether the keys can be seen.
+function checkKeyContrast(theme) {
+  const raw = adb("exec-out", "screencap");
+  const width = raw.readUInt32LE(0), height = raw.readUInt32LE(4);
+  const frame = systemBarFrames(windowDump()).navigation;
+  const found = frame && barContrast(raw.subarray(raw.length - width * height * 4), width, frame);
+  if (!found) return expect(false, `bars: ${theme} page, not read: no navigation bar to measure`);
+  expect(found.ratio >= 3, `bars: ${theme} page, navigation keys rgb(${found.key}) on rgb(${found.background}) `
+    + `contrast ${found.ratio.toFixed(2)}:1 (at least 3:1)`);
 }
 
 // Later tickets add their rules here.
@@ -523,9 +632,13 @@ const suites = {
     }
     for (const [ringer, dnd, mode] of [["NORMAL", "off", "normal"], ["VIBRATE", "off", "vibrate"],
       ["SILENT", "off", "silent"], ["NORMAL", "priority", "dnd"]]) {
-      sh("cmd notification set_dnd off");
-      sh(`cmd audio set-ringer-mode ${ringer}`);
-      sh(`cmd notification set_dnd ${dnd}`);
+      if (ringer === "VIBRATE" && !hasVibrator()) {
+        note("R8: no vibrator on this device, so it has no vibrate mode: NOT checked");
+        continue;
+      }
+      await setDnd("off");
+      await setRinger(ringer);
+      await setDnd(dnd);
       await soon(mode, async () => (await invoke("android_ringer_mode")).mode === mode);
       const answer = await invoke("android_ringer_mode");
       expect(answer.mode === mode, `R8: ringer mode is ${mode} (got ${answer.mode})`);
@@ -534,8 +647,13 @@ const suites = {
 
   // The main button of a panel is checked by the ticket that adds the panel (TKT-06).
   async R15() {
+    const overlays = sh("cmd overlay list");
     for (const navbar of ["gestural", "threebutton"]) {
-      sh(`cmd overlay enable-exclusive --category ${NAVBAR}${navbar}`);
+      if (overlays.includes(NAVBAR + navbar)) sh(`cmd overlay enable-exclusive --category ${NAVBAR}${navbar}`);
+      else if (navbar === "gestural") {
+        note("R15: gesture navigation is not on this version");
+        continue;
+      }
       await rotate(0);
       await restart();
       await checkInsets(`R15-${navbar}-portrait`);
@@ -554,7 +672,7 @@ const suites = {
     for (const [theme, light] of [["dark", false], ["light", true], ["dark", false]]) {
       await js(`document.documentElement.dataset.theme = "${theme}"`);
       await sleep(1000);
-      const found = windowAppearance(sh("dumpsys window windows"), APP);
+      const found = windowAppearance(sh("dumpsys window windows"), APP, SDK);
       if (!found) {
         expect(false, `bars: not read, no attributes of the app window in dumpsys window`);
         break;
@@ -563,6 +681,7 @@ const suites = {
         expect(found.includes(flag) === light, `bars: ${theme} page, ${flag} is ${light ? "set" : "not set"}`);
       }
       shot(`bars-${theme}`);
+      if (SDK < 30) checkKeyContrast(theme);
     }
     await js(`document.documentElement.dataset.theme = ${JSON.stringify(was)}`);
   },
@@ -583,13 +702,12 @@ if (unknown.length) {
 
 const saved = saveSettings();
 console.log(`saved settings, restored at the end: ${JSON.stringify(saved)}`);
-let restored = false;
-function finish(code) {
-  if (!restored) {
-    restored = true;
-    restoreSettings(saved);
+let restoring;
+async function finish(code) {
+  restoring ||= restoreSettings(saved).then(() => {
     if (port) try { adb("forward", "--remove", `tcp:${port}`); } catch { /* the emulator is gone */ }
-  }
+  });
+  await restoring;
   process.exit(code);
 }
 process.on("SIGINT", () => finish(130));
@@ -599,5 +717,6 @@ setTimeout(() => { console.error("android-native-check timed out"); finish(3); }
 for (const name of names) {
   try { await runnable[name](); } catch (error) { expect(false, `${name}: ${error.message}`); }
 }
+if (notes) console.log(`${notes} check(s) not on this version`);
 if (failures.length) console.error(`${failures.length} check(s) failed`);
-finish(failures.length ? 1 : 0);
+await finish(failures.length ? 1 : 0);
