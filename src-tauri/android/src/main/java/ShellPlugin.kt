@@ -3,6 +3,7 @@ package app.zubinli.lifeledger.shell
 
 import android.app.Activity
 import android.app.NotificationManager
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Color
@@ -271,6 +272,26 @@ class ShellPlugin(activity: Activity) : Plugin(activity) {
         current.runOnUiThread {
             if (constant != null) webView()?.performHapticFeedback(constant)
             invoke.resolve(JSObject())
+        }
+    }
+
+    // Read only when the page asks (the "Paste" the user tapped): never ahead, never watched, never logged. No
+    // permission: Android 9 lets any app read; from Android 10 only the focused app gets the text (others get none);
+    // from Android 12 the system tells the user when it came from another app; Android 13's "sensitive" mark only hides
+    // the system's own preview. Plain text only: a picture or a link to a file is not opened. Cut short: an amount needs
+    // a dozen characters, and the rest of a long clipboard is none of the page's business.
+    @Command
+    fun clipboardText(invoke: Invoke) {
+        current.runOnUiThread {
+            val text = try {
+                val clipboard = current.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                // Asking what kind it is does not count as a read.
+                if (clipboard.primaryClipDescription?.hasMimeType("text/*") != true) null
+                else clipboard.primaryClip?.getItemAt(0)?.text?.toString()
+            } catch (ex: Exception) {
+                null
+            }
+            invoke.resolve(JSObject().put("text", text.orEmpty().trim().take(64)))
         }
     }
 

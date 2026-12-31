@@ -314,6 +314,7 @@ test("android test and release variants have their own ids and share one version
     "allow-android-ringer-mode",
     "allow-android-insets",
     "allow-android-system-bars",
+    "allow-android-clipboard-text",
   ]);
   const backupPlugin = await readFile(resolve(root, "src-tauri/android/src/main/java/BackupPlugin.kt"), "utf8");
   assert.match(backupPlugin, /ACTION_CREATE_DOCUMENT/);

@@ -30,6 +30,7 @@ const COMMANDS: &[&str] = &[
     "android_ringer_mode",
     "android_insets",
     "android_system_bars",
+    "android_clipboard_text",
 ];
 
 fn main() {

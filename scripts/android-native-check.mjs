@@ -1,6 +1,6 @@
 // Checks the native shell on a booted emulator that already has the app installed (debug or test-signed build,
 // its WebView open to debugging). It starts no emulator. The system settings it changes are put back at the end.
-//   node scripts/android-native-check.mjs [R7 R8 R15 bars recreate]
+//   node scripts/android-native-check.mjs [R7 R8 R15 R33 bars paste paste-panel draft recreate]
 // One change of `recreate` by itself: density, fontScale, fontWeight or colours.
 // `replaced` runs only when named, on a probe build whose manifest leaves a display size change to the system, so
 // that the Activity really is replaced.
@@ -9,13 +9,14 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { DRAFT_KEY } from "../ui/android/capture/money-draft.js";
 import { ANDROID_TEST_ID } from "./android-manifest.mjs";
 import { barContrast, missingNavbar, quickTileIcon, systemBarFrames, systemUiCentre, windowAppearance } from "./android-window-flags.mjs";
 
 const ADB = process.env.ADB || join(process.env.ANDROID_HOME || "", "platform-tools", "adb");
 const APP = process.env.APP_ID || ANDROID_TEST_ID;
 const OUT = process.env.OUT;
-const TOTAL_TIMEOUT = 20 * 60_000;
+const TOTAL_TIMEOUT = 30 * 60_000;
 const NAVBAR = "com.android.internal.systemui.navbar.";
 const DND = { 0: "off", 1: "priority", 2: "none", 3: "alarms" };
 const RINGER = { 0: "SILENT", 1: "VIBRATE", 2: "NORMAL" };
@@ -38,7 +39,7 @@ const note = message => {
 const SDK = Number(sh("getprop ro.build.version.sdk"));
 
 let port;
-async function js(expression) {
+async function js(expression, userGesture = false) {
   const pid = sh(`pidof ${APP}`).split(" ")[0];
   if (port) adb("forward", "--remove", `tcp:${port}`);
   port = adb("forward", "tcp:0", `localabstract:webview_devtools_remote_${pid}`).toString().trim();
@@ -51,7 +52,7 @@ async function js(expression) {
       socket.onerror = () => reject(new Error("debug socket failed"));
       socket.onclose = () => reject(new Error("page closed"));
       socket.onopen = () => socket.send(JSON.stringify({
-        id: 1, method: "Runtime.evaluate", params: { expression, returnByValue: true, awaitPromise: true },
+        id: 1, method: "Runtime.evaluate", params: { expression, returnByValue: true, awaitPromise: true, userGesture },
       }));
       socket.onmessage = event => {
         const data = JSON.parse(event.data);
@@ -286,31 +287,53 @@ async function checkInsets(label) {
 const noteField = `document.querySelector("#homeDayNote")`;
 const keyboardShown = () => /mInputShown=true/.test(sh("dumpsys input_method"));
 
-// Taps the note field into focus and returns the page as it was just before.
-async function openKeyboard() {
-  // Put the field low on the screen, where the keyboard will be, but clear of a bar at the bottom edge.
-  await js(`scrollBy({ top: ${noteField}.getBoundingClientRect().top - innerHeight * 0.65, behavior: "instant" })`);
-  await steady(() => js(`${noteField}.getBoundingClientRect().top`));
-  const before = await js(`(() => { const r = ${noteField}.getBoundingClientRect();
-    return { height: innerHeight, ratio: devicePixelRatio, x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-  sh(`input tap ${Math.round(before.x * before.ratio)} ${Math.round(before.y * before.ratio)}`);
+// The middle of the element an expression finds, in screen pixels (the page is edge to edge).
+const find = selector => `document.querySelector(${JSON.stringify(selector)})`;
+async function centre(element) {
+  await until(element, () => js(`!!(${element})`), 10_000);
+  await steady(() => js(`(${element}).getBoundingClientRect().top`));
+  return js(`(() => { const r = (${element}).getBoundingClientRect();
+    return [r.left + r.width / 2, r.top + r.height / 2].map(value => Math.round(value * devicePixelRatio)); })()`);
+}
+const tap = async element => sh(`input tap ${(await centre(element)).join(" ")}`);
+
+// Whether an element can be seen and tapped: inside the page less the bars named, and on top at its middle.
+const inView = (element, { top = 0, bottom = 0, left = 0, right = 0 } = {}) => js(`(() => { const node = ${element};
+  if (!node) return { ok: false, missing: true };
+  const r = node.getBoundingClientRect();
+  return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, height: innerHeight, width: innerWidth,
+    ok: r.height > 0 && r.top >= ${top} - 1 && r.bottom <= innerHeight - ${bottom} + 1
+      && r.left >= ${left} - 1 && r.right <= innerWidth - ${right} + 1
+      && node.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) }; })()`);
+
+// Taps a field into focus and returns the page as it was just before.
+async function openKeyboard(field = noteField) {
+  // Today's note is put low on the screen, where the keyboard will be, but clear of a bar at the bottom edge.
+  await js(field === noteField ? `scrollBy({ top: ${field}.getBoundingClientRect().top - innerHeight * 0.65, behavior: "instant" })`
+    : `(${field}).scrollIntoView({ block: "nearest" })`);
+  await steady(() => js(`(${field}).getBoundingClientRect().top`));
+  const before = await js("({ height: innerHeight })");
+  await tap(field);
   await until("the keyboard", keyboardShown, 15_000);
   await soon("the page to shrink", async () => await js("innerHeight") < before.height);
-  await steady(() => js(`[innerHeight, ${noteField}.getBoundingClientRect().top]`));
+  await steady(() => js(`[innerHeight, (${field}).getBoundingClientRect().top]`));
   return before;
 }
 
-async function checkKeyboard(label) {
-  const before = await openKeyboard();
+// button: another element that has to stay in sight with the keyboard up.
+async function checkKeyboard(label, field = noteField, button) {
+  const before = await openKeyboard(field);
   const { keyboard } = await invoke("android_insets");
-  const after = await js(`(() => { const field = ${noteField}, r = field.getBoundingClientRect();
-    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-    return { height: innerHeight, top: r.top, bottom: r.bottom, focused: document.activeElement === field, hit: hit === field }; })()`);
-  expect(after.focused && keyboard > 0, `${label}: the field has focus and the keyboard is ${keyboard} high`);
+  const after = await inView(field);
+  const focused = await js(`document.activeElement === (${field})`);
+  expect(focused && keyboard > 0, `${label}: the field has focus and the keyboard is ${keyboard} high`);
   expect(near(after.height, before.height - keyboard),
     `${label}: the page shrank once by the keyboard (${before.height} -> ${after.height})`);
-  expect(after.top >= 0 && after.bottom <= after.height && after.hit,
-    `${label}: the field is visible and uncovered (${after.top}..${after.bottom} of ${after.height})`);
+  expect(after.ok, `${label}: the field is visible and uncovered (${after.top}..${after.bottom} of ${after.height})`);
+  if (button) {
+    const seen = await inView(button);
+    expect(seen.ok, `${label}: the main key stays in sight above the keyboard (${seen.top}..${seen.bottom} of ${seen.height})`);
+  }
   shot(`${label}-keyboard`);
   sh("input keyevent 4"); // hides the keyboard only
   await until("the keyboard to hide", () => !keyboardShown(), 15_000);
@@ -318,10 +341,36 @@ async function checkKeyboard(label) {
   expect(near(await js("innerHeight"), before.height), `${label}: the page is full height again`);
 }
 
-// Back (R7). Layers: the category picker, the Money sheet, and "not on Today".
+// The capture panel (TKT-06).
+const PANEL = ".ll-money-sheet";
+const PICKER = ".ll-picker-sheet";
+const PANEL_NOTE = find(`${PANEL} .ll-money-note input`);
+const MAIN_KEY = find(`${PANEL} .kit-key-confirm`);
+const amountShown = () => js(`document.querySelector("${PANEL} .ll-money-number")?.textContent.replace(",", ".") ?? null`);
+// A calculator key by its face; "." is "," in German.
+const keyFor = face => `[...document.querySelectorAll("${PANEL} .ll-money-keys [data-kit=key]")]
+  .find(key => ${face === "." ? "/^[.,]$/" : `/^${face}$/`}.test(key.textContent.trim()))`;
+const typeKeys = async faces => {
+  for (const face of faces) {
+    await js(`(${keyFor(face)}).click()`);
+    await sleep(100);
+  }
+};
+
+// The "+" of the bottom bar, over whatever page is shown. A draft left by an earlier check is dropped first.
+async function openPanel({ keepDraft = false } = {}) {
+  if (!keepDraft) await js(`localStorage.removeItem(${JSON.stringify(DRAFT_KEY)})`);
+  await click(".ll-android-nav [data-kit=add]");
+  await until("the capture panel", () => js(`!!document.querySelector("${PANEL}")`), 10_000);
+  await js(`document.querySelector("${PANEL} .ll-segmented [data-key=money]")?.click()`);
+  await until("the money form", () => js(`!!document.querySelector("${PANEL} .ll-money-keys")`), 10_000);
+  await steady(() => js(`document.querySelector("${PANEL}").getBoundingClientRect().top`));
+}
+
+// Back (R7). Layers: the category list, the capture panel, and "not on Today".
 const BACK = "input keyevent 4";
-const layersOpen = () => js(`[!!document.querySelector("#moneyPickerPanel:not([hidden])"),
-  !!document.querySelector("#moneySheetRoot.money-open"), document.body.dataset.activeView !== "today"].filter(Boolean).length`);
+const layersOpen = () => js(`[!!document.querySelector("${PICKER}"), !!document.querySelector("${PANEL}"),
+  document.body.dataset.activeView !== "today"].filter(Boolean).length`);
 const inFront = () => (sh("dumpsys activity activities").match(/ResumedActivity[=:][^\n]*? ([\w.]+)\//)?.[1] ?? "") === APP;
 const pid = () => sh(`pidof ${APP} || true`);
 const click = async selector => {
@@ -339,12 +388,16 @@ async function pressBack(left) {
   return layersOpen();
 }
 
-// The steps of #107: the old Money sheet, then its category chooser. Opened from script, so nothing is touched.
+const MONEY_TAB = ".ll-android-nav .kit-tab:nth-child(2)";
+
+// The steps of #107 on the capture panel: the Money page, the panel, its category list. Opened from script, so
+// nothing is touched.
 async function openMoneyLayers() {
-  await click(".ll-android-nav .kit-tab:nth-child(2)");
-  await click("#ledgerView [data-money-add]");
-  await click("#moneySheetRoot [data-picker-btn]");
-  await sleep(500); // the chooser focuses its search field
+  await click(MONEY_TAB);
+  await openPanel();
+  await click(`${PANEL} .ll-money-category`);
+  await until("the category list", () => js(`!!document.querySelector("${PICKER} [data-kit=row]")`), 10_000);
+  await steady(bounds);
   if (keyboardShown()) await hideKeyboard(); // checked on its own below
   expect(await layersOpen() === 3, `R7: three layers are open (${await layersOpen()})`);
 }
@@ -391,19 +444,16 @@ async function backInARow(label, command) {
 
 async function backWithKeyboard() {
   await restart();
-  await click(".ll-android-nav .kit-tab:nth-child(2)");
-  await click("#ledgerView [data-money-add]");
-  if (!keyboardShown()) {
-    const at = await js(`(() => { const r = document.querySelector('#moneySheetRoot input[name="amount"]').getBoundingClientRect();
-      return { x: (r.left + r.width / 2) * devicePixelRatio, y: (r.top + r.height / 2) * devicePixelRatio }; })()`);
-    sh(`input tap ${Math.round(at.x)} ${Math.round(at.y)}`);
-  }
+  await click(MONEY_TAB);
+  await openPanel();
+  await tap(PANEL_NOTE);
   await until("the keyboard", keyboardShown, 15_000);
   await steady(bounds);
   const before = await layersOpen();
   await hideKeyboard();
   await sleep(500);
-  expect(!keyboardShown() && await layersOpen() === before, "R7: the first press only hides the keyboard");
+  expect(!keyboardShown() && await layersOpen() === before && before === 2,
+    `R7: the first press only hides the keyboard (${await layersOpen()} layers, ${before} before)`);
 }
 
 async function backAfterReload() {
@@ -439,10 +489,9 @@ async function checkHapticRecords(types) {
   expect(after > before, `R8: the system recorded the app's haptics (${before} -> ${after} mentions)`);
 }
 
-// Settings changed while the app is in the background, with the Money sheet open and an amount typed. The sheet and
-// the amount must still be there, Back must still close one layer per press, and the page must look as it would
-// after a cold start with the same settings.
-const amount = `document.querySelector('#moneySheetRoot.money-open input[name="amount"]')`;
+// Settings changed while the app is in the background, with the capture panel open and an amount typed on its keys.
+// The panel and the amount must still be there, Back must still close one layer per press, and the page must look as
+// it would after a cold start with the same settings.
 // What shows that the system's look did change: its accent colour, or before Android 12, which has none, its
 // configuration.
 const accent = () => sh(SDK >= 31 ? "cmd overlay lookup android android:color/system_accent1_500" : "am get-config");
@@ -461,12 +510,13 @@ const CHANGES = {
   })}'`),
 };
 
-async function openMoneySheet() {
-  await click(".ll-android-nav .kit-tab:nth-child(2)");
-  await click("#ledgerView [data-money-add]");
-  await js(`${amount}.value = "12.34"; window.llSamePage = true`);
-  await sleep(500); // the sheet focuses its amount field
-  if (keyboardShown()) await hideKeyboard();
+async function openTypedPanel() {
+  await click(MONEY_TAB);
+  await openPanel();
+  await typeKeys("12.34");
+  await js("window.llSamePage = true");
+  const typed = await amountShown();
+  expect(typed === "12.34", `the panel shows the amount typed on its keys (${typed})`);
 }
 
 // A fixed line of text as the page draws it now.
@@ -497,7 +547,7 @@ const pageSize = () => js("({ pageWidth: innerWidth, pageHeight: innerHeight })"
 async function checkChange(name, saved) {
   await restart();
   const before = { ...await look(), ...await pageSize() };
-  await openMoneySheet();
+  await openTypedPanel();
   const process = pid();
   const colour = name === "colours" && accent();
   await away(() => sh(CHANGES[name]()), colour && (() => accent() !== colour));
@@ -506,16 +556,17 @@ async function checkChange(name, saved) {
   expect(pid() === process, `${name}: the same process`);
   const samePage = await js("window.llSamePage === true");
   expect(samePage, `${name}: the page was not reloaded`);
-  expect(await js(`${amount}?.value === "12.34"`), `${name}: the sheet and the typed amount are still there`);
-  if (!samePage) await openMoneySheet(); // Back has to work on the new page too
+  const kept = await amountShown();
+  expect(kept === "12.34", `${name}: the panel and the typed amount are still there (${kept})`);
+  if (!samePage) await openTypedPanel(); // Back has to work on the new page too
   if (keyboardShown()) await hideKeyboard();
+  // Read before the keyboard check: opening the keyboard resizes the page and would hide a stale size.
+  Object.assign(changed, await pageSize());
+  await checkKeyboard(name, PANEL_NOTE, MAIN_KEY);
   for (const left of [1, 0]) {
     const open = await pressBack(left);
     expect(inFront() && pid() === process && open === left, `${name}: one press closes one layer (${open} left, want ${left})`);
   }
-  // Read before the keyboard check: opening the keyboard resizes the page and would hide a stale size.
-  Object.assign(changed, await pageSize());
-  await checkKeyboard(name);
   await checkInsets(name);
 
   if (name === "fontScale") {
@@ -593,7 +644,7 @@ async function checkReplaced() {
     expect(inFront() && pid() === process, `replaced: in front, pid ${process} -> ${pid()}`);
     await checkKeyboard("replaced");
     await checkInsets("replaced");
-    await openMoneySheet();
+    await openTypedPanel();
     for (const left of [1, 0]) {
       const open = await pressBack(left);
       expect(inFront() && pid() === process && open === left, `replaced: one press closes one layer (${open} left, want ${left})`);
@@ -613,6 +664,141 @@ function checkKeyContrast(theme) {
   if (!found) return expect(false, `bars: ${theme} page, not read: no navigation bar to measure`);
   expect(found.ratio >= 3, `bars: ${theme} page, navigation keys rgb(${found.key}) on rgb(${found.background}) `
     + `contrast ${found.ratio.toFixed(2)}:1 (at least 3:1)`);
+}
+
+// adb cannot fill the clipboard on Android 9, 13 or 15, so the app's page copies: the text goes through the system's
+// clipboard and comes back through the plugin.
+const copy = text => js(`(() => { document.addEventListener("copy", event => {
+  event.clipboardData.setData("text/plain", ${JSON.stringify(text)}); event.preventDefault(); }, { once: true });
+  return document.execCommand("copy"); })()`, true);
+const pasted = async () => (await invoke("android_clipboard_text")).text;
+
+// The user's way (TKT-06): open the panel, long-press the amount, tap "Paste", read the amount.
+async function checkPastePanel() {
+  await restart();
+  expect(await copy("12.34"), "paste-panel: the page copied");
+  await openPanel();
+  const at = await centre(find(`${PANEL} .ll-money-amount-button`));
+  sh(`input swipe ${at.join(" ")} ${at.join(" ")} 900`);
+  await tap(find(`${PANEL} .ll-money-paste`));
+  await soon("the amount", async () => await amountShown() === "12.34");
+  const got = await amountShown();
+  expect(got === "12.34", `paste-panel: the amount shows what was copied (${got})`);
+  shot("paste-panel");
+}
+
+// R33: one calculator key on the real panel reaches the native side as exactly one haptic. The page's bridge is
+// wrapped (Tauri's core object is frozen, the object holding it is not) and a call counts once the plugin answered.
+async function checkPanelHaptic() {
+  await restart();
+  await openPanel();
+  const key = await centre(keyFor("5"));
+  await js(`(() => { const core = window.__TAURI__.core; window.llHaptics = [];
+    window.__TAURI__.core = { ...core, llWrapped: true, invoke: (command, args, options) => {
+      const answer = core.invoke(command, args, options);
+      if (command === "android_haptic") answer.then(() => window.llHaptics.push(args.kind), () => window.llHaptics.push("failed " + args.kind));
+      return answer;
+    } }; })()`);
+  expect(await js("window.__TAURI__.core.llWrapped === true"), "R33: the page's native calls are being counted");
+  sh(`input tap ${key.join(" ")}`);
+  await soon("the haptic", () => js("window.llHaptics.length > 0"));
+  await sleep(700); // a second one would follow
+  const calls = await js("window.llHaptics");
+  expect(await amountShown() === "5", `R33: the key was pressed (${await amountShown()})`);
+  expect(calls.length === 1 && calls[0] === "KEYBOARD_TAP", `R33: one key, exactly one haptic (${JSON.stringify(calls)})`);
+}
+
+// J9-S3: typed, not submitted, then killed. Each kill time on its own, reported as it comes: Chromium writes
+// localStorage to disk on its own schedule.
+async function checkDraftKill() {
+  const records = () => js("LifeLedgerData.read().ledger?.transactions.length ?? 0");
+  for (const [when, pause] of [["at once", ""], ["after 300ms", "sleep 0.3; "], ["after 2s", "sleep 2; "]]) {
+    await restart();
+    const before = await records();
+    await openPanel();
+    const note = `draft${when.replace(/\W/g, "")}`;
+    await tap(PANEL_NOTE);
+    await until("the keyboard", keyboardShown, 15_000);
+    await steady(bounds);
+    sh(`input text ${note}`);
+    await soon("the note", () => js(`(${PANEL_NOTE}).value === ${JSON.stringify(note)}`));
+    expect(await js(`(${PANEL_NOTE}).value === ${JSON.stringify(note)}`), `draft ${when}: the note was typed`);
+    await hideKeyboard();
+    const [four, five] = [await centre(keyFor("4")), await centre(keyFor("5"))];
+    // One shell command, so nothing of this script's comes between the last key and the kill.
+    sh(`input tap ${four.join(" ")}; input tap ${five.join(" ")}; ${pause}am force-stop ${APP}`);
+    sh(`am start -W -n ${APP}/.MainActivity`);
+    await ready();
+    const after = await records();
+    expect(after === before, `draft ${when}: no record was added (${before} -> ${after})`);
+    await openPanel({ keepDraft: true });
+    const amount = await amountShown(), kept = await js(`(${PANEL_NOTE})?.value ?? null`);
+    expect(amount === "45", `draft ${when}: the amount survived the kill (${amount})`);
+    expect(kept === note, `draft ${when}: the note survived the kill (${JSON.stringify(kept)})`);
+    shot(`draft-${when.replace(/\W/g, "")}`);
+  }
+}
+
+// What the system itself says is taken by its bars, as edges of the page.
+async function barEdges() {
+  const { status, navigation } = await systemBars();
+  const edges = { top: status.height, bottom: 0, left: 0, right: 0 };
+  if (navigation.width > navigation.height) edges.bottom = navigation.height;
+  else edges[navigation.left > 0 ? "right" : "left"] = navigation.width;
+  return edges;
+}
+
+// AC-20: every category of the open list can be scrolled to and tapped. Only the list's own scroll box is moved,
+// never the page, so a row no finger could reach stays unreachable.
+async function checkCategoryList(label) {
+  await click(`${PANEL} .ll-money-category`);
+  const rows = `document.querySelectorAll("${PICKER} [data-kit=row]")`;
+  await until("the category list", () => js(`${rows}.length > 0`), 10_000);
+  await steady(() => js(`${rows}[0].getBoundingClientRect().top`));
+  const box = row => `(() => { let node = (${row}).parentElement;
+    while (node && !(node.scrollHeight > node.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(node).overflowY))) node = node.parentElement;
+    return node; })()`;
+  const reveal = row => js(`(() => { const row = ${row}, list = ${box(row)}; if (list)
+    list.scrollTop += row.getBoundingClientRect().top - list.getBoundingClientRect().top - (list.clientHeight - row.offsetHeight) / 2; })()`);
+  const edges = await barEdges();
+  const count = await js(`${rows}.length`);
+  const unreachable = [];
+  for (let i = 0; i < count; i++) {
+    await reveal(`${rows}[${i}]`);
+    if (!(await inView(`${rows}[${i}]`, edges)).ok) unreachable.push(await js(`${rows}[${i}].textContent`));
+  }
+  expect(count > 0 && !unreachable.length, `${label}: all ${count} categories can be reached (not: ${unreachable.join(", ") || "none"})`);
+  // A finger has to be able to scroll it too.
+  const list = box(`${rows}[0]`);
+  if (await js(`!!${list}`)) {
+    await js(`${list}.scrollTop = 0`);
+    const [x, from, to] = await js(`(() => { const r = ${list}.getBoundingClientRect();
+      return [r.left + r.width / 2, r.top + r.height * 0.8, r.top + r.height * 0.3].map(value => Math.round(value * devicePixelRatio)); })()`);
+    sh(`input swipe ${x} ${from} ${x} ${to} 300`);
+    await soon("the list to scroll", () => js(`${list}.scrollTop > 0`));
+    expect(await js(`${list}.scrollTop > 0`), `${label}: a swipe scrolls the list`);
+  }
+  const last = `${rows}[${count - 1}]`;
+  await reveal(last);
+  const name = await js(`${last}.querySelector(".kit-row-title").textContent`);
+  shot(`${label}-categories`);
+  await tap(last);
+  await soon("the list to close", () => js(`!document.querySelector("${PICKER}")`));
+  const chosen = await js(`document.querySelector("${PANEL} .ll-money-category").textContent`);
+  expect(chosen.includes(name), `${label}: tapping the last one picks it (${name}: ${chosen})`);
+}
+
+// AC-14 on the panel: its main key clear of the system bars; with the keyboard up the note and the key both in sight
+// (upright); on its side every category reachable (AC-20).
+async function checkPanel(label, upright) {
+  await click(MONEY_TAB);
+  await openPanel();
+  const key = await inView(MAIN_KEY, await barEdges());
+  expect(key.ok, `${label}: the panel's main key is clear of the system bars (${key.left}..${key.right} x ${key.top}..${key.bottom} of ${key.width}x${key.height})`);
+  shot(`${label}-panel`);
+  if (upright) await checkKeyboard(`${label}-panel`, PANEL_NOTE, MAIN_KEY);
+  else await checkCategoryList(label);
+  for (const left of [1, 0]) await pressBack(left);
 }
 
 // Later tickets add their rules here.
@@ -650,7 +836,6 @@ const suites = {
     }
   },
 
-  // The main button of a panel is checked by the ticket that adds the panel (TKT-06).
   async R15() {
     const overlays = sh("cmd overlay list");
     for (const navbar of ["gestural", "threebutton"]) {
@@ -667,10 +852,30 @@ const suites = {
       await restart();
       await checkInsets(`R15-${navbar}-portrait`);
       await checkKeyboard(`R15-${navbar}`);
+      await checkPanel(`R15-${navbar}-portrait`, true);
       await rotate(1); // no restart: the change has to be pushed
       await checkInsets(`R15-${navbar}-landscape`);
+      await checkPanel(`R15-${navbar}-landscape`, false);
       await rotate(0);
     }
+  },
+
+  R33: checkPanelHaptic,
+  "paste-panel": checkPastePanel,
+  draft: checkDraftKill,
+
+  async paste() {
+    await restart();
+    note("paste: a text copied by another app is NOT checked (adb cannot fill the clipboard): the app copies it itself");
+    for (const [what, text, want] of [["a text", "12.34", "12.34"], ["a long text, cut to 64", "9".repeat(100), "9".repeat(64)]]) {
+      expect(await copy(text), `paste: the page copied ${what}`);
+      const got = await pasted();
+      expect(got === want, `paste: ${what} comes back (${JSON.stringify(got)})`);
+    }
+    await copy("");
+    const empty = await pasted();
+    if (empty === "") expect(true, "paste: an empty clipboard is an empty string");
+    else note(`paste: the clipboard could not be emptied (${JSON.stringify(empty.slice(0, 16))}), so the empty case is NOT checked`);
   },
 
   // The page's theme is set from script, both ways, whatever the system's is. The window dump names the light
