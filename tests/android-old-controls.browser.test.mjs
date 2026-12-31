@@ -43,6 +43,13 @@ async function notWorse(page, selector) {
 }
 
 const skip = !hasPlaywright;
+const addEntry = () => window.LifeLedgerData.update(data => {
+  const core = window.LifeLedgerLedger;
+  const ledger = core.normalize(data.ledger || core.emptyLedger(), { lang: "zh" });
+  const category = ledger.categories.find(item => item.kind === "expense" && !item.isGroup);
+  const today = new Date().toLocaleDateString("sv-SE");
+  data.ledger = core.addTransaction(ledger, { accountId: ledger.accounts[0].id, categoryId: category.id, amountMinor: -100, date: today, note: "placeholder" }).ledger;
+});
 test("light: the old secondary buttons, settings rows and backup tabs keep their shape", { skip }, () => onAndroid(async page => {
   await openTab(page, "ledger");
   await notWorse(page, "#ledgerView .secondary-button:not([aria-pressed=true])");
@@ -55,7 +62,10 @@ test("light: the old secondary buttons, settings rows and backup tabs keep their
 test("dark: the old form fields keep their outline", { skip }, () => onAndroid(async page => {
   await openTab(page, "ledger");
   await notWorse(page, "#ledgerView :is(.money-input, .money-select)");
-  await page.click("#ledgerView [data-money-add]");
+  await page.evaluate(addEntry); // the entry sheet itself is replaced on Android; editing still uses the old form
+  await openTab(page, "today"); // the Money page repaints when it is opened
+  await openTab(page, "ledger");
+  await page.locator("#ledgerView [data-tx-row]").first().click();
   await page.locator("#moneySheetRoot .money-picker-btn").waitFor();
   await page.evaluate(() => document.activeElement?.blur());
   await notWorse(page, "#moneySheetRoot :is(input:not([type=checkbox]), select, .money-picker-btn)");

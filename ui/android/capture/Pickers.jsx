@@ -43,11 +43,11 @@ function CategoryList({ t, categories, kind, recentIds, name, value, onPick }) {
     items: section.items.map(category => ({ id: category.id, label: name(category) })),
   }));
   return (
-    <>
+    <div data-money-categories="">
       <input className="ll-picker-search" type="search" autoComplete="off" enterKeyHint="search" aria-label={t.search} placeholder={t.search}
         value={query} onChange={event => setQuery(event.target.value)} />
       {groups.length ? <OptionList groups={groups} value={value} onPick={onPick} /> : <p className="ll-picker-none">{t.noMatch}</p>}
-    </>
+    </div>
   );
 }
 

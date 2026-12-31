@@ -82,10 +82,10 @@ test("R2: an existing user keeps every kept key through the four tabs and one ne
   const splash = await media(page);
   assert.deepEqual(splash.map(row => row.bytes), [[1, 2, 3, 12], [1, 2, 3, 12]]);
   for (const tab of [1, 2, 3, 0]) await page.locator(".ll-android-nav .kit-tab").nth(tab).click();
-  // The old quick entry, which "+" opens.
   await page.locator(".ll-android-nav .kit-add").click();
-  await page.locator(".money-sheet input[name=amount]").fill("12");
-  await page.locator(".money-sheet input[name=amount]").press("Enter");
+  await page.locator(".ll-money-sheet").waitFor();
+  await page.keyboard.type("12");
+  await page.keyboard.press("Enter");
   await page.waitForFunction(() => window.LifeLedgerData.read().ledger?.transactions.length === 1);
   await page.evaluate(() => window.LifeLedgerStateStore.flush());
   const before = JSON.parse(OLD), stored = await record(page);

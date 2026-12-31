@@ -157,10 +157,10 @@ test("a draft comes back with its date and id, and a blank form leaves none", ()
   const storage = memory();
   const blank = blankValue(ledger, "2026-11-24");
   const value = { ...blank, expression: "23", note: "Notiz", categoryId: idOf(ledger, "dining"), catTouched: true };
-  assert.equal(writeDraft(storage, value, "r1", blank), true);
+  assert.equal(writeDraft(value, "r1", blank, storage), true);
   assert.deepEqual(Object.keys(JSON.parse(storage.getItem(DRAFT_KEY))), ["date", "recordId", "base", "values"]);
   assert.deepEqual(reopen(storage, ledger), { value, recordId: "r1", restored: true });
-  writeDraft(storage, blank, "r1", blank);
+  writeDraft({ ...blank, date: TODAY, kindTouched: true }, "r1", blank, storage);
   assert.equal(storage.getItem(DRAFT_KEY), null);
   assert.deepEqual(reopen(storage, ledger), { value: blankValue(ledger, TODAY), recordId: "new", restored: false });
 });
@@ -168,7 +168,7 @@ test("a draft comes back with its date and id, and a blank form leaves none", ()
 test("a draft whose entry is saved is dropped, unless its submit has not reported yet", () => {
   const ledger = fresh();
   const storage = memory();
-  writeDraft(storage, typed(ledger, {}), "r1", blankValue(ledger, TODAY));
+  writeDraft(typed(ledger, {}), "r1", blankValue(ledger, TODAY), storage);
   ledger.transactions = [{ id: "r1" }];
   assert.deepEqual([reopen(storage, ledger).recordId, reopen(storage, ledger).value.expression], ["new", ""]);
   assert.deepEqual([reopen(storage, ledger, { pending: true }).recordId, reopen(storage, ledger, { pending: true }).value.expression], ["r1", "12.50"]);
@@ -186,7 +186,7 @@ test("a broken or outdated draft never brings in values that cannot exist", () =
   } }));
   assert.deepEqual(reopen(storage, ledger).value, blankValue(ledger, TODAY));
   const full = { setItem: () => { throw new Error("quota"); }, removeItem: () => {} };
-  assert.equal(writeDraft(full, typed(ledger, {}), "r1", blankValue(ledger, TODAY)), false);
+  assert.equal(writeDraft(typed(ledger, {}), "r1", blankValue(ledger, TODAY), full), false);
 });
 
 test("a restored expression is cut to the currency, so what is shown is what gets booked", () => {

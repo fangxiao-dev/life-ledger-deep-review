@@ -11,7 +11,7 @@ const CHECK = "M5 13l4 4L19 7";
 
 export function CalcKeypad({ value, onChange, currency, decimal = ".", labels, confirm, isDisabled }) {
   const key = (code, face = code, more = {}) => (
-    <Key key={code} isDisabled={isDisabled} onPress={() => onChange(pressKey(value, code, currency))} {...more}>{face}</Key>
+    <Key key={code} data-money-key={code} isDisabled={isDisabled} onPress={() => onChange(pressKey(value, code, currency))} {...more}>{face}</Key>
   );
   const op = (code, face, label) => key(code, face, { variant: "op", label });
   return (
@@ -25,7 +25,7 @@ export function CalcKeypad({ value, onChange, currency, decimal = ".", labels, c
       {key(".", decimal, { isDisabled: isDisabled || !currencyDecimals(currency) })}
       {key("0")}
       {key("00", <span className="ll-key-sub">00</span>)}
-      <Key variant="confirm" isDisabled={confirm.isDisabled} onPress={confirm.onPress}>{icon(CHECK)}<span>{confirm.label}</span></Key>
+      <Key variant="confirm" data-money-save="" isDisabled={confirm.isDisabled} onPress={confirm.onPress}>{icon(CHECK)}<span>{confirm.label}</span></Key>
     </div>
   );
 }

@@ -3,7 +3,7 @@ import React, { useSyncExternalStore } from "react";
 import { TabBar } from "../kit/TabBar.jsx";
 import { shell } from "../shell-store.js";
 import { switchToView } from "../boot.js";
-import { focusQuickEntry } from "../ledger-ui.jsx";
+import { openCapture } from "../capture-entry.js";
 import { goToToday } from "../page-events.js";
 import { openSettingsDialog } from "../profile-settings.js";
 import { languageText } from "../i18n.js";
@@ -18,10 +18,9 @@ const TABS = {
   habits: { label: ["习惯", "Habits", "Routine"], icon: stroke(<><rect x="4" y="4" width="16" height="16" rx="4" /><path d="M8.5 12.2l2.4 2.4 4.8-5.2" /></>) },
 };
 
-// Until the capture sheet exists (TKT-06), "+" opens the old quick entry, as the "M" shortcut does.
+// The capture panel over whatever page is shown. The "+" button itself sends the haptic (ui/kit/AddButton.jsx).
 function addEntry() {
-  switchToView("ledger");
-  requestAnimationFrame(() => requestAnimationFrame(() => focusQuickEntry()));
+  openCapture("money", { behind: true }); // TKT-31 changes this to "mood", the spec's default section, once that has its content.
 }
 
 const useShell = () => useSyncExternalStore(shell.subscribe, shell.getSnapshot);

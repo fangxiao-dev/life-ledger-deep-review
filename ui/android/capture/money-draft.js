@@ -1,7 +1,17 @@
-// The money form's unsent input (contract capture-draft), kept on the device. Pure: the caller passes the storage.
+// The money form's unsent input (contract capture-draft). Every read and write of it is here, so that the place it is
+// kept can be changed in one file. localStorage for now; the storage argument is for tests.
 import { fitExpression } from "../../../core/money-expression.js";
 
 export const DRAFT_KEY = "life-ledger-android-draft-money";
+const device = () => globalThis.localStorage;
+
+export function readDraft(storage = device()) {
+  try { return storage.getItem(DRAFT_KEY); } catch { return null; }
+}
+
+export function clearDraft(storage = device()) {
+  try { storage.removeItem(DRAFT_KEY); } catch { /* a saved entry's draft is dropped when it is next opened */ }
+}
 
 export function blankValue(ledger, today) {
   return {
@@ -42,10 +52,11 @@ export function openDraft(raw, { ledger, today, newId, pending = false }) {
   return { value: restore({ ...draft.values, date: draft.date }, ledger, blank), recordId: draft.recordId, restored: true };
 }
 
-/** Writes the draft, or removes it once the form is blank again. False when the device could not store it. */
-export function writeDraft(storage, value, recordId, blank) {
+/** Writes the draft, or removes it once nothing is written in the form. False when the device could not store it. */
+export function writeDraft(value, recordId, blank, storage = device()) {
   try {
-    if (Object.keys(blank).every(key => value[key] === blank[key])) storage.removeItem(DRAFT_KEY);
+    // A date or a side alone is nothing written.
+    if (Object.keys(blank).every(key => key === "date" || key === "kindTouched" || value[key] === blank[key])) storage.removeItem(DRAFT_KEY);
     else {
       const { date, ...values } = value;
       storage.setItem(DRAFT_KEY, JSON.stringify({ date, recordId, base: null, values }));

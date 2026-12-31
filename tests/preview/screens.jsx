@@ -19,7 +19,7 @@ const STATES = {
   norate: { value: { expression: "12.34", currency: "CHF" }, error: "rate" },
   longnote: { value: { expression: "1234567.89", categorySlug: "other", longNote: true } },
   error: { value: { expression: "5-7" }, error: "amount" },
-  saving: { value: { expression: "12.34", categorySlug: "dining", note: true }, saving: true },
+  saving: { value: { expression: "12.34", categorySlug: "dining", note: true }, saving: "slow" },
   draft: { value: { expression: "12.34", date: "2026-11-24", note: true }, draftRestored: true },
   income: { value: { expression: "1234", kind: "income", categorySlug: "salary" } },
   extras: { value: { expression: "12.34", currency: "USD", rate: "0.91", categorySlug: "dining", catTouched: true, note: true }, accounts: 2 },
@@ -69,6 +69,7 @@ function CapturePreview({ t }) {
       <Pill onPress={() => setOpen(true)}>{t.openSheet}</Pill>
       <CaptureSheet open={open} onOpenChange={setOpen} segment={segment} onSegment={setSegment} onFocusTimer={() => setOpen(false)} lang={lang}
         value={value} onChange={next => { setError(""); setValue(next); }} onSubmit={submit} onError={setError} today={TODAY}
+        readClipboard={() => Promise.resolve("12,50")}
         categories={categories} recentIds={recentIds} accounts={accounts} currencies={["EUR", "CNY", "USD", "GBP", "CHF", "JPY"]} baseCurrency="EUR"
         rate={value.currency === "USD" ? { rate: 0.92, rateDate: "2026-11-24", source: "estimate" } : null}
         learnKey={globalThis.LifeLedgerLedger.merchantKey(value.note)} error={error} saving={preset.saving}

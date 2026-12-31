@@ -9,6 +9,8 @@ export const moneyText = {
     learn: (key, name) => `以后「${key}」都归为 ${name}`, prevMonth: "上个月", nextMonth: "下个月",
     error: { amount: "请输入大于 0 的金额。", date: "日期不能晚于今天。", category: "请选择类别。", rate: "没有汇率，请手动填写汇率。", save: "没有存上，内容还在，请重试。" },
     segments: { mood: "心情与习惯", money: "记一笔 €", focus: "专注计时" }, segmentLabel: "记录类型",
+    amount: "金额", paste: "粘贴", pasteHint: "长按可以粘贴金额", saved: "已记一笔", draftFailed: "草稿没能存下，关闭前请先记完。",
+    moodHint: "心情和习惯请先在今日页记录。", openMood: "去今日页记心情",
   },
   en: {
     locale: "en", title: "Add entry", close: "Close", kind: "Type", expense: "Expense", income: "Income", expression: "Sum",
@@ -19,6 +21,8 @@ export const moneyText = {
     learn: (key, name) => `Always use ${name} for “${key}”`, prevMonth: "Previous month", nextMonth: "Next month",
     error: { amount: "Enter an amount above 0.", date: "The date can't be after today.", category: "Pick a category.", rate: "No rate. Enter one.", save: "Not saved. Your input is kept; try again." },
     segments: { mood: "Mood & habits", money: "Entry €", focus: "Focus" }, segmentLabel: "What to record",
+    amount: "Amount", paste: "Paste", pasteHint: "Long press to paste an amount", saved: "Entry saved", draftFailed: "The draft could not be kept. Finish the entry before closing.",
+    moodHint: "Record mood and habits on Today for now.", openMood: "Open today's mood",
   },
   de: {
     locale: "de", title: "Neuer Eintrag", close: "Schließen", kind: "Art", expense: "Ausgabe", income: "Einnahme", expression: "Rechnung",
@@ -29,5 +33,7 @@ export const moneyText = {
     learn: (key, name) => `„${key}“ immer als ${name}`, prevMonth: "Vormonat", nextMonth: "Nächster Monat",
     error: { amount: "Bitte einen Betrag über 0 eingeben.", date: "Das Datum darf nicht nach heute liegen.", category: "Bitte eine Kategorie wählen.", rate: "Kein Kurs. Bitte eintragen.", save: "Nicht gespeichert. Eingaben bleiben; erneut versuchen." },
     segments: { mood: "Stimmung", money: "Buchung €", focus: "Fokus" }, segmentLabel: "Was erfassen",
+    amount: "Betrag", paste: "Einfügen", pasteHint: "Lange drücken, um einen Betrag einzufügen", saved: "Eintrag gespeichert", draftFailed: "Der Entwurf konnte nicht behalten werden. Vor dem Schließen fertig buchen.",
+    moodHint: "Stimmung und Routinen vorerst auf „Heute“ erfassen.", openMood: "Heutige Stimmung öffnen",
   },
 };

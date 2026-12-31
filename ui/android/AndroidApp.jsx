@@ -9,6 +9,7 @@ import { TimelineView } from "../views/Timeline.jsx";
 import { LedgerView } from "../views/Ledger.jsx";
 import { HabitsView } from "../views/Habits.jsx";
 import { AndroidTopBar, AndroidTabBar, AndroidDemoNotice } from "./AndroidNav.jsx";
+import { CaptureHost } from "./capture/CaptureHost.jsx";
 import "./shell.css";
 
 export { firstRun } from "./FirstRun.jsx";
@@ -30,6 +31,7 @@ export function AndroidApp() {
         <AndroidTabBar />
       </div>
       <Overlays />
+      <CaptureHost />
     </>
   );
 }

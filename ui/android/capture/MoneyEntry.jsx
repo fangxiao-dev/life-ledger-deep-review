@@ -14,6 +14,7 @@ import { EntryExtras } from "./EntryExtras.jsx";
 import { quickCategories } from "./categories.js";
 import { manualRate } from "./money-submit.js";
 import { useHardwareInput } from "./hardware-input.js";
+import { AmountDisplay } from "./AmountDisplay.jsx";
 import { moneyText } from "./money-text.js";
 import "./capture.css";
 
@@ -26,9 +27,11 @@ const symbolOf = (currency, locale) => new Intl.NumberFormat(locale, { style: "c
 // currencies: codes, or null when an entry cannot choose one.  rate: the cached {rate, rateDate, source} for this currency and date, or null.
 // learnKey: what "remember" would be stored under, or "".  error: "" | "amount" | "date" | "category" | "rate" | "save".
 // onError("amount"): a paste that is no amount; the value stays.
+// readClipboard(): the clipboard's text; without it there is no "Paste" on a long press.
+// saving: false, true (nothing can be changed or sent) or "slow" (and the panel says it is still saving).
 // extras: the EntryExtras layout, "sheet" (behind "More", the default until decided) or "inline".
 export function MoneyEntry({ lang = "zh", value, onChange, onSubmit, onError, today, categories, recentIds = [], accounts, currencies, baseCurrency,
-  rate = null, learnKey = "", error = "", saving = false, draftRestored = false, extras = "sheet" }) {
+  rate = null, learnKey = "", error = "", saving = false, draftRestored = false, extras = "sheet", readClipboard }) {
   const t = moneyText[lang] || moneyText.en;
   const [picker, setPicker] = useState("");
   const close = () => setPicker("");
@@ -49,17 +52,24 @@ export function MoneyEntry({ lang = "zh", value, onChange, onSubmit, onError, to
     length.current = value.expression.length;
   }, [value.expression]);
 
+  // The clipboard answers later: the form may have changed, or a save begun, by then.
+  const latest = useRef(null);
+  latest.current = { value, saving, onChange, onError };
+  const paste = text => {
+    const now = latest.current;
+    if (now.saving) return;
+    const expression = pasteAmount(text, now.value.currency);
+    if (expression === null) now.onError?.("amount");
+    else now.onChange({ ...now.value, expression });
+  };
   const form = useRef(null);
   useHardwareInput(form, {
     enabled: !saving,
     onKey: key => set({ expression: pressKey(value.expression, key, value.currency) }),
-    onPaste: text => {
-      const expression = pasteAmount(text, value.currency);
-      if (expression === null) onError?.("amount");
-      else set({ expression });
-    },
+    onPaste: paste,
     onEnter: onSubmit,
   });
+  const slow = saving === "slow";
 
   const name = category => ledger().localizedCategoryName(category, lang) || category.name;
   const chosen = categories.find(category => category.id === value.categoryId);
@@ -89,17 +99,14 @@ export function MoneyEntry({ lang = "zh", value, onChange, onSubmit, onError, to
 
         <div className="ll-money-stage">
           {sum && <span className="ll-money-expression">{t.expression} {formatExpression(value.expression, lang, value.currency)}</span>}
-          <output className="ll-money-amount">
-            <span className="ll-money-symbol" aria-hidden="true">{symbolOf(value.currency, t.locale)}</span>
-            <span ref={amount} className="ll-money-number" data-empty={value.expression ? undefined : ""}>{shown}</span>
-            <span className="ll-money-cursor" aria-hidden="true" />
-          </output>
+          <AmountDisplay symbol={symbolOf(value.currency, t.locale)} shown={shown} empty={!value.expression} numberRef={amount} t={t}
+            disabled={Boolean(saving)} readClipboard={readClipboard} onPaste={paste} />
           {foreign && (
             <p className="ll-money-fx">
               {used ? `1 ${value.currency} = ${used.rate.toFixed(4)} ${baseCurrency} · ${t[used.source] || t.cached} ${day(used.rateDate)}${converted === null ? "" : ` → ${ledger().formatMoney(converted, baseCurrency, t.locale)}`}` : t.noRate}
             </p>
           )}
-          <Button className="ll-money-category" onPress={() => setPicker("category")}>
+          <Button data-money-category="" className="ll-money-category" onPress={() => setPicker("category")}>
             {chosen && !value.catTouched && <span className="ll-money-badge">{t.auto}</span>}
             <span>{chosen ? name(chosen) : t.choose} ▾</span>
           </Button>
@@ -111,7 +118,7 @@ export function MoneyEntry({ lang = "zh", value, onChange, onSubmit, onError, to
           ))}
         </div>
         <label className="ll-money-note">
-          <input value={value.note} maxLength={500} autoComplete="off" enterKeyHint="done" aria-label={t.note} placeholder={t.noteHint}
+          <input data-money-note="" value={value.note} maxLength={500} autoComplete="off" enterKeyHint="done" aria-label={t.note} placeholder={t.noteHint}
             onChange={event => set({ note: event.target.value })} />
           <span aria-hidden="true">{t.note}</span>
         </label>
@@ -121,11 +128,11 @@ export function MoneyEntry({ lang = "zh", value, onChange, onSubmit, onError, to
 
       <div className="ll-money-side">
         {error && <p className="ll-money-error" role="alert">{t.error[error]}</p>}
-        {saving && <p className="ll-money-status" role="status">{t.saving}…</p>}
+        {slow && <p className="ll-money-status" role="status">{t.saving}…</p>}
         <div className="ll-money-keys">
           <CalcKeypad value={value.expression} onChange={expression => set({ expression })} currency={value.currency}
-            decimal={comma ? "," : "."} labels={t} isDisabled={saving}
-            confirm={{ label: saving ? t.saving : t.save, isDisabled: saving, onPress: onSubmit }} />
+            decimal={comma ? "," : "."} labels={t} isDisabled={Boolean(saving)}
+            confirm={{ label: slow ? t.saving : t.save, isDisabled: Boolean(saving), onPress: onSubmit }} />
         </div>
       </div>
 

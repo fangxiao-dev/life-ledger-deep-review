@@ -8,6 +8,7 @@ import { ImportSheet, showImport, dropImportRoot, paintImport } from "./views/Mo
 import { showSheet, dropSheetRoot, repaintSheet, EntrySheet, EditSheet, RecurringSheet, SettingsSheet, AiPreviewSheet, ReviewSheet, IconPickerDialog, CategorySheet, PickerBody } from "./views/MoneySheets.jsx";
 import { afterRender } from "./motion.js";
 import { updateData } from "./data-store.js";
+import { openCapture } from "./capture-entry.js";
 const root = globalThis;
 const setPref = (key, value) => root.LifeLedgerCore.devicePrefs.setPref(key, value);
   const FX_API = "https://api.frankfurter.dev/v1/";
@@ -1202,6 +1203,7 @@ const setPref = (key, value) => root.LifeLedgerCore.devicePrefs.setPref(key, val
 
 
   function openSheet() {
+    if (__LL_ANDROID__) return openCapture(); // the Money page button and "N"
     closeImportWizard();
     ui.catSheet = null;
     ui.sheetHost = "entry";
