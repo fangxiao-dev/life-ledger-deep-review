@@ -5,6 +5,7 @@ import android.app.Activity
 import android.app.NotificationManager
 import android.content.Context
 import android.content.res.Configuration
+import android.graphics.Color
 import android.media.AudioManager
 import android.os.Build
 import android.view.HapticFeedbackConstants
@@ -144,6 +145,16 @@ class ShellPlugin(activity: Activity) : Plugin(activity) {
     // Dark icons on a light page, light icons on a dark one.
     private fun paintBars() {
         val dark = darkPage ?: return
+        // API 26 to 28 only: enableEdgeToEdge paints the navigation bar there with a scrim picked by the system's
+        // theme, so icons that follow the page could sit on their own colour. These are androidx.activity 1.10.1's
+        // two scrims (EdgeToEdge.kt, DefaultDarkScrim and DefaultLightScrim). Elsewhere nothing is painted:
+        // from 29 the bar is see-through, on 24 and 25 it is always the dark scrim with light icons, and the status
+        // bar is transparent on all of them. Not tried on such a device.
+        if (Build.VERSION.SDK_INT in Build.VERSION_CODES.O..Build.VERSION_CODES.P) {
+            @Suppress("DEPRECATION")
+            current.window.navigationBarColor =
+                if (dark) Color.argb(0x80, 0x1b, 0x1b, 0x1b) else Color.argb(0xe6, 0xff, 0xff, 0xff)
+        }
         WindowCompat.getInsetsController(current.window, current.window.decorView).apply {
             isAppearanceLightStatusBars = !dark
             isAppearanceLightNavigationBars = !dark

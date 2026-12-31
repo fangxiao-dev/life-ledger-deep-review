@@ -71,6 +71,8 @@ test("the system bar icons follow the page theme, at start and on each change", 
   assert.match(kotlin, /isAppearanceLightStatusBars = !dark\s*isAppearanceLightNavigationBars = !dark/);
   const body = start => kotlin.slice(kotlin.indexOf(start)).split("\n    }")[0];
   assert.match(body("private fun bind("), /paintBars\(\)/);
+  // API 26 to 28 paint a scrim behind the navigation buttons by the system's theme: it has to follow the page too.
+  assert.match(body("private fun paintBars("), /SDK_INT in Build\.VERSION_CODES\.O\.\.Build\.VERSION_CODES\.P\) \{[\s\S]*navigationBarColor =\s*if \(dark\) Color\.argb\(0x80, 0x1b, 0x1b, 0x1b\) else Color\.argb\(0xe6, 0xff, 0xff, 0xff\)/);
   assert.match(body("override fun onConfigurationChanged("), /post \{ paintBars\(\) \}/);
 });
 
