@@ -223,6 +223,29 @@ test("installAndroidBack: a popup appearing in the page, or a new layer, registe
   assert.equal(r.native.size, 0);
 });
 
+test("installAndroidBack: a new layer is listened for at once, a removal and a popup wait for the frame", async () => {
+  const r = installRig(true);
+  const frames = [];
+  r.win.requestAnimationFrame = callback => frames.push(callback);
+  r.install();
+  await settled();
+  const first = registerBackLayer("sheet", () => {});
+  assert.equal(r.native.size, 1, "within the task that registered it");
+  await settled();
+  first();
+  const second = registerBackLayer("sheet", () => {}); // one layer handing over to another
+  await settled();
+  for (const frame of frames.splice(0)) frame();
+  await settled();
+  assert.deepEqual([r.native.size, r.sent.length], [1, 1], "never taken down in between");
+  second();
+  await settled();
+  assert.equal(r.native.size, 1, "not before the frame");
+  for (const frame of frames.splice(0)) frame();
+  await settled();
+  assert.equal(r.native.size, 0);
+});
+
 test("installAndroidBack: the hook for a replaced Activity is there exactly while the page listens", async () => {
   const r = installRig(true);
   r.install();

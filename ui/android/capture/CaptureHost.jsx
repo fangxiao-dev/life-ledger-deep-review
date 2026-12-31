@@ -7,7 +7,7 @@ import { MOTION, haptic } from "../../kit/motion.js";
 import { useLang } from "../../kit/T.jsx";
 import { dataRevision, readData, useData } from "../../data-store.js";
 import { showToast } from "../../toast-store.js";
-import { useBackLayer } from "../../back-layers.js";
+import { registerBackLayer } from "../../back-layers.js";
 import { setCaptureOpener } from "../../capture-entry.js";
 import { pageState } from "../../page.js";
 import { switchToView } from "../../boot.js";
@@ -111,6 +111,13 @@ export function CaptureHost() {
   const [panel, setPanel] = useState({ open: false, segment: "money", behind: false });
   const open = useRef(false); // for the callbacks below, which outlive a render
   open.current = panel.open;
+  // Back counts from the press that opens the panel, so its layer is registered right then and held for the whole
+  // opening; the sheet adds its own on top once it shows, and closing either way drops both.
+  const back = useRef(null);
+  const leave = () => {
+    back.current?.();
+    back.current = null;
+  };
 
   const [session] = useState(() => createDraftSession({
     form: "money",
@@ -123,8 +130,10 @@ export function CaptureHost() {
     }),
     on: {
       writeFailed: () => showToast(words().draftFailed),
-      failed: error => { if (!open.current) showToast(words().error[error]); },
+      // Closed, a direct input is gone: the message must not say it is still there.
+      failed: (error, direct) => { if (!open.current) showToast(words().error[direct ? "lost" : error]); },
       saved: row => {
+        leave();
         setPanel(current => ({ ...current, open: false }));
         haptic(MOTION.keypad.haptic.commit);
         showToast(words().saved);
@@ -134,6 +143,7 @@ export function CaptureHost() {
   }));
   const draft = useSyncExternalStore(session.subscribe, session.getState);
   const close = () => {
+    leave();
     setPanel(current => ({ ...current, open: false }));
     session.close();
   };
@@ -144,10 +154,12 @@ export function CaptureHost() {
       if (open.current) return;
       const saving = session.getState().phase === "saving";
       try {
+        back.current ||= registerBackLayer("sheet", close);
         session.open(date && date < today() ? date : undefined);
         // A write under way: back to its section, whatever was asked for.
         setPanel({ open: true, segment: saving ? "money" : segment, behind });
       } catch (error) {
+        leave();
         console.error("Life Ledger: the entry panel did not open", error);
         showToast(words().openFailed);
       }
@@ -155,8 +167,6 @@ export function CaptureHost() {
     return () => setCaptureOpener(null);
   }, [session]);
   const shown = panel.open && viewOf(draft).shown;
-  // Back counts from the press on "+", also while the panel still waits for its draft; the sheet takes it over.
-  useBackLayer("sheet", panel.open && !shown, close);
   // Once the panel is on screen: the write copies the whole record.
   useEffect(() => {
     if (!shown) return undefined;

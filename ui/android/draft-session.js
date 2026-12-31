@@ -4,7 +4,7 @@
 //   change(row, patch) -> row    holds(row): worth keeping        done(row): its record is saved (may answer later)
 //   commit(row) -> {ok} | {ok: false, error}           error "save": the disk did not take the record
 // closed -> reading -> editing -> saving -> closed. reading -> unread when the row cannot be had: the user retries, or
-// goes on without a draft ("direct"), which leaves the stored row alone.
+// goes on without a draft ("direct"), which leaves the stored row alone and is gone when the panel is closed.
 export const SLOW_READ_MS = 400;
 export const GIVE_UP_MS = 5000;
 export const SLOW_SAVE_MS = 1000;
@@ -13,8 +13,8 @@ export const SLOW_WRITE_MS = 3000;
 export function createDraftSession({ form, rules, store, on, timers = globalThis }) {
   let now = { phase: "closed" };
   let turn = 0; // a late timer or answer of an earlier wait is dropped
-  // Input that only this memory has: the latest write of it did not say it is on disk, or it is a direct input the disk
-  // did not take as a record. An opening shows it before anything stored. {row}, or {row, direct, error}.
+  // The draft row whose latest write did not say it is on disk: an opening shows it before anything stored. Only a row
+  // that was read gets here; a direct input never does, or a row nobody has read would be taken for this one.
   let unsaved = null;
   const listeners = new Set();
   const set = next => { now = next; listeners.forEach(listener => listener()); };
@@ -23,12 +23,12 @@ export function createDraftSession({ form, rules, store, on, timers = globalThis
 
   // Saving has no limit: a slow write is neither failed nor sent again (contract commit-entry).
   const persist = row => {
-    const written = unsaved = { row };
+    unsaved = row;
     const silent = after(SLOW_WRITE_MS, on.writeFailed);
     void (rules.holds(row) ? store.put(form, row) : store.remove(form)).then(ok => {
       timers.clearTimeout(silent);
       if (!ok) on.writeFailed();
-      else if (unsaved === written) unsaved = null; // only the latest write speaks for the latest input
+      else if (unsaved === row) unsaved = null; // only the latest write speaks for the latest input
     });
   };
 
@@ -43,7 +43,7 @@ export function createDraftSession({ form, rules, store, on, timers = globalThis
       set({ phase: "unread", day, row: rules.fresh(day) });
     };
     const limit = after(GIVE_UP_MS, giveUp);
-    (held ? Promise.resolve(rules.holds(held.row) ? held.row : null) : store.read(form)).then(async stored => {
+    (held ? Promise.resolve(rules.holds(held) ? held : null) : store.read(form)).then(async stored => {
       if (turn !== mine) return;
       let row = rules.valid(stored) ? stored : null;
       // May take a while (a photo to look up): within the same five seconds, and nothing is removed when they pass.
@@ -55,11 +55,8 @@ export function createDraftSession({ form, rules, store, on, timers = globalThis
         void store.remove(form);
         row = null;
       }
-      const direct = Boolean(held?.direct) && row !== null;
-      set({ phase: "editing", row: row || rules.fresh(day), restored: row !== null, direct, error: direct ? held.error : "" });
-      // A draft is written once more. A direct input has now been seen: closing it drops it.
-      if (held?.direct) unsaved = null;
-      else if (held) persist(now.row);
+      set({ phase: "editing", row: row || rules.fresh(day), restored: row !== null });
+      if (held) persist(now.row); // once more
     }).catch(error => {
       console.error("Life Ledger: the draft was not read", error);
       giveUp();
@@ -80,7 +77,6 @@ export function createDraftSession({ form, rules, store, on, timers = globalThis
       const row = rules.change(now.row, patch);
       set({ ...now, row, error: "" });
       if (!now.direct) persist(row);
-      else if (unsaved?.direct) unsaved = { ...unsaved, row };
     },
     /** Something to tell about the input, without changing it. */
     fail(error) { if (now.phase === "editing") set({ ...now, error }); },
@@ -101,15 +97,15 @@ export function createDraftSession({ form, rules, store, on, timers = globalThis
       timers.clearTimeout(slow);
       turn += 1;
       if (!result.ok) {
-        // A draft has its own write to speak for it; a direct input the disk did not take is nowhere else.
-        if (direct && result.error === "save") unsaved = { row, direct, error: result.error };
         set({ phase: "editing", row, direct, restored, error: result.error });
-        on.failed(result.error);
+        on.failed(result.error, direct);
         return;
       }
-      // Not waited for. A direct entry never touched the row, so the older draft stays.
-      if (!direct) void store.remove(form);
-      if (!direct || unsaved?.direct) unsaved = null;
+      // Not waited for. A direct entry never touched the row, so the older draft stays, also the one in memory.
+      if (!direct) {
+        void store.remove(form);
+        unsaved = null;
+      }
       set({ phase: "closed", row });
       on.saved(row);
     },

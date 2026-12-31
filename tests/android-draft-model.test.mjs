@@ -116,15 +116,23 @@ function makeWorld(form) {
     typing: false, mustTell: 0, // writes of typed input that failed or stayed unanswered: the user hears of each
     // The content the next opening must show; unsure: the app was killed with it not yet stored, or an accepted case.
     want: null, unsure: false,
-    // A direct input the disk did not take as a record is shown once more (refused: its content, if it has any).
-    notTaken: false, refused: null,
+    // unseen: the stored row has not been read by this run of the app, or the last try to read it brought nothing.
+    unseen: true, reads: 0,
   };
-  const request = (kind, run) => new Promise((resolve, reject) => world.io.push({
-    kind, at: world.clock, typed: world.typing, ok: () => resolve(run()), fail: () => (kind === "read" ? reject(new Error("read")) : resolve(false)),
-  }));
+  const request = (kind, run) => new Promise((resolve, reject) => {
+    const read = kind === "read" && (world.reads += 1);
+    if (read) world.unseen = true;
+    world.io.push({
+      kind, at: world.clock, typed: world.typing, fail: () => (read ? reject(new Error("read")) : resolve(false)),
+      ok: () => {
+        if (read === world.reads && world.session.getState().phase === "reading") world.unseen = false;
+        resolve(run());
+      },
+    });
+  });
   const writes = () => {
     const state = world.session.getState();
-    assert.ok(!state.direct && state.phase !== "unread", "a stored row that was not read is left alone");
+    assert.ok(!state.direct && !world.unseen, "a stored row that was not read is neither written nor removed");
   };
   const store = {
     read: () => request("read", () => copy(world.disk)),
@@ -142,29 +150,24 @@ function makeWorld(form) {
         form.checkRecord(world, commit.sent);
         if (!world.wasDirect) world.want = null; // on record: the draft has done its work
       },
-      answer() { notTaken(); world.commit = null; resolve({ ok: commit.landed }); },
-      throw() { notTaken(); world.commit = null; reject(new Error("boom")); },
+      answer() { world.commit = null; resolve({ ok: commit.landed }); },
+      throw() { world.commit = null; reject(new Error("boom")); },
     };
     commit.sent = world.sent;
-    const notTaken = () => {
-      if (commit.landed || !world.wasDirect) return;
-      world.notTaken = true;
-      const shown = world.rules.view(commit.sent.row);
-      world.refused = form.draft(world, shown) ? form.content(shown) : null;
-    };
   });
   const timers = {
     setTimeout: (run, ms) => { const timer = { at: world.clock + ms, run }; world.timers.push(timer); return timer; },
     clearTimeout: timer => { const at = world.timers.indexOf(timer); if (at >= 0) world.timers.splice(at, 1); },
   };
   world.boot = () => {
+    world.unseen = true;
     world.rules = form.rules(world);
     world.session = createDraftSession({
       form: form.name, rules: world.rules, store, timers,
       on: {
         writeFailed: () => world.toasts.push("write"),
         failed: () => world.toasts.push("failed"),
-        saved: () => { world.panel = false; world.notTaken = false; world.refused = null; },
+        saved: () => { world.panel = false; },
       },
     });
   };
@@ -196,10 +199,7 @@ const input = name => ({
     for (const [key, value] of Object.entries(patch)) {
       if (key in onScreen) assert.equal(onScreen[key], value ?? world.today, `what was just typed is on screen (${key})`);
     }
-    if (view.direct) {
-      if (world.notTaken) world.refused = form.draft(world, onScreen) ? form.content(onScreen) : null;
-      return;
-    }
+    if (view.direct) return; // gone when the panel is closed
     if ("date" in patch) world.picked = patch.date !== null;
     const shown = world.rules.view(after.row);
     world.want = form.draft(world, shown) ? form.content(shown) : null;
@@ -269,7 +269,6 @@ const ACTIONS = {
       // Only what is stored outlives it.
       const row = world.disk && world.rules.holds(world.disk) && !form.booked(world, world.disk) ? world.disk : null;
       if (JSON.stringify(row && form.content(world.rules.view(row))) !== JSON.stringify(world.want)) world.unsure = true;
-      [world.notTaken, world.refused] = [false, null];
       world.io = [];
       world.checks = [];
       world.timers = [];
@@ -315,14 +314,9 @@ async function step(world, form, name) {
   if (state.phase === "editing" && (before.phase === "reading" || ["open", "openPast", "retry"].includes(name))) {
     const shown = world.rules.view(state.row);
     world.picked = Boolean(state.restored) && "date" in state.row.values;
-    world.notTaken = false;
     if (state.restored) assert.ok(!form.booked(world, state.row), "a booked draft does not come back");
-    if (world.refused) {
-      assert.ok(state.direct, "a direct input the disk did not take is shown once more");
-      assert.deepEqual(form.content(shown), world.refused);
-      world.refused = null;
-    } else if (!world.unsure) {
-      assert.ok(!state.direct);
+    assert.ok(!state.direct, "a direct input never comes back");
+    if (!world.unsure) {
       if (world.want) assert.deepEqual(form.content(shown), world.want, "what was on screen is still there");
       else {
         assert.ok(!state.restored && form.empty(shown), "nothing is left over");
@@ -386,7 +380,7 @@ function fingerprint(world) {
   const newest = (list, same) => list.map((item, i) => [...same(item), !list.slice(i + 1).some(later => String(same(later)) === String(same(item)))]);
   const names = new Map();
   return JSON.stringify([
-    state, world.today, world.brought, world.panel, world.stalled, world.picked, world.want, world.unsure, world.notTaken, world.refused, world.disk ?? null, world.moods,
+    state, world.today, world.brought, world.panel, world.stalled, world.picked, world.want, world.unsure, world.unseen, world.disk ?? null, world.moods,
     world.ledger.transactions.map(entry => [entry.id, String(Math.abs(entry.amountMinor) / 100), entry.date]),
     newest(world.io, item => [item.kind]), world.io.map(item => [item.typed, Boolean(item.told), Math.min(world.clock - item.at, SLOW_WRITE_MS)]),
     newest(world.timers, timer => [timer.at - world.clock]), world.checks.length, world.commit && world.commit.landed,
@@ -471,7 +465,14 @@ const PATHS = [
   "open ok type fail close open ok", // the draft was not stored: memory is shown and stored again
   "open ok type save close answer open ok", // the write never answered and the save failed
   "open ok type fail save close answer open ok type fail close open ok", // a full disk: neither was stored
-  "open fail direct type save close answer open close open ok", // a refused direct entry: once more, then dropped
+  "open fail direct type save close answer open ok", // a refused direct entry closed during the write: gone
+  "open fail direct type save close open throw type", // back before the answer: its content is still there
+  // A stored draft, then a direct entry the disk refuses: until that row is read it stays as it is, then it shows.
+  "open ok type ok close open fail direct type save throw clear close open ok type",
+  "open ok type ok close open fail direct type save throw close open ok type",
+  "open ok type ok close open fail direct type save close throw open ok type",
+  // A draft only memory has, its look-up hangs, a direct entry is saved: the draft is still that one.
+  "open ok type ok type fail close stall open wait direct type save land answer stall open ok",
 ];
 
 for (const form of [money, mood]) {
@@ -540,26 +541,23 @@ test("a silent write and a slow save are named", () => {
   });
 });
 
-test("only a write that did not happen is a failed save; a direct entry kept for it shows its date again", async () => {
-  let answer = { ok: false, error: "amount" };
+test("a direct entry that was not saved stays on screen, and is gone once closed", async () => {
+  const failed = [];
   const session = createDraftSession({
     form: "money",
-    rules: { ...money.rules({ today: DAY, count: 0, ledger: BOOK }), commit: async () => answer },
+    rules: { ...money.rules({ today: DAY, count: 0, ledger: BOOK }), commit: async () => ({ ok: false, error: "save" }) },
     store: { read: () => Promise.reject(new Error("read")), put: async () => true, remove: async () => true },
-    on: { writeFailed() {}, failed() {}, saved() {} },
+    on: { writeFailed() {}, failed: (error, direct) => failed.push([error, direct]), saved() {} },
   });
-  const direct = async () => { session.open(); await settle(); session.direct(); };
-  await direct();
-  await session.save();
-  session.close();
-  assert.equal(session.getState().phase, "closed", "an empty entry is not kept for having been refused");
-  await direct();
-  session.change({ expression: "1" });
-  answer = { ok: false, error: "save" };
-  await session.save();
-  session.close();
-  assert.equal(session.getState().restored, undefined);
   session.open();
   await settle();
-  assert.deepEqual([session.getState().restored, session.getState().row.values.expression], [true, "1"]);
+  session.direct();
+  session.change({ expression: "1" });
+  await session.save();
+  assert.deepEqual(failed, [["save", true]]);
+  assert.deepEqual([session.getState().phase, session.getState().row.values.expression], ["editing", "1"]);
+  session.close();
+  session.open();
+  await settle();
+  assert.equal(session.getState().phase, "unread", "read from storage again");
 });
