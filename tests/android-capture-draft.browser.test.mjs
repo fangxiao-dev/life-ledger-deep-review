@@ -336,21 +336,36 @@ test("no answer in five seconds is given up, and a late answer is ignored after 
   assert.equal(await amount(page), "7");
 }));
 
-test("an entry without a draft that was not saved is shown again, once", { skip }, app(async page => {
-  await LOCKED.unread(page);
+// Up to a direct entry of 7 whose write is under way, over a stored draft of 42 that could not be read.
+async function sendWithoutDraft(page) {
+  await leaveDraft(page, "42");
+  await failRead(page);
+  await plus(page);
   await page.locator("[data-money-direct]").click();
   await page.keyboard.type("7");
   await page.evaluate(() => window.LifeLedgerStateStore.flush());
   await page.evaluate(holdRecord);
   await page.locator("[data-money-save]").click();
   await closePanel(page);
-  await page.evaluate(() => { window.__fail = true; window.__hold = false; });
-  await toast(page, "没有存上");
+}
+const refuse = page => page.evaluate(() => { window.__fail = true; window.__hold = false; });
+
+for (const [lang, says] of [["zh", "没有存上，这笔没有保留"], ["en", "this entry was not kept"], ["de", "nicht behalten. Bitte neu erfassen"]]) {
+  test(`an entry without a draft, closed and then not saved, is said to be gone (${lang})`, { skip }, () => onAndroid(async page => {
+    await sendWithoutDraft(page);
+    await refuse(page);
+    await toast(page, says);
+    await plus(page);
+    assert.equal(await amount(page), "42", "the stored draft, never read until now, is as it was");
+  }, { lang, init: nativeBridge }));
+}
+
+test("an entry without a draft that fails after the panel is opened again is still there", { skip }, app(async page => {
+  await sendWithoutDraft(page);
   await plus(page);
+  await refuse(page);
+  await page.locator(".ll-money-error").filter({ hasText: "内容还在" }).waitFor();
   assert.equal(await amount(page), "7");
-  await closePanel(page);
-  await plus(page);
-  assert.equal(await amount(page), "42");
 }));
 
 test("a slow save: it says so, closing is all there is, and opening again returns to it", { skip }, app(async page => {
@@ -443,6 +458,83 @@ test("Back before a slow panel shows cancels the opening", { skip }, app(async p
   assert.equal(await page.evaluate(() => document.body.dataset.activeView), "today");
   await plus(page);
   assert.equal(await amount(page), "42");
+}));
+
+// Both in one task of the page, so that nothing of the test's own comes between the press and Back.
+const plusThenBack = page => page.evaluate(() => {
+  document.querySelector(".ll-android-nav .kit-add").click();
+  return window.pressBack();
+});
+const unheard = page => page.waitForFunction(() => window.backListeners() === 0, null, { timeout: 2000 });
+
+test("Back in the very task of the press on + cancels the opening", { skip }, app(async page => {
+  await leaveDraft(page, "42");
+  await unheard(page);
+  assert.equal(await plusThenBack(page), "handled");
+  await page.waitForTimeout(800);
+  assert.equal(await sheet(page).count(), 0);
+  await unheard(page);
+  assert.equal(await page.evaluate(() => window.pressBack()), "exit", "no layer is left");
+}));
+
+test("Back right behind a finger tapping + is the panel's", { skip }, app(async page => {
+  await unheard(page);
+  // Right after the app's own handlers, in the event the press is taken from: on React's root, which stops the event
+  // there, so nothing further out hears it.
+  await page.evaluate(() => {
+    let root = document.querySelector(".ll-android-nav .kit-add");
+    while (!Object.keys(root).some(key => key.startsWith("__reactContainer"))) root = root.parentElement;
+    for (const type of ["pointerup", "click"]) root.addEventListener(type, () => {
+      if (!window.__back && window.backListeners()) window.__back = window.pressBack();
+    });
+  });
+  const box = await page.locator(".ll-android-nav .kit-add").boundingBox();
+  await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+  await page.waitForTimeout(800);
+  assert.equal(await page.evaluate(() => window.__back), "handled", "listened for by the time the touch is over");
+  assert.equal(await sheet(page).count(), 0);
+}));
+
+// One registration from the press to the sheet on screen, which adds its own layer on top: nothing is taken down and
+// put up again, and one press closes it.
+// Wraps the bridge before the app takes hold of it.
+const countListening = () => {
+  const core = window.__TAURI__.core, invoke = core.invoke;
+  window.__listening = [];
+  core.invoke = (command, args) => {
+    if (command.endsWith("_listener")) window.__listening.push(command.split("|")[1]);
+    return invoke(command, args);
+  };
+};
+for (const slow of [false, true]) {
+  test(`the listener stays one while the ${slow ? "slow " : ""}panel comes up, and one Back closes it`, { skip }, () => onAndroid(async page => {
+    await leaveDraft(page, "42");
+    await unheard(page);
+    await page.evaluate(() => { window.__listening.length = 0; });
+    if (slow) await page.evaluate(holdRead);
+    await page.locator(".ll-android-nav .kit-add").click();
+    await sheet(page).waitFor();
+    await settled(page);
+    assert.deepEqual(await page.evaluate(() => [window.__listening, window.backListeners()]), [["register_listener"], 1]);
+    assert.equal(await page.evaluate(() => window.pressBack()), "handled");
+    await sheet(page).waitFor({ state: "detached" });
+    await unheard(page);
+  }, { init: `(${nativeBridge})(); (${countListening})();` }));
+}
+
+test("no Back layer is left after a saved entry, nor after an opening that threw", { skip }, app(async page => {
+  await page.evaluate(() => {
+    const real = window.LifeLedgerLedger.createId;
+    window.LifeLedgerLedger.createId = () => { window.LifeLedgerLedger.createId = real; throw new Error("placeholder failure"); };
+  });
+  await page.locator(".ll-android-nav .kit-add").click();
+  await toast(page, "没能打开");
+  await unheard(page);
+  await plus(page);
+  await page.keyboard.type("5");
+  await saveEntry(page);
+  await unheard(page);
+  assert.equal(await page.evaluate(() => window.pressBack()), "exit");
 }));
 
 test("a draft clear that fails as the welcome page starts is tried again before the first record", { skip }, app(async page => {
