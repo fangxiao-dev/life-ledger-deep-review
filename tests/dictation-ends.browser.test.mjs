@@ -80,6 +80,10 @@ for (const name of ["the day note", "the weekly reflection"]) both(`${name}: a s
   await page.evaluate(() => { window.refuse = true; });
   await press(page, place);
   assert.equal(await listening(page, place), 0);
+  await setHidden(page, true);
+  await page.clock.fastForward(3000);
+  assert.deepEqual(await ended(page), [], "no listener and no timer");
+  await setHidden(page, false);
   await page.evaluate(() => { window.refuse = false; });
   await press(page, place);
   assert.deepEqual([await ended(page), await listening(page, place)], [[], 1], "the next press starts");

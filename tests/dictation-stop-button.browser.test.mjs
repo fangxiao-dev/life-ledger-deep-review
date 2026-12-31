@@ -27,12 +27,19 @@ const goesOn = {
     document.body.style.paddingBottom = "900px";
     scrollBy({ top: y - 2, behavior: "instant" });
   }),
-  "a message at the bottom": page => page.evaluate(() => {
-    const toast = document.querySelector("#toast"), box = document.querySelector("#journalDictate").getBoundingClientRect();
-    toast.classList.add("show");
-    toast.style.cssText = `left:${box.x - 20}px;top:${box.y - 20}px;bottom:auto;transform:none;width:200px;height:100px`;
-  }),
 };
+// Puts an element of the page over the button and makes sure that a press there would hit it.
+const cover = selector => page => page.evaluate(selector => {
+  const element = document.querySelector(selector), button = document.querySelector("#journalDictate"), box = button.getBoundingClientRect();
+  element.style.cssText = "display:block;position:fixed;z-index:99999;left:0;top:0;right:auto;bottom:auto;margin:0;transform:none;width:200px;height:100px;opacity:1;visibility:visible;pointer-events:auto";
+  const at = element.getBoundingClientRect(); // a parent with a filter moves the origin of position: fixed
+  element.style.left = `${box.x - 20 - at.x}px`;
+  element.style.top = `${box.y - 20 - at.y}px`;
+  const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+  if (!hit?.closest(selector) || button.contains(hit)) throw new Error(`${selector} is not over the button: ${hit?.outerHTML.slice(0, 80)}`);
+}, selector);
+const BARS = { "a message": "#toast", "the tab bar": ".sidebar", "the top bar": ".topbar", "the edit button": ".tc-edit-toggle" };
+for (const [name, selector] of Object.entries(BARS)) goesOn[`${name} over it`] = cover(selector);
 const ends = {
   "the focus tab": page => page.evaluate(() => LifeLedgerPage.setDailyToolPage("focus")),
   "the larger window": page => page.locator("#journalPopoutButton").click(),
@@ -51,6 +58,13 @@ const ends = {
     await page.locator(".tw-card.tw-spending .tc-card-hit").click();
     await page.locator("#todayLedgerSheet.is-open").waitFor();
   },
+  "the phone's More menu": async page => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.locator("#journalDictate").evaluate(button => button.scrollIntoView({ block: "center", behavior: "instant" }));
+    await page.evaluate(() => document.querySelector(".nav-more").click());
+    await page.locator(".nav-more-sheet button").first().waitFor({ state: "attached" });
+    await cover(".nav-more-sheet")(page);
+  },
   "the card taken off Today": async page => {
     await page.locator("#tcEditToggle").click();
     await page.locator('#todayView > [data-card="tools"] [data-tc="hide"]').click();
@@ -67,7 +81,8 @@ const check = (situations, listeningAfter) => async page => {
     assert.equal(await listening.count(), listeningAfter, name);
     await page.evaluate(() => {
       document.body.style.paddingBottom = "";
-      document.querySelector("#toast").removeAttribute("style");
+      for (const covering of ["#toast", ".sidebar", ".topbar", ".tc-edit-toggle", ".nav-more-sheet"]) document.querySelector(covering).removeAttribute("style");
+      if (document.querySelector(".nav-more-sheet button")) document.querySelector(".nav-more").click();
       document.querySelector("#toast").classList.remove("show");
       document.querySelector("#journalDictate.is-listening")?.click();
       document.querySelectorAll("dialog[open]").forEach(dialog => dialog.close());
