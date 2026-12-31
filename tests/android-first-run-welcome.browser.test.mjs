@@ -157,6 +157,29 @@ for (const [locale, next, importName, theme] of [["zh-CN", "继续", "导入备�
   }, { locale, theme, init: nativeBridge }));
 }
 
+test("safe areas on the reload screen: text and button stay clear of the bars, and a very short screen scrolls", { skip }, () => onFirstRun(async page => {
+  await page.locator("main.welcome-reload").waitFor();
+  await page.evaluate(() => { document.documentElement.dataset.fontScale = "large"; });
+  await largeText(page);
+  const outside = insets => page.evaluate(({ top, bottom, left = 0, right = 0 }) => [...document.querySelectorAll(".welcome-reload > *")].filter(node => {
+    const box = node.getBoundingClientRect();
+    return box.top < top || box.bottom > innerHeight - bottom || box.left < left || box.right > innerWidth - right;
+  }).map(node => node.textContent), insets);
+  for (const [width, height, insets] of SCREENS) {
+    await page.setViewportSize({ width, height });
+    await phone(page, insets);
+    assert.deepEqual(await outside(insets), [], `${width}x${height}`);
+  }
+  // Shorter than any phone, so that the content overflows: both ends can still be scrolled to.
+  await page.setViewportSize({ width: 640, height: 200 });
+  const reached = await page.evaluate(() => [...document.querySelectorAll(".welcome-reload > *")].map(node => {
+    node.scrollIntoView({ block: "center" });
+    const box = node.getBoundingClientRect();
+    return box.top >= 0 && box.bottom <= innerHeight;
+  }));
+  assert.deepEqual(reached, [true, true]);
+}, { record: '{"logs":{}}', init: nativeBridge }));
+
 // ui/android/native.js starts with the script, before the first screen is chosen: its insets reach both screens.
 for (const [name, record, stored] of [["welcome screens", undefined, null], ["unreadable-record screen", '{"logs":{}}', '{"logs":{}}']]) {
   test(`native shell on the ${name}: insets arrive and the record is left alone`, { skip }, () => onFirstRun(async page => {
