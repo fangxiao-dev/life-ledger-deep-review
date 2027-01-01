@@ -176,5 +176,6 @@ test("R17: clearing this device keeps the display settings", { skip: !hasPlaywri
   page.on("dialog", dialog => dialog.accept());
   await page.click(".ll-android-gear");
   await Promise.all([page.waitForEvent("load"), page.click("#settingsClearLocal")]);
+  await page.waitForFunction(() => localStorage.getItem("life-ledger-probe") === null); // the rest of a clear goes at the next start
   assert.deepEqual(await page.evaluate(([key]) => [localStorage.getItem(key), localStorage.getItem("life-ledger-probe")], [DISPLAY_KEY]), [value, null]);
 }));
