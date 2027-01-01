@@ -897,7 +897,8 @@ async function checkTouches(finger) {
   ];
   await clearAmount();
   for (const [name, rounds, make] of cases) {
-    for (let i = 0; i < rounds; i += 1) {
+    // "Quickly" is measured, not assumed: a round whose second press came late is run again, three times at most.
+    for (let i = 0, attempt = 0; i < rounds; i += 1) {
       const [want, command] = make(i);
       await js("void (window.llTouch.length = 0)");
       sh(command);
@@ -917,6 +918,18 @@ async function checkTouches(finger) {
         expect(downs.length === 2 && downs[1].at < ups[0]?.at && apart < 80, `${what}: the fingers overlapped and lifted ${apart} ms apart (under 80)`);
       }
       await clearAmount();
+      if (name !== "4 twice, quickly") continue;
+      const gap = downs[1]?.at - events.find(e => e.type === "pointerup")?.at;
+      if (gap <= 200) {
+        attempt = 0;
+      } else if (attempt < 3) {
+        console.log(`     ${what}: ${gap} ms from the lift to the next press, again`);
+        attempt += 1;
+        i -= 1;
+      } else {
+        expect(false, `${what}: a quick second press was NOT tested (${gap} ms after the lift, over 200 in four tries)`);
+        attempt = 0;
+      }
     }
   }
 }

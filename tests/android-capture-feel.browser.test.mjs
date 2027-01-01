@@ -171,20 +171,22 @@ for (const [width, height] of [[412, 915], [360, 640]]) {
   }, { width, height, init: hintUp }));
 }
 
-// May 2027 has six week rows, April and March five, February four. The month buttons stay where they are through all.
+// August and May 2027 have six week rows, July, June, April and March five, February four. The month buttons stay where
+// they are through all. The 30th is in August's sixth row and is not the day already picked.
 for (const [width, height] of [[412, 915], [360, 640], [640, 360]]) {
   test(`the calendar keeps its month buttons in place, and the sixth row can be pressed (${width}x${height})`, { skip }, app(async page => {
-    await page.clock.setFixedTime(new Date("2027-05-31T12:00:00"));
+    await page.clock.setFixedTime(new Date("2027-08-31T12:00:00"));
     await reload(page);
     await plus(page);
     const date = page.getByRole("button", { name: /^日期 / });
+    assert.equal(await date.textContent(), "8月31日 ▾");
     await date.click();
     await page.locator(".ll-calendar").waitFor();
     await settle(page);
     const steps = page.locator(".ll-calendar-step");
     const places = async () => [await steps.nth(0).boundingBox(), await steps.nth(1).boundingBox()];
     const first = await places();
-    for (const [step, month] of [[0, 4], [0, 3], [0, 2], [1, 3], [1, 4], [1, 5]]) {
+    for (const [step, month] of [[0, 7], [0, 6], [0, 5], [0, 4], [0, 3], [0, 2], [1, 3], [1, 4], [1, 5], [1, 6], [1, 7], [1, 8]]) {
       await steps.nth(step).click();
       await page.locator(`.ll-calendar [data-date="2027-0${month}-01"]`).waitFor();
       assert.deepEqual(await places(), first, `month ${month}`);
@@ -193,10 +195,13 @@ for (const [width, height] of [[412, 915], [360, 640], [640, 360]]) {
     await page.mouse.move(width / 2, Math.min(height - 4, sheetBox.y + sheetBox.height / 2));
     await page.mouse.wheel(0, 1000);
     await page.waitForTimeout(200);
-    const last = await page.locator('.ll-calendar [data-date="2027-05-31"]').boundingBox();
+    const day = page.locator('.ll-calendar [data-date="2027-08-30"]');
+    const last = await day.boundingBox();
     assert.ok(last.y + last.height <= height, `last row ${last.y + last.height}`);
-    await page.touchscreen.tap(last.x + last.width / 2, last.y + last.height / 2);
+    const x = last.x + last.width / 2, y = last.y + last.height / 2;
+    assert.ok(await day.evaluate((node, [px, py]) => node.contains(document.elementFromPoint(px, py)), [x, y]), "nothing covers the day");
+    await page.touchscreen.tap(x, y);
     await page.locator(".ll-picker-sheet").waitFor({ state: "detached" });
-    assert.equal(await date.textContent(), "5月31日 ▾");
+    assert.equal(await date.textContent(), "8月30日 ▾");
   }, { width, height }));
 }
