@@ -9,6 +9,7 @@ import { importedPayload, isRecord, mergeBackupData } from "./backup.js";
 import { applyBackupPreferences, createRestoreSafetySnapshot, decodeBackupPreferences, encodeBackupPreferences, RESTORE_SAFETY_VERSION } from "./preferences.js";
 import { PROFILE_KEY, profileUpdatedAt, readProfile, SYNCED_PREF_KEYS } from "./profile.js";
 import { keepTimes } from "./times.js";
+import { appendWallRows } from "./wall-media.js";
 
 // Changes to a storage that are only noted down: write() makes them, putBack() returns what was there.
 export function draftStorage(storage) {
@@ -47,8 +48,9 @@ function finished(records, current, { cloud, now, demo, meta = current.meta }) {
 }
 
 // picked: importedPayload() of the file. sampleShown: the fictional sample is open. sampleEnds: it is replaced and not
-// merged into. blank: an empty workspace. Returns { records, undoCopy, settings }.
-export function restoredRecords({ picked, current, storage, suffix = "", cloud = false, now = Date.now(), lang, sampleShown = false, sampleEnds = false, blank }) {
+// merged into. blank: an empty workspace. wallRows: rows for the cloud photo walls whose files a media backup has just
+// stored. Returns { records, undoCopy, settings }.
+export function restoredRecords({ picked, current, storage, suffix = "", cloud = false, now = Date.now(), lang, sampleShown = false, sampleEnds = false, blank, wallRows = {} }) {
   const complete = picked.scope === "all", settings = draftStorage(storage);
   const undoCopy = undoCopyOf(current, storage, { suffix, now });
   const records = complete ? cloneData(picked.data) : mergeBackupData(sampleEnds ? blank : current, picked.data, lang);
@@ -68,6 +70,8 @@ export function restoredRecords({ picked, current, storage, suffix = "", cloud =
     }
   }
   const next = finished(records, current, { cloud, now, demo: sampleEnds ? undefined : current.meta?.demo });
+  // Added at the end of the list as it is now; without new rows the list is not touched.
+  if (Object.keys(wallRows).length) next.wallMedia = appendWallRows(next.wallMedia, wallRows);
   // The records bring the file's times; what stayed from this device keeps its own.
   return { records: keepTimes(next, [next, current]), undoCopy, settings };
 }

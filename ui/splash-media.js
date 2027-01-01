@@ -1,6 +1,8 @@
 // Pictures and music for the opening quote of the phone app. Every edition stores what a media backup brings along,
 // on this device only and apart from the day photos: they are never uploaded and never count as photos of a day.
 // Bytes, not Blobs: WebKit refuses Blobs in IndexedDB in some modes (see photo-media.js).
+import { sameBytes } from "./media-store.js";
+
 const DATES = { image: "__splash_image__", audio: "__splash_audio__" };
 
 const open = () => new Promise((resolve, reject) => {
@@ -33,12 +35,22 @@ export async function listForBackup() {
     url: URL.createObjectURL(new Blob([bytes], { type: contentType })),
   }));
 }
-// Same id, same record: restoring a file again adds nothing.
+export const has = id => run("readonly", store => store.count(id));
+// Only adds, in one transaction: "added", "same" (already here with these bytes) or "different" (the id holds other
+// bytes, which stay).
 export async function restore(photo, blob) {
   const kind = photo.date === DATES.audio ? "audio" : "image";
-  await put({
+  const record = {
     id: photo.backupId, kind, name: String(photo.name || `restored-${kind}`).slice(0, 80), contentType: photo.contentType,
     bytes: await blob.arrayBuffer(), width: Number(photo.width) || 0, height: Number(photo.height) || 0,
     createdAt: Number(photo.createdAt) || Date.now(),
+  };
+  let kept;
+  await run("readwrite", store => {
+    const found = store.get(record.id);
+    found.onsuccess = () => { kept = found.result; if (!kept) store.add(record); };
+    return found;
   });
+  if (!kept) return "added";
+  return await sameBytes(new Blob([kept.bytes]), blob) ? "same" : "different";
 }

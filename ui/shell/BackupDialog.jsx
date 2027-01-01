@@ -186,6 +186,7 @@ export function BackupDialog() {
               <div>
                 <strong id="importFileName">{preview?.name || ""}</strong>
                 <small id="importSummary">{preview?.summary || ""}</small>
+                {preview?.contents?.map(line => <small key={line} className="import-contents">{line}</small>)}
               </div>
             </div>
             <div className="import-preview-actions">

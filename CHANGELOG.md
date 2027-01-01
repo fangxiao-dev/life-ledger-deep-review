@@ -4,6 +4,7 @@ All notable changes are documented here.
 
 ## [Unreleased]
 
+- Backup: restoring a `.llmedia` file now also brings back the photo walls and insight pictures it holds (in the hosted edition the walls then show on your other devices too). Before confirming you see what is in the file and what will not fit; pictures are only added, and when a restore stops your records stay as they were.
 - Photos (hosted edition): an upload the server did not confirm, for example after the sign-in expired, is now reported as failed. Before, a restore could count such a photo as stored and replace the records.
 - Photos: a photo restored from a backup keeps the time it was added, so the photos of a day come back in the order they had. Before, each got the time of the restore and the order followed the file. The hosted edition sets the time on the server, as before.
 - Insights: screenshots of insights deleted over 30 days ago are not removed while "Undo last restore" is still possible, so undoing does not bring back an insight without its picture.

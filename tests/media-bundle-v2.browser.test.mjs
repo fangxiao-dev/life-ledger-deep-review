@@ -53,6 +53,7 @@ function both(name, run) {
     try {
       const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
       await page.route("**/test-splash-media.js", route => route.fulfill({ contentType: "text/javascript", body: read("ui/splash-media.js") }));
+      await page.route("**/media-store.js", route => route.fulfill({ contentType: "text/javascript", body: read("ui/media-store.js") })); // what it imports
       await page.addInitScript(() => {
         window.alerts = [];
         window.appConfirm = async () => true;
@@ -158,9 +159,9 @@ const FAILURES = {
   },
   // As when the device is full: the write is accepted, then the transaction is given up.
   "the write is given up after it was accepted": () => {
-    const { put } = IDBObjectStore.prototype;
-    IDBObjectStore.prototype.put = function (value, ...rest) {
-      const request = put.call(this, value, ...rest);
+    const { add } = IDBObjectStore.prototype;
+    IDBObjectStore.prototype.add = function (value, ...rest) {
+      const request = add.call(this, value, ...rest);
       if (this.name === "media") request.addEventListener("success", () => this.transaction.abort());
       return request;
     };

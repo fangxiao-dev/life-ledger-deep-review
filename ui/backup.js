@@ -163,11 +163,24 @@ export function importStats(candidate) {
     date,
   });
 }
+// What a media backup holds, by kind, and what it says it could not take along.
+function mediaContents(manifest) {
+  if (!manifest) return [];
+  const held = { day: 0, wall: 0, insight: 0, splash: 0 };
+  for (const photo of manifest.photos) {
+    held[photo.date === "__wall__" ? "wall" : photo.date === "__insight__" ? "insight" : window.LifeLedgerMediaBackup.isSplashEntry(photo) ? "splash" : "day"] += 1;
+  }
+  const line = (key, counts) => {
+    const list = Object.entries(counts).filter(([, n]) => n).map(([kind, n]) => tr(`backup.kinds.${kind}`, { n }));
+    return list.length ? tr(key, { list: list.join(" · ") }) : "";
+  };
+  return [line("backup.mediaHolds", held), line("backup.mediaLacks", manifest.missing || {})].filter(Boolean);
+}
 // The picked backup (pendingImport / pendingMediaImport) and what the dialog shows for it (backupImportView).
 export function showImportPreview(candidate, media, name, badge) {
   pageState.pendingImport = candidate;
   pageState.pendingMediaImport = media;
-  pageState.backupImportView = { name, badge, summary: importStats(candidate) };
+  pageState.backupImportView = { name, badge, summary: importStats(candidate), contents: mediaContents(media?.manifest) };
   window.LifeLedgerViews.render("backupDialog");
 }
 export function showImportError(message) {
@@ -221,7 +234,8 @@ export async function previewAndroidImport() {
     const source = await androidReadSource(picked.uri);
     let manifest = null;
     try {
-      manifest = await window.LifeLedgerMediaBackup.parseBundlePreview(source, source.length);
+      // Only the manifest: the whole file is checked when it is restored, before the first write.
+      manifest = await window.LifeLedgerMediaBackup.parseBundleManifest(source, source.length);
     } catch (error) {
       bundle ||= Boolean(error?.inBundle);
       if (bundle) throw error; // a bad bundle is a bad bundle, not a JSON file

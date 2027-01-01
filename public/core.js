@@ -7417,6 +7417,22 @@ var LifeLedgerCore = (() => {
         mediaInvalid: "\u65E0\u6CD5\u8BFB\u53D6\u8FD9\u4E2A\u7167\u7247\u5907\u4EFD\u3002\u8BF7\u9009\u62E9 Life Ledger \u5BFC\u51FA\u7684 .llmedia \u6587\u4EF6\u3002",
         diskFull: "\u78C1\u76D8\u7A7A\u95F4\u4E0D\u8DB3\uFF0C\u6CA1\u6709\u4FDD\u5B58\u3002",
         deviceFull: "\u672C\u673A\u7A7A\u95F4\u4E0D\u8DB3\uFF0C\u8BB0\u5F55\u6CA1\u6709\u6539\u52A8\u3002",
+        kinds: { day: "\u65E5\u8BB0\u7167\u7247 {n} \u5F20", wall: "\u7167\u7247\u5899 {n} \u9879", insight: "\u6D1E\u89C1\u56FE\u7247 {n} \u5F20", splash: "\u540D\u8A00\u56FE\u7247\u548C\u97F3\u4E50 {n} \u4E2A" },
+        mediaHolds: "\u6587\u4EF6\u91CC\u6709\uFF1A{list}",
+        mediaLacks: "\u6587\u4EF6\u91CC\u7F3A\u5C11\uFF1A{list}",
+        mediaNoRoom: "\u6709 {n} \u5F20\u65E5\u8BB0\u7167\u7247\u653E\u4E0D\u4E0B\uFF08\u6BCF\u5929\u6700\u591A 3 \u5F20\uFF09\u3002",
+        mediaTypeAsk: "\u6709 {n} \u9879\u7167\u7247\u5899\u6216\u6D1E\u89C1\u56FE\u7247\u7684\u683C\u5F0F\u8FD9\u91CC\u5B58\u4E0D\u4E86\uFF0C\u4E0D\u4F1A\u6062\u590D\u3002",
+        mediaNoCheck: "\u6CA1\u6CD5\u6838\u5BF9\u8FD9\u91CC\u5DF2\u7ECF\u6709\u54EA\u4E9B\u7167\u7247\uFF0C\u6240\u4EE5\u6CA1\u6709\u6062\u590D\u3002\u8BB0\u5F55\u6CA1\u6709\u6539\u52A8\u3002\u8BF7\u5237\u65B0\u9875\u9762\u540E\u518D\u8BD5\u3002",
+        mediaProgress: "\u6B63\u5728\u6062\u590D\u56FE\u7247 {i} / {n}\u2026\u2026",
+        mediaDifferent: "\u6709 {n} \u9879\u6CA1\u6709\u6062\u590D\uFF1A\u8FD9\u91CC\u5DF2\u7ECF\u6709\u540C\u4E00\u7F16\u53F7\u4F46\u5185\u5BB9\u4E0D\u540C\u7684\u6587\u4EF6\uFF0C\u4FDD\u7559\u4E86\u539F\u6765\u7684\u3002",
+        mediaTypeLeft: "\u6709 {n} \u9879\u6CA1\u6709\u6062\u590D\uFF1A\u8FD9\u91CC\u5B58\u4E0D\u4E86\u5B83\u7684\u683C\u5F0F\u3002",
+        mediaBroken: "\u8FD9\u4E2A\u7167\u7247\u5907\u4EFD\u8BFB\u4E0D\u51FA\u6765\uFF0C\u6216\u5728\u4F60\u786E\u8BA4\u4E4B\u540E\u53D8\u8FC7\u3002\u8BB0\u5F55\u6CA1\u6709\u6539\u52A8\u3002\u8BF7\u91CD\u65B0\u9009\u62E9\u6587\u4EF6\u3002",
+        mediaCloudFull: "\u4E91\u7AEF\u7167\u7247\u7A7A\u95F4\u6216\u672C\u6708\u989D\u5EA6\u5DF2\u7ECF\u7528\u5B8C\uFF0C\u6062\u590D\u505C\u6B62\u4E86\u3002\u8BB0\u5F55\u6CA1\u6709\u6539\u52A8\u3002",
+        mediaSignedOut: "\u767B\u5F55\u5DF2\u8FC7\u671F\uFF0C\u6062\u590D\u505C\u6B62\u4E86\u3002\u8BB0\u5F55\u6CA1\u6709\u6539\u52A8\u3002\u8BF7\u5237\u65B0\u9875\u9762\u91CD\u65B0\u767B\u5F55\u540E\u518D\u8BD5\u3002",
+        mediaOffline: "\u8FDE\u4E0D\u4E0A\u7F51\u7EDC\uFF0C\u6062\u590D\u505C\u6B62\u4E86\u3002\u8BB0\u5F55\u6CA1\u6709\u6539\u52A8\u3002\u8BF7\u8054\u7F51\u540E\u518D\u8BD5\u3002",
+        mediaWallFirst: "\u7167\u7247\u5899\u8FD8\u6CA1\u6709\u540C\u6B65\u597D\uFF0C\u6216\u672C\u673A\u7167\u7247\u8BFB\u4E0D\u51FA\u6765\uFF0C\u6240\u4EE5\u6CA1\u6709\u6062\u590D\u3002\u8BB0\u5F55\u6CA1\u6709\u6539\u52A8\u3002\u8BF7\u5237\u65B0\u9875\u9762\uFF0C\u7B49\u540C\u6B65\u5B8C\u6210\u540E\u518D\u8BD5\u3002",
+        mediaStopped: "\u6062\u590D\u6CA1\u6709\u5B8C\u6210\uFF0C\u8BB0\u5F55\u6CA1\u6709\u6539\u52A8\u3002\u8BF7\u518D\u8BD5\u4E00\u6B21\u3002",
+        mediaKept: "\u5DF2\u7ECF\u5B58\u8FDB\u53BB\u7684\u56FE\u7247\u4F1A\u4FDD\u7559\uFF0C\u518D\u8BD5\u4E00\u6B21\u4E0D\u4F1A\u91CD\u590D\u3002",
         summary: "{scope} \xB7 {habits} \u4E2A\u4E60\u60EF \xB7 {days} \u5929\u8BB0\u5F55 \xB7 \u5BFC\u51FA\u4E8E {date}",
         scopeAll: "\u5B8C\u6574\u5907\u4EFD",
         scopePartial: "\u90E8\u5206\u5907\u4EFD",
@@ -8224,6 +8240,22 @@ var LifeLedgerCore = (() => {
         mediaInvalid: "This photo backup could not be read. Choose a .llmedia file exported by Life Ledger.",
         diskFull: "The disk is full. Nothing was saved.",
         deviceFull: "This device is out of space. Your records were not changed.",
+        kinds: { day: "day photos: {n}", wall: "photo wall items: {n}", insight: "insight pictures: {n}", splash: "quote pictures and music: {n}" },
+        mediaHolds: "In the file: {list}",
+        mediaLacks: "Missing from the file: {list}",
+        mediaNoRoom: "{n} day photo(s) will not fit: a day holds three.",
+        mediaTypeAsk: "{n} photo wall or insight item(s) have a format that cannot be stored here and will not be restored.",
+        mediaNoCheck: "The photos already here could not be checked, so nothing was restored. Your records are unchanged. Reload the page and try again.",
+        mediaProgress: "Restoring picture {i} of {n}\u2026",
+        mediaDifferent: "{n} item(s) were not restored: a different file with the same ID is already here and was kept.",
+        mediaTypeLeft: "{n} item(s) were not restored: their format cannot be stored here.",
+        mediaBroken: "This photo backup could not be read, or it changed after you confirmed. Your records are unchanged. Choose the file again.",
+        mediaCloudFull: "The cloud photo space or this month's allowance is used up, so the restore stopped. Your records are unchanged.",
+        mediaSignedOut: "Your sign-in has expired, so the restore stopped. Your records are unchanged. Reload the page, sign in and try again.",
+        mediaOffline: "There is no connection, so the restore stopped. Your records are unchanged. Try again when you are online.",
+        mediaWallFirst: "A photo wall has not synced yet, or the photos on this device could not be read, so nothing was restored. Your records are unchanged. Reload the page, wait for the sync and try again.",
+        mediaStopped: "The restore did not finish. Your records are unchanged. Try again.",
+        mediaKept: "Pictures already stored stay; trying again adds none twice.",
         summary: "{scope} \xB7 {habits} habits \xB7 {days} recorded days \xB7 exported {date}",
         scopeAll: "Complete backup",
         scopePartial: "Partial backup",
@@ -9031,6 +9063,22 @@ var LifeLedgerCore = (() => {
         mediaInvalid: "Diese Fotosicherung konnte nicht gelesen werden. W\xE4hle eine von Life Ledger exportierte .llmedia-Datei.",
         diskFull: "Nicht genug Speicherplatz auf dem Datentr\xE4ger. Es wurde nichts gespeichert.",
         deviceFull: "Nicht genug Speicherplatz auf diesem Ger\xE4t. Deine Eintr\xE4ge wurden nicht ge\xE4ndert.",
+        kinds: { day: "Tagesfotos: {n}", wall: "Fotowand-Eintr\xE4ge: {n}", insight: "Einblick-Bilder: {n}", splash: "Bilder und Musik zum Spruch: {n}" },
+        mediaHolds: "In der Datei: {list}",
+        mediaLacks: "Fehlt in der Datei: {list}",
+        mediaNoRoom: "{n} Tagesfoto(s) passen nicht: Ein Tag fasst drei.",
+        mediaTypeAsk: "{n} Fotowand- oder Einblick-Element(e) haben ein Format, das hier nicht gespeichert werden kann, und werden nicht wiederhergestellt.",
+        mediaNoCheck: "Die vorhandenen Fotos konnten nicht gepr\xFCft werden, daher wurde nichts wiederhergestellt. Deine Eintr\xE4ge sind unver\xE4ndert. Bitte Seite neu laden und erneut versuchen.",
+        mediaProgress: "Bild {i} von {n} wird wiederhergestellt \u2026",
+        mediaDifferent: "{n} Element(e) nicht wiederhergestellt: Hier liegt bereits eine andere Datei mit derselben Kennung; sie bleibt.",
+        mediaTypeLeft: "{n} Element(e) nicht wiederhergestellt: Ihr Format kann hier nicht gespeichert werden.",
+        mediaBroken: "Diese Fotosicherung ist nicht lesbar oder wurde nach deiner Best\xE4tigung ge\xE4ndert. Deine Eintr\xE4ge sind unver\xE4ndert. Bitte die Datei erneut w\xE4hlen.",
+        mediaCloudFull: "Der Cloud-Fotospeicher oder das Monatskontingent ist aufgebraucht, die Wiederherstellung wurde angehalten. Deine Eintr\xE4ge sind unver\xE4ndert.",
+        mediaSignedOut: "Deine Anmeldung ist abgelaufen, die Wiederherstellung wurde angehalten. Deine Eintr\xE4ge sind unver\xE4ndert. Bitte neu laden, anmelden und erneut versuchen.",
+        mediaOffline: "Keine Verbindung, die Wiederherstellung wurde angehalten. Deine Eintr\xE4ge sind unver\xE4ndert. Bitte online erneut versuchen.",
+        mediaWallFirst: "Eine Fotowand ist noch nicht synchronisiert oder die Fotos auf diesem Ger\xE4t sind nicht lesbar, daher wurde nichts wiederhergestellt. Deine Eintr\xE4ge sind unver\xE4ndert. Bitte neu laden, die Synchronisierung abwarten und erneut versuchen.",
+        mediaStopped: "Die Wiederherstellung wurde nicht abgeschlossen. Deine Eintr\xE4ge sind unver\xE4ndert. Bitte erneut versuchen.",
+        mediaKept: "Bereits gespeicherte Bilder bleiben; ein neuer Versuch f\xFCgt keines doppelt hinzu.",
         summary: "{scope} \xB7 {habits} Gewohnheiten \xB7 {days} Tage mit Eintr\xE4gen \xB7 exportiert {date}",
         scopeAll: "Vollst\xE4ndige Sicherung",
         scopePartial: "Teilsicherung",
@@ -9953,6 +10001,20 @@ ${b}`;
     restoredRecords: () => restoredRecords,
     undoneRecords: () => undoneRecords
   });
+
+  // core/wall-media.js
+  function appendWallRows(wallMedia, added) {
+    const out = { ...wallMedia };
+    for (const [wall, rows] of Object.entries(added)) {
+      const have = Array.isArray(out[wall]) ? out[wall] : [];
+      const ids = new Set(have.map((row) => row.id));
+      const fresh = rows.filter((row) => !ids.has(row.id) && ids.add(row.id)).map(({ blob, size, local, ...row }) => row);
+      if (fresh.length) out[wall] = [...have, ...fresh];
+    }
+    return out;
+  }
+
+  // core/restore.js
   function draftStorage(storage2) {
     const changes2 = /* @__PURE__ */ new Map();
     let before = [];
@@ -9995,7 +10057,7 @@ ${b}`;
     for (const part of ["profile", "prefs"]) if (out[part] === void 0) delete out[part];
     return out;
   }
-  function restoredRecords({ picked, current, storage: storage2, suffix = "", cloud = false, now = Date.now(), lang, sampleShown = false, sampleEnds = false, blank }) {
+  function restoredRecords({ picked, current, storage: storage2, suffix = "", cloud = false, now = Date.now(), lang, sampleShown = false, sampleEnds = false, blank, wallRows = {} }) {
     const complete = picked.scope === "all", settings = draftStorage(storage2);
     const undoCopy = undoCopyOf(current, storage2, { suffix, now });
     const records = complete ? cloneData(picked.data) : mergeBackupData(sampleEnds ? blank : current, picked.data, lang);
@@ -10016,6 +10078,7 @@ ${b}`;
       }
     }
     const next = finished(records, current, { cloud, now, demo: sampleEnds ? void 0 : current.meta?.demo });
+    if (Object.keys(wallRows).length) next.wallMedia = appendWallRows(next.wallMedia, wallRows);
     return { records: keepTimes(next, [next, current]), undoCopy, settings };
   }
   function readUndoCopy(text2) {

@@ -43,6 +43,7 @@ export function fakeIndexedDB() {
     const among = range => () => byDate().filter(row => row.date >= range.from && row.date <= range.to);
     tx.objectStore = () => ({
       get: key => request(() => rows.get(key)),
+      count: key => request(() => (key === undefined ? rows.size : Number(rows.has(key)))),
       getAll: () => request(sorted),
       add: row => request(() => {
         if (rows.has(row.id)) throw new DOMException("exists", "ConstraintError");

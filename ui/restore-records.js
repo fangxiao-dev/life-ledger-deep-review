@@ -3,7 +3,7 @@
 import { readData } from "./data-store.js";
 import { tr, languageText } from "./i18n.js";
 import { chunkBridge } from "./backup.js";
-import * as splashMedia from "./splash-media.js";
+import { explained, leftOut, mediaQuestion, restoreMedia } from "./media-restore.js";
 import { pageState } from "./page.js";
 import { cleanStarterWorkspaceBase, isDemoWorkspaceActive, checkSampleUnchanged, sampleRecordsUnchanged } from "./demo.js";
 import { noticeAfterReload, olderFiles, olderFilesText, orSayWhy, replaceAndReload } from "./replace-records.js";
@@ -28,70 +28,39 @@ export const restorePendingImport = () => askedOnce(async () => {
   const picked = pageState.pendingImport, media = pageState.pendingMediaImport;
   if (!picked) return;
   if (undoCopyWaits()) { void window.appAlert(undoFirst()); return; }
-  if (!await window.appConfirm(`${tr(picked.scope === "all" ? "backup.confirmFull" : "backup.confirmPartial")}${pageState.cloudMode ? `\n\n${tr("backup.cloudWarning")}` : ""}`)) return;
-  let settings, left = 0;
+  let note;
+  try { note = await mediaQuestion(media); } catch (error) {
+    console.warn("The media of the file could not be compared with what is here", error);
+    void window.appAlert(tr("backup.mediaNoCheck"));
+    return;
+  }
+  if (!await window.appConfirm(`${tr(picked.scope === "all" ? "backup.confirmFull" : "backup.confirmPartial")}${pageState.cloudMode ? `\n\n${tr("backup.cloudWarning")}` : ""}${note && `\n\n${note}`}`)) return;
+  let settings, restored;
   await orSayWhy(replaceAndReload({
     // The sample is looked at before the file's photos are there: they are not the user's own additions to it. Photos are
     // only added: when the records cannot be written nothing is lost, and trying again adds none twice.
-    prepare: async () => ({ unchanged: sampleWasUnchanged ||= await checkSampleUnchanged(), skipped: await restorePhotos(media) }),
-    build: ({ unchanged, skipped }) => {
+    prepare: async say => {
+      const unchanged = sampleWasUnchanged ||= await checkSampleUnchanged();
+      restored = await restoreMedia(media, chunkBridge(), say);
+      return { unchanged };
+    },
+    build: ({ unchanged }) => {
       if (undoCopyWaits()) throw Object.assign(new Error("undo copy waits"), { notice: undoFirst() }); // another window restored
       // A complete restore replaces everything, as its question says. A part starts from blank records only instead of
       // an unchanged sample; into one with the user's changes it merges like into any records.
       const sampleShown = isDemoWorkspaceActive(), sampleEnds = sampleShown && (picked.scope === "all" || (unchanged && sampleRecordsUnchanged()));
-      const next = core().restore.restoredRecords({ ...place(), picked, lang: pageState.currentLang, sampleShown, sampleEnds, blank: cleanStarterWorkspaceBase() });
+      const next = core().restore.restoredRecords({ ...place(), picked, lang: pageState.currentLang, sampleShown, sampleEnds, blank: cleanStarterWorkspaceBase(), wallRows: restored.rows });
       settings = next.settings;
-      left = skipped;
       return { [pageState.RESTORE_SAFETY_KEY]: JSON.stringify(next.undoCopy), [pageState.STORAGE_KEY]: JSON.stringify(next.records) };
     },
     after: () => {
-      noticeAfterReload(left ? tr("backup.mediaDayFull").replace("{n}", String(left)) : tr("toast.restored"), left > 0);
+      const left = leftOut(restored.left);
+      noticeAfterReload(left || tr("toast.restored"), Boolean(left));
       settings.write();
     },
-  }));
+    // The records could not be written after the media were: why, and that those stay.
+  }).catch(error => { throw restored?.stored && !error.otherWindow ? explained(error, restored.stored) : error; }));
 });
-
-// Returns how many photos were left out: a day that already holds three must not stop the rest (M2-18).
-async function restorePhotos(media) {
-  let skipped = 0, source;
-  const restoreOne = async (photo, blob) => {
-    // The opening quote's pictures and music are not photos of a day: own store, no limit of three.
-    if (window.LifeLedgerMediaBackup.isSplashEntry(photo)) return splashMedia.restore(photo, blob);
-    try { await pageState.photoMemories.restorePhoto(photo, blob); } catch (error) {
-      if (error?.code !== "PHOTO_DAY_LIMIT") throw error;
-      skipped += 1;
-    }
-  };
-  // Wall and insight media cannot be restored yet: refuse the whole file rather than store them as day photos.
-  const refuseUnrestorable = entries => {
-    if (entries.some(({ photo }) => photo.date === "__wall__" || photo.date === "__insight__")) throw new Error("unrestorable media");
-  };
-  try {
-    if (media?.androidImport && media?.androidUri) {
-      const { parseBundlePreview, parseBundleStream } = window.LifeLedgerMediaBackup;
-      const read = () => core().backup.androidReadSource(chunkBridge(), media.androidUri);
-      // The whole file is checked before the first photo is written.
-      source = await read();
-      await parseBundlePreview(source, source.length);
-      await source.close();
-      source = await read();
-      const parsed = await parseBundleStream(source, source.length);
-      refuseUnrestorable(parsed.entries);
-      for (const entry of parsed.entries) await restoreOne(entry.photo, await entry.readBlob());
-      await source.close(); // surfaces a native checksum mismatch; the finally below only cleans up
-    } else {
-      refuseUnrestorable(media?.entries || []);
-      // Every entry is read before the first one is written.
-      for (const entry of media?.entries || []) await entry.blob.arrayBuffer();
-      for (const entry of media?.entries || []) await restoreOne(entry.photo, entry.blob);
-    }
-  } catch (error) {
-    // Mac: the file is fine when it is this device's photo library that is full; no record has been written yet.
-    const full = pageState.desktopBridge && error?.code === "PHOTO_LOCAL_FULL";
-    throw Object.assign(error, { notice: tr(full ? "backup.deviceFull" : "backup.mediaInvalid") });
-  } finally { await source?.close().catch(() => {}); }
-  return skipped;
-}
 
 export const undoLastRestore = () => askedOnce(async () => {
   const { stateStorage, RESTORE_SAFETY_KEY } = pageState, archiveKey = `${RESTORE_SAFETY_KEY}-history`;
