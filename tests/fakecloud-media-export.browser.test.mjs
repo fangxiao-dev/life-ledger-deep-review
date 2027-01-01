@@ -48,9 +48,12 @@ cloudTest("a 404 is counted as missing; a cut connection makes no file", async (
   let downloads = 0;
   page.on("download", () => { downloads += 1; });
   await page.evaluate(() => { window.alerts = []; });
+  // The first, successful export's file stays while its download may read it; the failed one leaves none.
+  const kept = await temporary(page);
+  assert.equal(kept.length, 1);
   await startExport(page);
   await page.waitForFunction(() => window.alerts.length === 1);
   assert.match(await page.evaluate(() => window.alerts[0]), /no connection/);
-  assert.deepEqual([downloads, await temporary(page)], [0, []]);
+  assert.deepEqual([downloads, await temporary(page)], [0, kept]);
   await page.context().close();
 });

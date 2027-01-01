@@ -10,6 +10,7 @@ import { crc32 } from "node:zlib";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import * as core from "../core/backup.js";
+import { privateFiles } from "./helpers/private-files.mjs";
 
 const KIB = 1024, MIB = 1024 * 1024;
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -18,11 +19,11 @@ const source = path => readFileSync(new URL(`../${path}`, import.meta.url), "utf
 // The flows with every other module of the page replaced by `__stubs`.
 const flows = (await build({
   absWorkingDir: root, bundle: true, format: "iife", globalName: "flows", write: false,
-  stdin: { resolveDir: root, contents: `export * as backup from "./ui/backup.js"; export * as restore from "./ui/restore-records.js";` },
+  stdin: { resolveDir: root, contents: `export * as backup from "./ui/backup.js"; export * as restore from "./ui/restore-records.js"; export * as bridge from "./ui/data-bridge.js"; export * as settings from "./ui/profile-settings.js";` },
   plugins: [{
     name: "stubs",
     setup(b) {
-      b.onResolve({ filter: /^\.\.?\// }, args => args.importer.includes("ui") && !/\/(backup|restore-records|media-restore|media-export|export-temp)\.js$/.test(args.path) ? { path: "stubs", namespace: "stubs" } : undefined);
+      b.onResolve({ filter: /^\.\.?\// }, args => args.importer.includes("ui") && !/\/(backup|restore-records|media-restore|media-export|export-temp|data-bridge|profile-settings)\.js$/.test(args.path) ? { path: "stubs", namespace: "stubs" } : undefined);
       b.onLoad({ filter: /./, namespace: "stubs" }, () => ({ contents: "module.exports = __stubs;" }));
     },
   }],
@@ -119,7 +120,7 @@ function page({ mac, android, restorePhoto, listEntries, wallAdd, dialog, bytes,
     stateStorage: { getItem: () => null }, RESTORE_SAFETY_KEY: "safety", STORAGE_KEY: "records",
     photoMemories: {
       listEntries: listEntries || (async () => (bytes ? photos(3).map(({ url, ...photo }) => ({ ...photo, contentType: "image/jpeg", size: bytes.length })) : [])),
-      readPhoto: async () => new Blob([bytes], { type: "image/jpeg" }), restorePhoto: restorePhoto || (async () => {}),
+      readPhoto: async () => new Blob([bytes], { type: "image/jpeg" }), readPhotoData: async () => bytes.slice().buffer, restorePhoto: restorePhoto || (async () => {}),
     },
   };
   const window = {
@@ -438,31 +439,57 @@ test("a cancelled export says nothing; only Android, which cannot take the file 
   assert.deepEqual([app.seen.alerts, app.seen.toasts], [["backup.exportIncomplete"], []]);
 });
 
-test("a second export with photos leaves the first one's temporary file to its own timer", async t => {
-  // The browser's private file system, as far as one export needs it; the locks are Node's own.
-  const files = new Map();
-  const folder = {
-    async getFileHandle(name) {
-      const parts = [];
-      files.set(name, new Blob());
-      return { createWritable: async () => ({ write: async blob => parts.push(blob), close: async () => files.set(name, new Blob(parts)), abort: async () => {} }), getFile: async () => files.get(name) };
-    },
-    removeEntry: async name => { files.delete(name); },
-    async *keys() { yield* [...files.keys()]; },
-  };
-  Object.defineProperty(navigator, "storage", { configurable: true, value: { getDirectory: async () => ({ getDirectoryHandle: async () => folder }), estimate: async () => ({}) } });
-  globalThis.document = { createElement: () => ({ style: {}, click() {}, remove() {} }), body: { append() {} } };
-  t.after(() => { delete navigator.storage; delete globalThis.document; });
-  t.mock.timers.enable({ apis: ["setTimeout"] });
+// This device's month export through the browser's download, with a private file system.
+function webExport(t) {
+  const disk = privateFiles(), seen = { downloads: 0 };
+  globalThis.document = { createElement: () => ({ style: {}, click() { seen.downloads += 1; }, remove() {} }), body: { append() {} } };
+  t.after(() => { disk.restore(); delete globalThis.document; });
+  t.mock.timers.enable({ apis: ["setTimeout"] }); // the five minutes of the temporary file
   const app = page({ bytes: photoBytes(1000) });
   const once = () => app.backup.exportBackup({ scope: "month", month: "2026-03", includePhotos: true });
+  return { app, disk, seen, once };
+}
+
+test("a second export with photos leaves the first one's temporary file to its own timer", { timeout: 10000 }, async t => {
+  const { app, disk, once } = webExport(t);
   await once();
-  const [first] = files.keys();
+  const [first] = disk.files.keys();
   await once();
   assert.deepEqual(app.seen.alerts, []);
-  assert.equal(files.size, 2);
-  assert.ok(files.has(first), "its download may still be reading");
+  assert.equal(disk.files.size, 2);
+  assert.ok(disk.files.has(first), "its download may still be reading");
   t.mock.timers.tick(5 * 60 * 1000);
-  for (let i = 0; i < 100 && files.size; i++) await new Promise(done => setImmediate(done));
-  assert.equal(files.size, 0);
+  await disk.emptied;
 });
+
+test("an expired sign-in while a file is being written stops the export and says so", async t => {
+  const { app, disk, seen, once } = webExport(t);
+  let hooks, writes = 0;
+  globalThis.LifeLedgerCore.store = { onLocalSaveError() {}, subscribe() {} };
+  globalThis.LifeLedgerCore.cloud = { connect: given => { hooks = given; } };
+  app.bridge.connectData(); // the page's own status callback
+  disk.onWrite = () => { writes += 1; hooks.status("auth", "save.authExpired"); };
+  await once();
+  assert.deepEqual([writes, seen.downloads, [...disk.files.keys()]], [1, 0, []]);
+  assert.deepEqual([app.seen.alerts, app.seen.toasts], [["backup.exportSignedOut"], []]);
+});
+
+test("\"Clear this device\" while a file is being written stops the export without a word", async t => {
+  const { app, disk, seen, once } = webExport(t);
+  disk.onWrite = () => app.settings.clearLocalRecords(); // the question is answered with yes
+  await once();
+  assert.deepEqual([seen.downloads, [...disk.files.keys()], app.seen.alerts, app.seen.toasts], [0, [], [], []]);
+});
+
+test("a cancel between the Mac save window and the first write takes the picked file back", () => withDir(async dir => {
+  const made = fakeNative(dir);
+  const app = page({ bytes: photoBytes(1000), mac: macBridge(async (command, ...rest) => {
+    const answer = await made.invoke(command, ...rest);
+    if (command === "backup_pick_export") app.backup.cancelExport();
+    return answer;
+  }) });
+  await app.backup.exportBackup({ scope: "month", month: "2026-03", includePhotos: true });
+  made.close();
+  assert.deepEqual(made.calls, ["backup_pick_export", "backup_abort_write"]);
+  assert.deepEqual([readdirSync(dir), app.seen.alerts, app.seen.toasts], [[], [], []]);
+}));
