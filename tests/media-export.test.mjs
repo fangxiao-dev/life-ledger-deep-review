@@ -42,7 +42,7 @@ const folder = {
       const parts = [];
       let open = true;
       return {
-        write: async blob => { await faults.write?.(); parts.push(blob); },
+        write: async data => { await faults.write?.(data); parts.push(data); },
         close: async () => { open = false; files.set(name, new Blob(parts)); },
         abort: async () => { if (!open) throw new TypeError("closed"); open = false; },
       };
@@ -147,7 +147,7 @@ const listed = rows => rows.map(row => [row.date, row.wall, row.date.startsWith(
 
 test("everything on this device goes into one file, each file read once", async t => {
   await fill();
-  const days = t.mock.method(pageState.photoMemories, "readPhoto");
+  const days = t.mock.method(pageState.photoMemories, "readPhotoData");
   const walls = Object.values(wallStores).map(wall => t.mock.method(wall, "read"));
   const how = run();
   await exportAll(backup("all", INSIGHTS), how);
@@ -164,10 +164,11 @@ test("everything on this device goes into one file, each file read once", async 
 
 test("what the browser reads back from disk is not copied; the rest goes through one temporary file", async () => {
   await fill();
-  let written = 0;
-  faults.write = () => { written += 1; };
+  const written = [];
+  faults.write = data => { written.push(data.constructor.name); };
   await exportAll(backup("all", INSIGHTS));
-  assert.equal(written, 3, "two day photos and the quote's picture");
+  // As stored, with no Blob beside them: two day photos and the quote's picture.
+  assert.deepEqual(written, ["ArrayBuffer", "ArrayBuffer", "ArrayBuffer"]);
   assert.equal(temporary().length, 1, "kept while the download may still be reading");
   assert.equal(files.get(temporary()[0]).size, 120);
   await clearExports();
@@ -461,6 +462,18 @@ test("two windows: a cleaner leaves the other window's file until that window is
   await one.clearExports(); // its file is gone already
 });
 
+test("a browser that cannot open its private file system has nothing to clean, and exports from memory", async t => {
+  const refused = () => { throw new DOMException("refused", "UnknownError"); };
+  const open = t.mock.method(fileSystem, "getDirectory", async () => refused());
+  await clearExports();
+  await fill();
+  await exportAll(backup("all", INSIGHTS));
+  assert.deepEqual(listed((await opened()).rows), EXPECTED);
+  open.mock.restore();
+  t.mock.method(fileSystem, "getDirectory", async () => ({ getDirectoryHandle: async () => refused() }));
+  await assert.rejects(clearExports(), { name: "UnknownError" }, "any other failure is not passed over");
+});
+
 test("a file left by a closed window goes, and a failed removal is not passed over", async t => {
   await folder.getFileHandle("export-left");
   made = true;
@@ -480,9 +493,9 @@ test("\"Clear this device\" deletes the temporary file, also when it is finished
   assert.deepEqual([temporary(), marks.size], [[], 0]);
 });
 
-test("the sign-out, the expired sign-in and the start of the app clean up too", async () => {
+test("the sign-out, the start of the app and the next export clean up too", async () => {
   const { readFileSync } = await import("node:fs");
-  for (const file of ["ui/shell/CloudbaseAuth.jsx", "ui/data-bridge.js", "ui/start.js", "ui/backup.js"]) {
+  for (const file of ["ui/shell/CloudbaseAuth.jsx", "ui/start.js", "ui/backup.js"]) {
     assert.match(readFileSync(new URL(`../${file}`, import.meta.url), "utf8"), /(clear|sweep)Exports\(\)/, file);
   }
 });

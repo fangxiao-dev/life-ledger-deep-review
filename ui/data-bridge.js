@@ -43,8 +43,8 @@ export function connectData() {
   cloud.connect({
     status: (mode, key) => {
       setSaveMode(mode, tr(key));
-      // Signed out: no photos of this account stay behind in a temporary file.
-      if (mode === "auth") void clearExports().catch(error => console.warn("Temporary export files were not all removed", error));
+      // Signed out: no export goes on, and no photos of this account stay behind in a temporary file.
+      if (mode === "auth") void clearExports("signed-out").catch(error => console.warn("Temporary export files were not all removed", error));
     },
     toast: key => showToast(tr(key)),
     remoteApplied: () => renderAll(),

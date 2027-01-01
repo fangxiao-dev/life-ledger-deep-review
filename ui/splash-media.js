@@ -50,6 +50,8 @@ export async function read(id) {
   const record = await run("readonly", store => store.get(id));
   return record?.bytes ? new Blob([record.bytes], { type: record.contentType }) : null;
 }
+// The same as the stored ArrayBuffer, for writing it on without a Blob beside it.
+export const bytes = async id => (await run("readonly", store => store.get(id)))?.bytes || null;
 export const has = id => run("readonly", store => store.count(id));
 // Only adds, in one transaction: "added", "same" (already here with these bytes) or "different" (the id holds other
 // bytes, which stay).

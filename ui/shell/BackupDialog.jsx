@@ -101,7 +101,7 @@ export function BackupDialog() {
   const view = live ? pageState.backupImportView : null;
   const preview = view && !view.error ? view : null;
   return (
-    <dialog id="exportDialog" className="export-dialog" onClose={cancelExport}>
+    <dialog id="exportDialog" className="export-dialog" onClose={() => cancelExport()}>
       <form method="dialog" id="exportForm" onSubmit={async event => {
         event.preventDefault();
         setExporting(pageState.photosEnabled && photos ? "media" : "plain");
@@ -224,7 +224,7 @@ export function BackupDialog() {
           <button className="text-button undo-restore-button" id="undoRestore" type="button" hidden={!undo} onClick={() => undoLastRestore()}>{text("backup.undo", "撤销上一次恢复")}</button>
         </section>
         <footer>
-          <button className="secondary-button close-export-dialog" type="button" id="exportCancel" onClick={cancellable ? cancelExport : close}>
+          <button className="secondary-button close-export-dialog" type="button" id="exportCancel" onClick={cancellable ? () => cancelExport() : close}>
             {cancellable ? tr("backup.exportCancel") : <T k="export.cancel">{"完成"}</T>}
           </button>
           <button className="primary-button" type="submit" id="exportConfirm" hidden={tab !== "export" ? true : undefined} disabled={exporting ? true : undefined}>

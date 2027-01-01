@@ -8,7 +8,7 @@ import { showToast } from "./toast-store.js";
 import { pulseModalDialog } from "./page-render.js";
 import { isoDate } from "../core/model.js";
 import { setSaveMode, pullCloudState, syncConflictRecordOptions } from "./data-bridge.js";
-import { sweepExports } from "./export-temp.js";
+import { cancelExport, startExport, sweepExports } from "./export-temp.js";
 import { exportErrorText, exportMediaBackup } from "./media-export.js";
 let backupCore, importedPayload;
 export function refreshConflictRecoveryVisibility() {
@@ -109,12 +109,10 @@ export async function saveBackupBlob(blob, filename) {
   const result = await pageState.desktopBridge.saveBackupJson({ filename, contents });
   if (!result?.cancelled) showToast(tr("toast.exported"));
 }
-let running = null; // the media export that can be cancelled
-export const cancelExport = () => running?.abort();
+export { cancelExport };
 // Export from the dialog: { scope, month, date, includePhotos }. say(text) shows the progress of a media export.
 export async function exportBackup({ scope, month, date, includePhotos }, say = () => {}) {
-  const controller = includePhotos ? (running = new AbortController()) : null;
-  const run = { signal: controller?.signal, say };
+  const run = { signal: includePhotos ? startExport().signal : undefined, say };
   try {
     // What is left over goes before the next export.
     await sweepExports().catch(error => console.warn("Temporary export files were not all removed", error));
@@ -133,9 +131,10 @@ export async function exportBackup({ scope, month, date, includePhotos }, say = 
       }
     }
   } catch (error) {
-    // A cancelled export says nothing, except about a file it could not take back.
+    // A cancelled export says nothing, except that the sign-in expired, and about a file it could not take back.
     if (run.signal?.aborted) {
-      if (run.incomplete) void window.appAlert(tr("backup.exportIncomplete"));
+      const said = [run.signal.reason === "signed-out" && tr("backup.exportSignedOut"), run.incomplete && tr("backup.exportIncomplete")].filter(Boolean);
+      if (said.length) void window.appAlert(said.join("\n"));
       return;
     }
     console.warn("Backup export failed", error);
@@ -145,8 +144,6 @@ export async function exportBackup({ scope, month, date, includePhotos }, say = 
       : includePhotos ? exportErrorText(error)
       : String(error?.message || error).includes("disk-full") ? tr("backup.diskFull") : tr("backup.exportStopped");
     void window.appAlert(run.incomplete ? `${why}\n${tr("backup.exportIncomplete")}` : why);
-  } finally {
-    if (running === controller) running = null;
   }
 }
 

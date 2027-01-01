@@ -14,12 +14,13 @@ export const MEMORY_WARN_BYTES = 300 * 1024 * 1024;
 const SPLASH = { image: "__splash_image__", audio: "__splash_audio__" };
 
 // What goes into the file with `backup`: for all history every picture the records refer to, for a month its day
-// photos. Each entry brings read() (null when the file is not there), `size` when it is known beforehand, and `stored`
-// when its Blob is one the browser reads back from disk. Anything that cannot be listed or read throws.
+// photos. Each entry brings read() (a Blob, or null when the file is not there), `size` when it is known beforehand,
+// `stored` when that Blob is one the browser reads back from disk, and for files stored as bytes data(), which needs no
+// Blob. Anything that cannot be listed or read throws.
 export async function collectMedia(backup, wait = work => work) {
   const photos = pageState.photoMemories, { start, end } = backup.range;
   const entries = (await wait(start ? photos.listEntries(start, end) : photos.listEntries()))
-    .map(row => ({ ...row, kind: "day", read: () => photos.readPhoto(row.id) }));
+    .map(row => ({ ...row, kind: "day", read: () => photos.readPhoto(row.id), data: () => photos.readPhotoData(row.id) }));
   if (start) return entries;
   for (const [wall, files] of Object.entries(wallStores)) {
     for (const row of (await wait(files.list())).items) {
@@ -39,7 +40,7 @@ export async function collectMedia(backup, wait = work => work) {
     });
   }
   for (const row of await wait(splashMedia.entries())) {
-    entries.push({ ...row, kind: "splash", backupId: row.id, date: SPLASH[row.kind], read: () => splashMedia.read(row.id) });
+    entries.push({ ...row, kind: "splash", backupId: row.id, date: SPLASH[row.kind], read: () => splashMedia.read(row.id), data: () => splashMedia.bytes(row.id) });
   }
   return entries;
 }
@@ -58,10 +59,11 @@ async function readFiles(entries, temp, run, wait) {
   const files = [], missing = {}, spool = {};
   for (const [i, entry] of entries.entries()) {
     progress(run, i, entries.length);
-    const blob = await wait(entry.read());
-    if (!blob) { lose(missing, entry); continue; }
-    const file = { ...entry, contentType: entry.contentType || blob.type || "image/jpeg", size: blob.size };
-    file.read = temp && !entry.stored ? slice(spool, ...await temp.add(blob)) : held(blob);
+    const spooled = temp && !entry.stored;
+    const data = await wait((spooled && entry.data || entry.read)());
+    if (!data) { lose(missing, entry); continue; }
+    const file = { ...entry, contentType: entry.contentType || data.type || "image/jpeg", size: data.size ?? data.byteLength };
+    file.read = spooled ? slice(spool, ...await temp.add(data)) : held(data);
     files.push(file);
     run.signal.throwIfAborted();
   }
@@ -125,18 +127,24 @@ async function writeNative(backup, entries, name, bridge, run, wait) {
     run.incomplete = !bridge.abortWrite;
     throw error;
   } finally {
-    // Does nothing after close().
-    await (sink && (sink.abort || sink.close)())?.catch(() => {});
+    // Does nothing after close(). Without a writer yet, the Mac has opened its file all the same.
+    await (sink ? (sink.abort || sink.close)() : bridge.abortWrite?.(picked.uri))?.catch(() => {});
   }
 }
+
+// A cancel does not wait for a read, a download or a question that is still open. Each wait listens for itself and lets
+// go when its work settles: one promise raced every time would keep every result, so every file, until the export ends.
+const abortable = signal => work => new Promise((resolve, reject) => {
+  const stop = () => reject(signal.reason);
+  if (signal.aborted) stop();
+  else signal.addEventListener("abort", stop, { once: true });
+  Promise.resolve(work).then(resolve, reject).finally(() => signal.removeEventListener("abort", stop));
+});
 
 // run: { signal, say(progress text), incomplete: set when a half-written file is left }. bridge: the native chunk
 // bridge, or null for a download through download(blob, name).
 export async function exportMediaBackup(backup, run, { bridge, download }) {
-  const aborted = new Promise((_, reject) => run.signal.addEventListener("abort", () => reject(run.signal.reason), { once: true }));
-  aborted.catch(() => {});
-  // A cancel does not wait for a read, a download or a question that is still open.
-  const wait = work => Promise.race([aborted, work]);
+  const wait = abortable(run.signal);
   run.signal.throwIfAborted();
   const entries = await collectMedia(backup, wait);
   const { start } = backup.range;

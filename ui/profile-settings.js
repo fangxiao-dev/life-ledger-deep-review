@@ -9,6 +9,7 @@ import { quoteFor, applyFont, applyTheme, applyLanguage, parseCustomQuotes } fro
 import { renderAll, pulseModalDialog } from "./page-render.js";
 import { $, reloadAfterSave, removeLocalKeys, lifeLedgerStorageKeys } from "./runtime.js";
 import { clearDevice, orSayWhy } from "./replace-records.js";
+import { clearExports } from "./export-temp.js";
 import { isoDate } from "../core/model.js";
 import { showToast } from "./toast-store.js";
 const setPref = (key, value) => window.LifeLedgerCore.devicePrefs.setPref(key, value);
@@ -166,6 +167,7 @@ export async function clearLocalRecords() {
     `清除本机记录？你的照片（日期照片、照片墙、洞见原图）以及名言图片和音乐会保留在本机。${later}${sample}${unsent}记录请先备份。此操作不能撤销。`,
     `Clear local records? Your photos (day photos, photo walls, insight originals) and the opening quote's pictures and music stay on this device. ${later}${sample}${unsent}Back up your records first. This cannot be undone.`,
     `Lokale Einträge löschen? Deine Fotos (Tagesfotos, Fotowände, Originale der Einblicke) sowie Bilder und Musik zum Startzitat bleiben auf diesem Gerät. ${later}${sample}${unsent}Einträge vorher sichern. Nicht rückgängig zu machen.`)))) return;
+  void clearExports().catch(error => console.warn("Temporary export files were not all removed", error));
   await orSayWhy(clearDevice());
 }
 export function initSettingsDialog() {

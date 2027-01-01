@@ -7,6 +7,11 @@ const FOLDER = "life-ledger-export";
 const KEEP_MS = 5 * 60 * 1000; // a download may still be reading
 const downloading = new Set(); // drop() of each file of this window whose download has started
 
+let preparing = null; // of the export with photos this window is preparing
+export const startExport = () => (preparing = new AbortController());
+// why: "signed-out" when the app noticed that, else nothing.
+export const cancelExport = why => preparing?.abort(why);
+
 const able = () => Boolean(globalThis.navigator?.locks && navigator.storage?.getDirectory);
 const folder = async create => (await navigator.storage.getDirectory()).getDirectoryHandle(FOLDER, { create });
 const hold = name => new Promise((held, failed) => {
@@ -38,7 +43,7 @@ export async function openTemp(bytes) {
     let end = 0;
     return {
       // Resolves with where the bytes are in the file of close().
-      async add(blob) { await writable.write(blob); return [end, end += blob.size]; },
+      async add(data) { await writable.write(data); return [end, end += data.size ?? data.byteLength]; },
       async close() { await writable.close(); return handle.getFile(); },
       // The download has started.
       keep() { downloading.add(drop); timer = setTimeout(drop, KEEP_MS); },
@@ -55,7 +60,10 @@ export async function openTemp(bytes) {
 // one could not be removed.
 export async function sweepExports() {
   if (!able()) return;
-  const files = await folder(false).catch(error => { if (error.name === "NotFoundError") return null; throw error; });
+  // A private window of WebKit offers a file system it cannot open: nothing was ever written there.
+  const root = await navigator.storage.getDirectory().catch(() => null);
+  if (!root) return;
+  const files = await root.getDirectoryHandle(FOLDER, { create: false }).catch(error => { if (error.name === "NotFoundError") return null; throw error; });
   if (!files) return;
   const names = [];
   for await (const name of files.keys()) names.push(name);
@@ -67,8 +75,9 @@ export async function sweepExports() {
   }
   if (failed) throw failed;
 }
-// For "Clear this device" and a sign-out: this window's downloading files go too.
-export async function clearExports() {
+// For "Clear this device" and a sign-out: this window's export is cancelled, and its downloading files go too.
+export async function clearExports(why) {
+  cancelExport(why);
   await Promise.all([...downloading].map(drop => drop()));
   await sweepExports();
 }
