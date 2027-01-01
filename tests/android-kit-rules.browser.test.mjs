@@ -140,6 +140,16 @@ const SHELL_VARIABLES = [
   "--ll-dialog-max", // ui/android/shell.css, which also reads it
 ];
 
+test("R19: every screen of the preview is part of the Android app", async () => {
+  const inputs = new Set(Object.keys((await buildUI({ offline: true, metafile: true })).metafile.inputs));
+  const shown = [];
+  for (const file of ["screens.jsx", "mood-screens.jsx"]) { // the components page shows parts, not screens
+    shown.push(...[...(await readFile(new URL(`tests/preview/${file}`, root), "utf8")).matchAll(/from "\.\.\/\.\.\/(ui\/android\/[^"]+\.jsx)"/g)].map(match => match[1]));
+  }
+  for (const screen of ["Welcome", "capture/CaptureSheet"]) assert.ok(shown.includes(`ui/android/${screen}.jsx`), `${screen} is previewed`);
+  assert.deepEqual(shown.filter(file => !inputs.has(file)), []);
+});
+
 test("R19: screens come from ui/, and no look is hard-coded", async () => {
   const imports = async file => [...(await readFile(new URL(file, root), "utf8")).matchAll(/^import .*?from "([^"]+)"|^import "([^"]+)"/gm)].map(match => match[1] || match[2]);
   const registry = (await imports("tests/preview/screens.jsx")).filter(from => !from.startsWith("../../ui/"));

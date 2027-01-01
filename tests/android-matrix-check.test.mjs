@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
-import { CHECKS, KILL_CHECKS, androidMatrixScreens, conditions, judgeReading, parseArgs, registerProblems, summarize, textProblems } from "../scripts/android-matrix-check.mjs";
+import { CHECKS, KILL_CHECKS, androidMatrixScreens, comboId, conditions, judgeReading, parseArgs, registerProblems, summarize, textProblems } from "../scripts/android-matrix-check.mjs";
 
 test("the list has the four screens, each with a way in, a ready mark and an approved design", () => {
   assert.deepEqual(androidMatrixScreens.map(screen => screen.id), ["01", "02", "04", "06"]);
@@ -31,8 +31,8 @@ test("three languages, three widths, two themes and three text sizes; a filter n
 const want = { lang: "de", theme: "dark", width: 360, height: 800, size: "app-large", title: "Titel", safe: { top: 24, bottom: 16 } };
 const textBox = (rect, clips = []) => ({ text: "Wort", rects: [{ left: 10, top: 100, right: 100, bottom: 120, ...rect }], clips, ellipsis: false });
 const good = () => ({
-  ready: true, text: "Titel …", lang: "de-DE", theme: "dark", width: 360, height: 800, fontScale: 1.2, textZoom: 1,
-  background: "rgb(20, 24, 22)", overflow: 0, ellipsis: [], boxes: [textBox()],
+  ready: true, lang: "de-DE", theme: "dark", width: 360, height: 800, fontScale: 1.2, textZoom: 1,
+  background: "rgb(20, 24, 22)", overflow: 0, ellipsis: [], boxes: [{ ...textBox(), text: "Titel …" }, textBox()],
   primary: { left: 20, top: 700, right: 340, bottom: 760, hit: true },
 });
 const red = reading => Object.entries(judgeReading(reading, want)).filter(([, problem]) => problem).map(([name]) => name);
@@ -45,10 +45,10 @@ test("a good reading passes every check, one that was not read fails every check
 
 test("each fault turns its own check red", () => {
   for (const [check, change] of [
-    ["screen", { text: "other" }], ["language", { lang: "en" }], ["theme", { theme: "light" }], ["theme", { background: "rgb(250, 250, 250)" }],
+    ["screen", { boxes: [textBox()] }], ["screen", { boxes: [{ ...textBox(), text: "Titel", rects: [] }, textBox()] }], ["language", { lang: "en" }], ["theme", { theme: "light" }], ["theme", { background: "rgb(250, 250, 250)" }],
     ["theme", { background: "rgba(0, 0, 0, 0)" }], ["width", { width: 412 }], ["size", { fontScale: 1 }], ["size", { textZoom: 1.3 }],
-    ["overflow", { overflow: 3 }], ["overflow", { overflow: undefined }], ["text", { boxes: [] }], ["text", { ellipsis: ["Wo…"] }],
-    ["text", { boxes: [textBox({ right: 380 })] }], ["primary", { primary: null }],
+    ["overflow", { overflow: 3 }], ["overflow", { overflow: undefined }], ["text", { ellipsis: ["Wo…"] }],
+    ["text", { boxes: [...good().boxes, textBox({ right: 380 })] }], ["primary", { primary: null }],
     ["primary", { primary: { left: 20, top: 750, right: 340, bottom: 798, hit: true } }],
     ["primary", { primary: { left: 20, top: 700, right: 340, bottom: 760, hit: false } }],
   ]) assert.deepEqual(red({ ...good(), ...change }), [check], `${check} ${JSON.stringify(change)}`);
@@ -82,6 +82,7 @@ test("a screen needs a comparison with every difference settled", () => {
   const entry = differences => ({ "01": { reviewed: true, differences } });
   assert.deepEqual(registerProblems(entry([{ difference: "a", status: "removed" }, { difference: "b", status: "accepted", reason: "r" }]), "01"), []);
   assert.equal(registerProblems(entry([{ difference: "a", status: "open" }, { difference: "b", status: "accepted" }, {}]), "01").length, 3);
+  assert.equal(registerProblems(entry([{ difference: " ", status: "removed" }, { difference: "b", status: "accepted", reason: " " }]), "01").length, 2);
   const file = JSON.parse(readFileSync(new URL("../scripts/android-matrix-differences.json", import.meta.url), "utf8"));
   for (const id of Object.keys(file)) assert.ok(androidMatrixScreens.some(screen => screen.id === id), id);
 });
@@ -89,10 +90,16 @@ test("a screen needs a comparison with every difference settled", () => {
 test("a missing combination, killed case or assertion fails the run", () => {
   const screens = androidMatrixScreens.slice(0, 1), conds = conditions({ lang: ["zh"], width: ["360"], size: ["normal"] });
   const passed = names => Object.fromEntries(names.map(name => [name, ""]));
-  const all = () => [...conds.map((c, i) => ({ id: `01-${i}`, checks: passed(CHECKS) })), { id: "01-kill", kill: true, checks: passed(KILL_CHECKS) }];
+  const all = () => [...conds.map(c => ({ id: comboId(screens[0], c), checks: passed(CHECKS) })), { id: "01-kill", kill: true, checks: passed(KILL_CHECKS) }];
   assert.equal(summarize(all(), screens, conds).ok, true);
   assert.equal(summarize(all().slice(1), screens, conds).ok, false);
   assert.equal(summarize(all().slice(0, -1), screens, conds).ok, false);
+  // Something else in its place, or the same case twice.
+  assert.equal(summarize([{ ...all()[0], id: "01-other" }, ...all().slice(1)], screens, conds).ok, false);
+  const two = androidMatrixScreens.slice(0, 2), both = two.flatMap(screen => conds.map(c => ({ id: comboId(screen, c), checks: passed(CHECKS) })));
+  const kill = id => ({ id, kill: true, checks: passed(KILL_CHECKS) });
+  assert.equal(summarize([...both, kill("01-kill"), kill("02-kill")], two, conds).ok, true);
+  assert.equal(summarize([...both, kill("01-kill"), kill("01-kill")], two, conds).ok, false);
   const fewer = all();
   delete fewer[0].checks.text;
   assert.equal(summarize(fewer, screens, conds).ok, false);

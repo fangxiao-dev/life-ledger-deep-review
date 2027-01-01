@@ -38,6 +38,7 @@ export function WelcomeIntro({ lang, onContinue, onSkip, notice }) {
           {/* The app icon, drawn with theme variables instead of its own colours. */}
           <svg viewBox="0 0 512 512" aria-hidden="true">
             <rect width="512" height="512" rx="116" fill="var(--brand-ink)" />
+            <circle cx="392" cy="92" r="112" fill="var(--sage)" opacity="0.3" />
             <path d="M66 424c97-70 225-82 380-30" fill="none" stroke="var(--sage)" strokeWidth="24" strokeLinecap="round" />
             <circle cx="258" cy="96" r="28" fill="var(--on-brand)" />
             <path d="m246 139-35 70 48 24 23 145M246 145l62 46 46-23M212 208l-62 139" fill="none" stroke="var(--on-brand)" strokeWidth="26" strokeLinecap="round" strokeLinejoin="round" />
@@ -84,7 +85,7 @@ export function WelcomeStart({ lang, onStart, onImport, onBack, notice, progress
       <div className="welcome-body">
         <div className="welcome-art welcome-art-small">
           <svg width="158" height="112" viewBox="0 0 160 120" fill="none" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <g stroke="var(--brand-ink)" strokeWidth="1.7"><rect x="34" y="24" width="92" height="64" rx="12" /><path d="M34 42h92" /></g>
+            <g stroke="var(--brand-ink)" strokeWidth="1.7"><rect x="34" y="24" width="92" height="64" rx="12" fill="var(--ll-surface-float)" /><path d="M34 42h92" /></g>
             <g stroke="var(--muted)" strokeWidth="1.6"><circle cx="48" cy="33" r="2.2" /><circle cx="58" cy="33" r="2.2" /><path d="M52 78h56" opacity="0.5" /></g>
             <g stroke="var(--sage)" strokeWidth="2.2"><circle cx="80" cy="60" r="14" fill="var(--sage-light)" /><path d="M73.5 60l4.5 4.5 9-10" /></g>
           </svg>

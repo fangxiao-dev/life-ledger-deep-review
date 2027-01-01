@@ -58,7 +58,7 @@ export const androidMatrixScreens = [
     rows: [{ selector: ".ll-money-chips", reason: "the usual categories run off the edge in the approved screen 06 too; all of them are in the picker" }],
     open: [{ click: ".ll-android-nav .kit-add" }, { segment: ["记一笔 €", "Entry €", "Buchung €"], unless: ".ll-money" }],
     dirty: { key: "7" },
-    kept: `/7/.test(document.querySelector(".ll-money-stage")?.textContent || "")`,
+    kept: `document.querySelector(".ll-money-number")?.textContent === "7"`,
   },
 ];
 
@@ -137,7 +137,9 @@ export function judgeReading(reading, want) {
   const inside = primary && want.safe && number(r.width) && primary.right - primary.left > 0 && primary.left >= -SLACK
     && primary.right <= r.width + SLACK && primary.top >= want.safe.top - SLACK && primary.bottom <= r.height - want.safe.bottom + SLACK;
   return {
-    screen: r.ready === true && r.text?.includes(want.title) ? "" : `not on the screen with ${JSON.stringify(want.title)}`,
+    // The title as text with a place of its own: one only for screen readers does not count.
+    screen: r.ready === true && r.boxes?.some(box => box.text.includes(want.title) && box.rects.some(rect => rect.right > rect.left && rect.bottom > rect.top))
+      ? "" : `not on the screen with ${JSON.stringify(want.title)}`,
     language: r.lang?.startsWith(want.lang) ? "" : `the page language is ${r.lang}, want ${want.lang}`,
     theme: r.theme === want.theme && light !== null && (light < 0.5) === (want.theme === "dark") ? ""
       : `theme ${r.theme}, background ${r.background}, want ${want.theme}`,
@@ -146,7 +148,7 @@ export function judgeReading(reading, want) {
     size: Math.abs(r.fontScale - (SIZES[want.size].app === "large" ? 1.2 : 1)) < 0.01 && Math.abs(r.textZoom - SIZES[want.size].system) < 0.05 ? ""
       : `--font-scale ${r.fontScale}, text zoom ${r.textZoom}, want ${want.size}`,
     overflow: number(r.overflow) && r.overflow <= 0.5 ? "" : `${r.overflow} px of horizontal overflow`,
-    text: [...textProblems(r.boxes, view, want.safe), ...(r.ellipsis ?? []).map(text => `unregistered ellipsis on ${JSON.stringify(text)}`)].slice(0, 6).join("; "),
+    text: [...textProblems(r.boxes, view, want.safe), ...(r.ellipsis ?? []).map(text => `no room for ${JSON.stringify(text)}`)].slice(0, 6).join("; "),
     primary: inside && primary.hit === true ? "" : `the main button is ${primary ? `at ${JSON.stringify(primary)}` : "missing"}`,
   };
 }
@@ -158,11 +160,13 @@ export function registerProblems(register, id) {
   const entry = register?.[id];
   if (!entry || entry.reviewed !== true || !Array.isArray(entry.differences)) return [`screen ${id}: not compared with the design yet`];
   return entry.differences.flatMap(item => {
-    if (!item.difference) return [`screen ${id}: an entry without a difference`];
-    if (item.status === "removed" || (item.status === "accepted" && item.reason)) return [];
+    if (!item.difference?.trim()) return [`screen ${id}: an entry without a difference`];
+    if (item.status === "removed" || (item.status === "accepted" && item.reason?.trim())) return [];
     return [`screen ${id}: unsettled difference: ${item.difference}`];
   });
 }
+
+export const comboId = (screen, cond) => `${screen.id}-${cond.lang}-${cond.width}-${cond.theme}-${cond.size}`;
 
 // Compares what ran with what the manifest asks for.
 export function summarize(results, screens, conds) {
@@ -173,8 +177,12 @@ export function summarize(results, screens, conds) {
   expected.assertions = expected.combos * CHECKS.length + expected.kills * KILL_CHECKS.length;
   const missing = [];
   if (!expected.combos) missing.push("nothing was asked for");
-  if (new Set(combos.map(result => result.id)).size !== expected.combos) missing.push(`${combos.length} combinations ran, the list has ${expected.combos}`);
-  if (kills.length !== expected.kills) missing.push(`${kills.length} killed-process cases ran, the list has ${expected.kills}`);
+  // By name: a combination that ran twice does not stand in for one that did not.
+  const ids = { combos: screens.flatMap(screen => conds.map(cond => comboId(screen, cond))), kills: screens.map(screen => `${screen.id}-kill`) };
+  for (const [what, ran] of [["combos", combos], ["kills", kills]]) {
+    if (ran.length !== ids[what].length) missing.push(`${what}: ${ran.length} ran, the list has ${ids[what].length}`);
+    for (const id of ids[what]) if (!ran.some(result => result.id === id)) missing.push(`${id} did not run`);
+  }
   if (assertions !== expected.assertions) missing.push(`${assertions} assertions ran, the list has ${expected.assertions}`);
   return { combos: combos.length, kills: kills.length, assertions, failed, expected, missing, ok: !failed && !missing.length };
 }
@@ -214,7 +222,7 @@ export function collect({ rootSelector, readySelector, primarySelector, ellipsis
   const elements = [top, ...top.querySelectorAll("*")].filter(element => !hidden(element));
   const cut = elements.filter(element => getComputedStyle(element).textOverflow === "ellipsis" && element.scrollWidth > element.clientWidth + 1);
   const registered = element => ellipsis.some(item => element.closest(item.selector));
-  const boxes = [];
+  const boxes = [], short = [];
   const walker = document.createTreeWalker(top, NodeFilter.SHOW_TEXT);
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     const parent = node.parentElement, text = node.textContent.trim();
@@ -228,10 +236,18 @@ export function collect({ rootSelector, readySelector, primarySelector, ellipsis
   }
   for (const field of elements.filter(element => element.matches("input:not([type=hidden]), textarea"))) {
     boxes.push({ text: field.value || field.placeholder || "(field)", clips: clips(field.parentElement), ellipsis: false, rects: [box(field)] });
+    // A one-line field hides what does not fit without a trace.
+    if (field.matches("textarea")) continue;
+    const style = getComputedStyle(field), pen = document.createElement("canvas").getContext("2d");
+    pen.font = style.font;
+    const room = field.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    if (pen.measureText(field.value || field.placeholder).width > room + 1) short.push(field.value || field.placeholder);
   }
   let overflow = document.documentElement.scrollWidth - innerWidth;
   for (const element of elements) {
     const style = getComputedStyle(element);
+    // A row starts at its first item; what lies before its start could never be reached.
+    if (isRow(element) && element.firstElementChild) overflow = Math.max(overflow, element.getBoundingClientRect().left - element.scrollLeft - element.firstElementChild.getBoundingClientRect().left - 1);
     if (!isRow(element) && (style.overflowX === "auto" || style.overflowX === "scroll")) overflow = Math.max(overflow, element.scrollWidth - element.clientWidth);
     const r = box(element);
     for (const clip of clips(element.parentElement)) {
@@ -262,7 +278,7 @@ export function collect({ rootSelector, readySelector, primarySelector, ellipsis
     ready: true, text: top.textContent, lang: document.documentElement.lang, theme: document.documentElement.dataset.theme,
     width: innerWidth, height: innerHeight, fontScale: parseFloat(getComputedStyle(top).getPropertyValue("--font-scale")),
     textZoom, background, boxes, overflow: Math.round(overflow * 10) / 10, primary,
-    ellipsis: cut.filter(element => !registered(element)).map(element => element.textContent.trim().slice(0, 40)),
+    ellipsis: [...cut.filter(element => !registered(element)).map(element => element.textContent.trim()), ...short].map(text => text.slice(0, 40)),
   };
 }
 
@@ -294,13 +310,16 @@ async function run({ screens, filter, inject }) {
   const override = (command, what) => sh(`wm ${command}`).match(new RegExp(`Override ${what}: (\\S+)`))?.[1] ?? "reset";
   const saved = { size: override("size", "size"), density: override("density", "density"), font: sh("settings get system font_scale") };
   let restored = false;
+  const notRestored = [];
   const restore = () => {
     if (restored) return;
     restored = true;
     for (const command of [`wm size ${saved.size}`, `wm density ${saved.density}`,
       saved.font === "null" ? "settings delete system font_scale" : `settings put system font_scale ${saved.font}`,
       `pm clear ${APP}`]) { // the app's language, theme and text size go with its data
-      try { sh(command); } catch (error) { console.error(`could not restore: ${command}: ${error.message}`); }
+      try { sh(command); } catch {
+        try { sh(command); } catch (error) { notRestored.push(command); console.error(`could not restore: ${command}: ${error.message}`); }
+      }
     }
   };
   // "exit" also covers a crash that never reaches the finally below, such as a closed output pipe.
@@ -389,6 +408,8 @@ async function run({ screens, filter, inject }) {
   const unwired = new Map(); // screen id -> why it cannot be reached; asked once, then every combination fails
   const failAll = (names, why) => Object.fromEntries(names.map(name => [name, why]));
   const report = result => {
+    // dark-derived: no screen of package one has an approved dark picture (spec 3.6).
+    if (result.id.includes("-dark-")) result.derived = "dark-derived";
     results.push(result);
     const failed = Object.entries(result.checks).filter(([, problem]) => problem);
     console.log(`${failed.length ? "FAIL" : "ok  "} ${result.id}${failed.map(([name, problem]) => `\n       ${name}: ${problem}`).join("")}`);
@@ -399,7 +420,6 @@ async function run({ screens, filter, inject }) {
     const groups = [...new Set(screens.map(screen => screen.group))];
     for (const want of groups.flatMap(name => conds.map(cond => ({ name, cond })))) {
       const { name, cond } = want;
-      const label = `${cond.lang}-${cond.width}-${cond.theme}-${cond.size}`;
       const mine = screens.filter(screen => screen.group === name);
       let prepared = "";
       try {
@@ -418,7 +438,7 @@ async function run({ screens, filter, inject }) {
         group = "";
       }
       for (const screen of mine) {
-        const id = `${screen.id}-${label}`;
+        const id = comboId(screen, cond);
         if (prepared || unwired.has(screen.id)) {
           report({ id, checks: failAll(CHECKS, prepared || unwired.get(screen.id)) });
           continue;
@@ -497,6 +517,7 @@ async function run({ screens, filter, inject }) {
   }
 
   const summary = summarize(results, screens, conds);
+  if (notRestored.length) { summary.ok = false; summary.missing.push(`the device was not put back: ${notRestored.join(", ")}`); }
   const differences = await sideBySide(screens, conds, OUT);
   writeFileSync(join(OUT, "results.json"), JSON.stringify(results, null, 2));
   const partial = Object.keys(filter).length > 0 || Boolean(inject);
@@ -505,7 +526,9 @@ async function run({ screens, filter, inject }) {
   console.log(`assertions ${summary.assertions} of ${summary.expected.assertions}, failed ${summary.failed}, unsettled differences ${differences.length}`);
   for (const line of [...summary.missing, ...differences]) console.log(`FAIL ${line}`);
   console.log(`${Math.round((Date.now() - began) / 1000)} s; ${OUT}${partial ? "; PARTIAL run, not the matrix" : ""}`);
-  return summary.ok && !differences.length;
+  const passed = summary.ok && !differences.length;
+  if (passed && !partial) console.log("THE WHOLE MATRIX PASSED");
+  return passed;
 }
 
 // Each screen's approved picture beside the 412 light Chinese screenshot, and what the register still misses.

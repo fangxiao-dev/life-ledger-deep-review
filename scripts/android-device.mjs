@@ -21,26 +21,33 @@ export async function until(what, check, ms = 30_000) {
   throw new Error(`timed out waiting for ${what}${last ? `: ${last.message}` : ""}`);
 }
 
-// The forwarded port now and then drops a request right after it was set up. Asking is harmless, so ask again.
-async function pageList(port, tries = 4) {
-  try {
-    return await (await fetch(`http://127.0.0.1:${port}/json`, { signal: AbortSignal.timeout(5000), headers: { connection: "close" } })).json();
-  } catch (error) {
-    if (tries <= 1) throw new Error(`the page list did not come: ${error.cause?.code || error.message}`);
-    await sleep(500);
-    return pageList(port, tries - 1);
-  }
-}
-
 // Evaluates an expression in the app's page over the DevTools socket, and returns its (serialisable) value.
-// close() on the returned function removes the port forwarding.
+// One forwarded port per app process, made again only when it does not answer: one made for every call now and then
+// dropped the request. close() on the returned function removes it.
 export function pageEval(app) {
-  let port;
-  const evaluate = async expression => {
+  let port, forwarded; // forwarded: the pid the port leads to
+  const drop = () => {
+    if (port) try { adb("forward", "--remove", `tcp:${port}`); } catch { /* adb drops forwards itself when the device goes */ }
+    port = forwarded = undefined;
+  };
+  const pageList = async (tries = 4) => {
     const pid = sh(`pidof ${app}`).split(" ")[0];
-    if (port) adb("forward", "--remove", `tcp:${port}`);
-    port = adb("forward", "tcp:0", `localabstract:webview_devtools_remote_${pid}`).toString().trim();
-    const pages = await pageList(port);
+    if (pid !== forwarded) {
+      drop();
+      port = adb("forward", "tcp:0", `localabstract:webview_devtools_remote_${pid}`).toString().trim();
+      forwarded = pid;
+    }
+    try {
+      return await (await fetch(`http://127.0.0.1:${port}/json`, { signal: AbortSignal.timeout(5000), headers: { connection: "close" } })).json();
+    } catch (error) {
+      drop();
+      if (tries <= 1) throw new Error(`the page list did not come: ${error.cause?.code || error.message}`);
+      await sleep(500);
+      return pageList(tries - 1);
+    }
+  };
+  const evaluate = async expression => {
+    const pages = await pageList();
     const socket = new WebSocket(pages.find(page => page.type === "page").webSocketDebuggerUrl);
     let timer;
     try {
@@ -65,9 +72,6 @@ export function pageEval(app) {
       socket.close();
     }
   };
-  evaluate.close = () => {
-    if (port) adb("forward", "--remove", `tcp:${port}`);
-    port = undefined;
-  };
+  evaluate.close = drop;
   return evaluate;
 }
