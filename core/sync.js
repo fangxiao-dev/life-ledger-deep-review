@@ -156,9 +156,18 @@ export function withoutTimes(records) {
   return rest;
 }
 // `records` itself when its times already say so: a caller can tell that nothing is to be written or uploaded.
-export function withTimes(records, sources) {
-  const times = follow(records, sources);
-  return canonicalJson(times) === canonicalJson(records.times) ? records : { ...records, times };
+// `cloudCopy` itself when the records differ from it in the order of names only: each device would otherwise keep its
+// own order and upload it again after every download, without anyone editing.
+export function withTimes(records, sources, cloudCopy) {
+  let times = records.times;
+  // Times that cannot be followed must not stop the records from arriving.
+  try { times = follow(records, sources); }
+  catch (error) { console.warn("Life Ledger: change times were not followed", error); }
+  const result = canonicalJson(times) === canonicalJson(records.times) ? records : { ...records, times };
+  const orderOnly = JSON.stringify(result) !== JSON.stringify(cloudCopy)
+    && JSON.stringify(withoutTimes(result)) === JSON.stringify(withoutTimes(cloudCopy))
+    && canonicalJson(result.times) === canonicalJson(cloudCopy.times);
+  return orderOnly ? cloudCopy : result;
 }
 /* life-ledger-cloud-revision-start */
 export const SYNC_CONFLICT_STORAGE_KEY = "life-ledger-sync-conflict-v1";
@@ -298,7 +307,7 @@ export function mergeCloudStates(base, local, remote) {
   if (!syncIsObject(remote)) return local;
   const here = withoutTimes(local), there = withoutTimes(remote);
   const merged = mergeRecords(withoutTimes(base), here, there);
-  return withTimes(merged === here ? local : merged === there ? remote : merged, [local, remote]);
+  return withTimes(merged === here ? local : merged === there ? remote : merged, [local, remote], remote);
 }
 function mergeRecords(base, local, remote) {
   const [l, r] = [JSON.stringify(local), JSON.stringify(remote)];

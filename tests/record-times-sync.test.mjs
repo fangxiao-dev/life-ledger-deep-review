@@ -20,6 +20,8 @@ const store = await import("../core/store.js");
 const cloud = await import("../core/cloud.js");
 const sync = await import("../core/sync.js");
 const { timeOf } = await import("../core/times.js");
+const { seed } = await import("../core/config.js");
+const { canonicalJson } = await import("../core/parts.js");
 
 const clone = value => JSON.parse(JSON.stringify(value));
 const D = "2026-12-31";
@@ -38,7 +40,8 @@ const start = () => on({ habits: [clone(habit)], logs: {}, meta: {} }, 1, s => {
 const note = text => s => { s.logs[D] = { ...s.logs[D], note: text }; };
 const check = on_ => s => { s.logs[D] = { ...s.logs[D], completed: on_ ? ["walk"] : [] }; };
 
-// Both orders of the two devices: the content is what 2.3.10 would keep, and both get the same times.
+// Both orders of the two devices: the content is what 2.3.10 would keep, and both get the same times (in the order of
+// names the cloud copy has, when nothing but that order would differ from it).
 function merge(base, a, b) {
   const results = [[a, b], [b, a]].map(([local, remote]) => {
     const merged = sync.mergeCloudStates(base && clone(base), clone(local), clone(remote));
@@ -46,7 +49,7 @@ function merge(base, a, b) {
     assert.equal(JSON.stringify(sync.withoutTimes(merged)), JSON.stringify(today), "content as before");
     return merged;
   });
-  assert.equal(JSON.stringify(results[0].times), JSON.stringify(results[1].times), "the same times on both devices");
+  assert.equal(canonicalJson(results[0].times), canonicalJson(results[1].times), "the same times on both devices");
   return results[0];
 }
 
@@ -124,6 +127,104 @@ test("the conflict copy that can be downloaded carries no times", () => {
   assert.equal(plan.record.backup.data.times, undefined);
   assert.ok(losing.times, "the records themselves keep them");
   assert.equal(tickTime(plan.adoptedState), 1);
+});
+
+// One cloud with revisions, as the server keeps them: an upload on an old revision is refused with the current copy.
+function cloudOf(payload) {
+  const held = { revision: 1, payload: clone(payload), uploads: [] };
+  globalThis.fetch = async (url, options = {}) => {
+    const current = () => clone({ revision: held.revision, payload: held.payload });
+    if (!options.body) return { status: 200, ok: true, json: async () => current() };
+    const body = JSON.parse(options.body), stored = body.baseRevision === held.revision;
+    held.uploads.push(stored ? "stored" : "refused");
+    if (!stored) return { status: 409, ok: false, json: async () => current() };
+    held.payload = body.payload;
+    held.revision += 1;
+    return { status: 200, ok: true, json: async () => ({ revision: held.revision }) };
+  };
+  return held;
+}
+const deviceWith = (records, synced = records, revision = 1) => ({ records: JSON.stringify(records), base: JSON.stringify(synced), revision, dirty: false });
+// One device's turn with the real store and cloud: its records, baseline and revision are put in place first.
+async function turn(device, { download = true } = {}) {
+  store.replaceState(JSON.parse(device.records));
+  cloud.writeSyncBase(device.base);
+  cloud.revisionTracker.reset();
+  cloud.revisionTracker.noteRemoteBody({ revision: device.revision });
+  cloud.runtime.state.dirty = device.dirty;
+  if (download) await pull();
+  if (cloud.runtime.state.dirty) await cloud.push();
+  cloud.runtime.clearPendingPushTimer();
+  Object.assign(device, { records: JSON.stringify(store.getState()), base: globalThis.localStorage.getItem("life-ledger-sync-base-v1"),
+    revision: cloud.revisionTracker.getRevision(), dirty: cloud.runtime.state.dirty });
+}
+// The same records with the names in `times` in another order.
+const reordered = records => ({ ...clone(records), times: Object.fromEntries(Object.entries(records.times).reverse()) });
+// As a device holds them once loaded: with every section of a new workspace, in that order.
+const loaded = () => on({ ...clone(seed), habits: [clone(habit)], logs: {}, meta: {} }, 1, s => { s.logs[D] = { completed: ["walk"], note: "x" }; });
+const bothWays = () => {
+  const records = on(on(loaded(), 600, note("n")), 610, check(false));
+  records.times = { logs: records.times.logs, done: records.times.done };
+  return records;
+};
+
+test("after a conflict with a copy that differs only in the order of names, two devices upload nothing more", async () => {
+  const records = bothWays();
+  const held = cloudOf(records);
+  cloud.revisionTracker.reset();
+  await pull(); // the gate opens
+  const first = deviceWith(records), second = deviceWith(records, loaded(), 0);
+  second.dirty = true;
+  await turn(second, { download: false });
+  for (let round = 0; round < 3; round++) { await turn(first); await turn(second); }
+  assert.deepEqual(held.uploads, ["refused"]);
+});
+
+test("two devices pulling in turn a copy an older version merged, its names in another order, upload nothing", async () => {
+  const records = bothWays();
+  const merged = old.mergeCloudStates(undefined, reordered(records), clone(records));
+  assert.deepEqual(Object.keys(merged.times), ["done", "logs"]);
+  const held = cloudOf(merged);
+  const first = deviceWith(records), second = deviceWith(records);
+  for (let round = 0; round < 3; round++) { await turn(first); await turn(second); }
+  assert.deepEqual(held.uploads, []);
+  assert.equal(tickTime(JSON.parse(first.records)), 610);
+});
+
+test("an edit made while a conflict copy is written is uploaded, also when the records are the cloud's copy", async () => {
+  const records = bothWays();
+  const held = cloudOf(records); // its names are not in the order a merge writes them
+  cloud.revisionTracker.reset();
+  await pull(); // the gate opens
+  const device = deviceWith(records, loaded(), 0);
+  device.dirty = true;
+  let writes = 0;
+  globalThis.localStorage.flush = async () => {
+    // The first write is the conflict copy's; the edit comes while the adopted records are written.
+    if (++writes < 2) return;
+    delete globalThis.localStorage.flush;
+    minute = 700;
+    store.update(note("typed meanwhile"));
+    cloud.runtime.clearPendingPushTimer();
+  };
+  await turn(device, { download: false });
+  assert.equal(held.payload.logs[D].note, "typed meanwhile");
+  assert.deepEqual(held.uploads, ["refused", "stored"]);
+});
+
+test("a download whose times cannot be followed still arrives", async () => {
+  const base = on(start(), 600, s => { s.weeklyGoals = { w: [{ id: "g", text: "x" }] }; });
+  const other = on(base, 700, s => { s.weeklyGoals.w[0].text = "theirs"; note("from the other device")(s); });
+  const here = on(base, 800, s => { s.prefs = { a: 1 }; }); // saved last, so its goal list stays
+  here.weeklyGoals.w[0].id = { toString: 0 }; // only a file can hold this
+  store.replaceState(here);
+  cloud.writeSyncBase(JSON.stringify(base));
+  cloud.revisionTracker.reset();
+  cloudOf(other);
+  const warn = console.warn;
+  console.warn = () => {};
+  try { await pull(); } finally { console.warn = warn; }
+  assert.equal(store.getState().logs[D].note, "from the other device");
 });
 
 const server = replies => {

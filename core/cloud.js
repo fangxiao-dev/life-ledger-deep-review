@@ -258,17 +258,19 @@ export async function push(options = {}) {
         const latest = getState();
         const records = mergeSyncObject(withoutTimes(losingState), withoutTimes(latest), withoutTimes(adoptedPlan.adoptedState), "always");
         records.meta = { ...records.meta, updatedAt: Math.max(Number(latest.meta?.updatedAt) || 0, Number(adoptedPlan.adoptedState.meta?.updatedAt) || 0) };
-        replaceState(withTimes(records, [latest, adoptedPlan.adoptedState]));
+        // Taken before the records can be the cloud's copy itself, which an edit made from here on would change.
+        const remoteText = JSON.stringify(adoptedPlan.remoteState);
+        replaceState(withTimes(records, [latest, adoptedPlan.adoptedState], adoptedPlan.remoteState));
         writeLocal();
         const persistenceError = await stateStorage.flush?.();
         if (persistenceError) throw persistenceError;
-        writeSyncBase(JSON.stringify(adoptedPlan.remoteState));
+        writeSyncBase(remoteText);
         revisionTracker.noteRemoteBody({ revision: adoptedPlan.remoteRevision });
         hooks.adoptRemote(conflictBody?.payload, { full: true });
         hooks.remoteApplied();
         authExpired = false;
         runtime.afterPushSuccess();
-        if (JSON.stringify(getState()) === JSON.stringify(adoptedPlan.remoteState)) {
+        if (JSON.stringify(getState()) === remoteText) {
           hooks.status("cloud", "save.cloudSaved");
           return true;
         }
@@ -361,11 +363,11 @@ async function fetchRemoteOutcome() {
     { base: readSyncBase(), localState: getState() },
   );
   if (pendingResolved) {
+    const remoteText = JSON.stringify(pendingResolved.remoteState);
     replaceState(pendingResolved.adoptedState);
     writeLocal();
     const persistenceError = await stateStorage.flush?.();
     if (persistenceError) throw persistenceError;
-    const remoteText = JSON.stringify(pendingResolved.remoteState);
     writeSyncBase(remoteText);
     if (JSON.stringify(getState()) !== remoteText) runtime.state.dirty = true;
     revisionTracker.noteRemoteBody({ revision: pendingResolved.remoteRevision });
