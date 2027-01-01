@@ -7,6 +7,7 @@ import { draftStorage, earlierRecords, readUndoCopy, restoredRecords, undoneReco
 import { RESTORE_SAFETY_VERSION } from "../core/preferences.js";
 import { decodeSyncConflictRecord } from "../core/sync.js";
 import { snapshot, stamp, timeOf } from "../core/times.js";
+import { devices } from "./helpers/partial-ledger.mjs";
 
 const plain = value => JSON.parse(JSON.stringify(value));
 const RECORD = "life-ledger-v1", NAME = "life-ledger-device-profile", CITY = "life-ledger-weather-city";
@@ -410,4 +411,16 @@ test("times that cannot be worked out never stop a restore", t => {
     assert.equal(d.records.logs[D].note, "same");
   }
   assert.ok(warn.mock.callCount() > 0);
+});
+
+test("the ledger: undo of a partial restore gives it back exactly, and a complete restore takes the file's", () => {
+  const { before, mine, file: day } = devices();
+  const d = device({ ...OLD, ledger: mine });
+  d.restore(day);
+  const byId = ledger => Object.fromEntries(ledger.transactions.map(tx => [tx.id, tx]));
+  assert.deepEqual(byId(d.records.ledger), { ...byId(mine), lunch: byId(before).lunch });
+  d.undoRestore();
+  assert.equal(JSON.stringify(d.records.ledger), JSON.stringify(mine));
+  d.restore(file(undefined, { data: { ...NEW, ledger: before } }));
+  assert.equal(JSON.stringify(d.records.ledger), JSON.stringify(before));
 });
