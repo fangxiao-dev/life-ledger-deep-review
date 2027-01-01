@@ -179,3 +179,41 @@ test("a newer version is refused, by this app and by 2.3.10, and neither changes
   assert.equal(importedBy2310({ ...file, schemaVersion: 4 }).data.habits.length, 1, "refused for the version alone");
   assert.deepEqual([JSON.stringify(file), JSON.stringify(current)], [text, before]);
 });
+
+// A file is not trusted. Its text is edited here as text: the deepest one is too deep to be written from an object.
+const textWith = times => {
+  const file = exported(small());
+  return JSON.stringify({ ...file, data: { ...file.data, times: "TIMES" } }).replace('"TIMES"', () => times);
+};
+const entry = () => small().times.logs["2026-09"]["-01"].note;
+const noteTimes = value => `{"logs":{"2026-09":{"-01":{"note":${value}}}}}`;
+
+test("an empty box in a file does not take the time this device has for the same text", () => {
+  const { records } = restore(small(), JSON.parse(textWith(noteTimes("{}"))));
+  assert.equal(timeOf(records, NOTE), 100);
+});
+
+test("a name below a record in a file does not travel on into a later day export", () => {
+  const { records } = restore(empty(), JSON.parse(textWith(noteTimes(`{"2025-01-01":"${entry()}"}`))));
+  assert.ok(!JSON.stringify(exported(records, "day", { date: "2026-09-01" })).includes("2025-01-01"));
+});
+
+test("times nested thousands deep do not stop the import", () => {
+  const deep = `${'{"a":'.repeat(4000)}"${entry()}"${"}".repeat(4000)}`;
+  const raw = JSON.parse(textWith(noteTimes(deep)));
+  assert.equal("times" in importedPayload(raw).data, false);
+  assert.equal(restore(empty(), raw).records.logs["2026-09-01"].note, "x");
+});
+
+test("the times of a good file come through byte for byte", () => {
+  const raw = exported(everything());
+  assert.equal(JSON.stringify(importedPayload(raw).data.times), JSON.stringify(raw.data.times));
+});
+
+test("of mixed times the good entries stay, also under names like __proto__", () => {
+  const raw = JSON.parse(textWith(`{"logs":{"2026-09":{"-01":{"note":"100.a","mood":"600","x":[1]},"-02":{}}},
+    "done":{"__proto__":{"2026-09":{"-01":-100,"-02":0,"-03":1.5}}},"habits":{"__proto__":"100.","walk":null},
+    "weeklyGoals":{"w":{"one":"100.b","two":{"deeper":"100.c"}}},"prefs":"100.d","reviews":7.5,"ledger":{}}`));
+  assert.equal(JSON.stringify(importedPayload(raw).data.times), '{"logs":{"2026-09":{"-01":{"note":"100.a"}}},' +
+    '"done":{"__proto__":{"2026-09":{"-01":-100}}},"habits":{"__proto__":"100."},"weeklyGoals":{"w":{"one":"100.b"}},"prefs":"100.d"}');
+});

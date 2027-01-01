@@ -1,4 +1,5 @@
 import { validPlanning } from "../core/planning.js";
+import { wellFormedTimes } from "../core/times.js";
 import { appSource, renderedIndex } from "./helpers/app-source.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -42,7 +43,7 @@ assert.ok(blockStart >= 0 && blockEnd > blockStart, "backup preferences block mu
 const block = app.slice(blockStart + START.length, blockEnd);
 
 function loadApp() {
-  const context = { validPlanning, window: { LifeLedgerStorageSuffix: "" }, localStorage: null };
+  const context = { validPlanning, wellFormedTimes, window: { LifeLedgerStorageSuffix: "" }, localStorage: null };
   vm.createContext(context);
   vm.runInContext([
     constLine(/^const BACKUP_FORMAT = .*;$/m),

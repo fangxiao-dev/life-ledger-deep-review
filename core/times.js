@@ -197,6 +197,22 @@ export function stamp(state, before, minute, part) {
   return after;
 }
 
+// The times of an imported file, which is not trusted: only entries, and no deeper than the path of a record goes (four
+// names for days and check-ins, three elsewhere). Whether an entry fits its record is for timeOf(). Undefined: none.
+export function wellFormedTimes(times) {
+  const copy = (box, depth, limit) => {
+    const out = {};
+    for (const key of keysOf(box)) {
+      const value = box[key], names = limit ?? (key === "logs" || key === "done" ? 4 : 3);
+      const kept = !isObject(value) ? (minuteOf(value) ? value : undefined)
+        : depth + 1 < names ? copy(value, depth + 1, names) : undefined;
+      if (kept !== undefined) put(out, key, kept);
+    }
+    return Object.keys(out).length ? out : undefined;
+  };
+  return copy(times, 0);
+}
+
 // The content an entry at `path` belongs to.
 function contentOf(state) {
   const split = new Map();
