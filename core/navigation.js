@@ -30,7 +30,7 @@ export function navOrder(saved, pages, hosted) {
 
 // Phone tab bar (HIG/Material: at most 5 tabs): the first four of the user's order, the rest behind "More".
 // Without a saved order the phone shows the platform's `defaults`.
-export function phoneTabs(saved, order, defaults) {
+export function phoneTabs(saved, order, defaults = order) { // a page from an older cache passes none
   return (saved.length ? order : defaults).filter(id => order.includes(id)).slice(0, 4);
 }
 

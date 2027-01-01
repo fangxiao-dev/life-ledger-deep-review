@@ -158,6 +158,23 @@ test("R3: a cut-off clear is finished before the import, not after it", { skip }
   localStorage.setItem("life-ledger-local-edition", "wipe");
 } }));
 
+// "Clear this device" in Settings reloads into the welcome screens with its mark still set: the clear has to end there.
+// At a later start it would take the settings of the imported backup with it.
+test("R3: a clear from Settings ends on the welcome screens, before the import", { skip }, () => onFirstRun(async page => {
+  await toScreen2(page);
+  await pick(page, "reminder.json", JSON.stringify({ ...JSON.parse(files["j2-three-habits.json"]), preferences: { version: 1, values: { reminder: { enabled: false, time: "07:30" } } } }));
+  await confirm(page);
+  await appReady(page);
+  await page.reload();
+  await appReady(page);
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("life-ledger-reminder"))?.time), "07:30");
+  assert.equal(await page.evaluate(() => window.LifeLedgerStateStore.getItem("life-ledger-clearing")), null);
+}, { init: () => {
+  if (sessionStorage.getItem("marked")) return;
+  sessionStorage.setItem("marked", "1");
+  localStorage.setItem("life-ledger-clearing", "1");
+} }));
+
 test("R3: starting empty after a failed import drops the photos that import wrote, and only those", { skip }, () => onFirstRun(async page => {
   await toScreen2(page);
   await pick(page, "full.llmedia", files["j12-full.llmedia"]);
