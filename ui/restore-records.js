@@ -2,6 +2,7 @@
 // records". What the records become is decided in core/restore.js; replaceAndReload() writes it in one step.
 import { readData } from "./data-store.js";
 import { tr, languageText } from "./i18n.js";
+import { chunkBridge } from "./backup.js";
 import { pageState } from "./page.js";
 import { cleanStarterWorkspaceBase, isDemoWorkspaceActive, checkSampleUnchanged, sampleRecordsUnchanged } from "./demo.js";
 import { noticeAfterReload, olderFiles, olderFilesText, orSayWhy, replaceAndReload } from "./replace-records.js";
@@ -61,7 +62,7 @@ async function restorePhotos(media) {
   try {
     if (media?.androidImport && media?.androidUri) {
       const { parseBundlePreview, parseBundleStream } = window.LifeLedgerMediaBackup;
-      const read = () => core().backup.androidReadSource(window.LifeLedgerAndroidBackup, media.androidUri);
+      const read = () => core().backup.androidReadSource(chunkBridge(), media.androidUri);
       // The whole file is checked before the first photo is written.
       source = await read();
       await parseBundlePreview(source, source.length);
@@ -74,7 +75,9 @@ async function restorePhotos(media) {
       for (const entry of media?.entries || []) await restoreOne(entry.photo, entry.blob);
     }
   } catch (error) {
-    throw Object.assign(error, { notice: tr("backup.mediaInvalid") });
+    // Mac: the file is fine when it is this device's photo library that is full; no record has been written yet.
+    const full = pageState.desktopBridge && error?.code === "PHOTO_LOCAL_FULL";
+    throw Object.assign(error, { notice: tr(full ? "backup.deviceFull" : "backup.mediaInvalid") });
   } finally { await source?.close().catch(() => {}); }
   return skipped;
 }
