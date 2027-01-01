@@ -184,9 +184,10 @@ function newTimes(before, after, times, minute) {
 }
 
 // Notes in state.times what changed since `before` (undefined minute: nothing to note) and returns the snapshot of
-// the state as it is then.
-export function stamp(state, before, minute) {
-  const after = snapshot(state);
+// the state as it is then. With `part` (not "logs"), only that part is looked at: the rest stays as in `before`.
+export function stamp(state, before, minute, part) {
+  const after = part === undefined ? snapshot(state)
+    : { parts: new Map(before.parts).set(part, JSON.stringify(state[part])), days: before.days };
   if (minute === undefined) return after;
   const times = newTimes(before, after, state.times, minute);
   if (times !== state.times) {

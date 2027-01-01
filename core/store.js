@@ -68,7 +68,10 @@ export function tidy(part, change) {
   const was = state[part];
   change(state);
   // Money tidies at every drawing and mostly changes nothing: comparing costs a fraction of noting.
-  if (!sameData(was, state[part])) seen = stamp(state, seen, null);
+  if (sameData(was, state[part])) return;
+  // Only the tidied part: a change of anything else that is not saved yet is still noted by its save.
+  try { seen = stamp(state, seen, null, part); }
+  catch (error) { console.warn("Life Ledger: change times were not noted", error); }
 }
 const sameData = (a, b) => a === b || (a !== null && b !== null && typeof a === "object" && typeof b === "object"
   && Object.keys(a).length === Object.keys(b).length && Object.keys(a).every(key => sameData(a[key], b[key])));
@@ -76,8 +79,18 @@ export function writeLocal() { stateStorage.setItem(STORAGE_KEY, JSON.stringify(
 // A save: notes when the records changed (minute; undefined: the changes are not the user's) and writes the same text
 // as writeLocal(), put together from the pieces that noting already made.
 function writeNoted(minute) {
-  seen = stamp(state, seen, minute);
-  stateStorage.setItem(STORAGE_KEY, joined(seen));
+  let text;
+  try {
+    seen = stamp(state, seen, minute);
+    text = joined(seen);
+  } catch (error) {
+    // Noting must never keep the records from being saved: they are written without it, and the next save is
+    // compared with them.
+    console.warn("Life Ledger: change times were not noted", error);
+    text = JSON.stringify(state);
+    seen = snapshot(state);
+  }
+  stateStorage.setItem(STORAGE_KEY, text);
 }
 export function subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); }
 export function notify() { revision++; listeners.forEach(listener => listener(state)); }

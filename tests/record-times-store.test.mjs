@@ -3,15 +3,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import vm from "node:vm";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { buildSync } from "esbuild";
 import { moneySource } from "./helpers/app-source.mjs";
 
 const values = new Map();
-let full = false;
+let full = false, writes = 0;
 globalThis.localStorage = {
   getItem: key => values.get(key) ?? null,
-  setItem: (key, value) => { if (full) throw new Error("full"); values.set(key, String(value)); },
+  setItem: (key, value) => { writes += 1; if (full) throw new Error("full"); values.set(key, String(value)); },
   removeItem: key => values.delete(key),
 };
 let minute = 1000;
@@ -119,20 +120,25 @@ test("opening Money writes nothing, and keeps the time of what it fills in", () 
   assert.equal(time("ledger", "accounts", id), 210);
 });
 
-// The quick entry's own ledgerState() (ui/ledger-ui.jsx), before the Money page was ever drawn.
+// The quick entry (ui/ledger-ui.jsx) with its own ledgerState(), before the Money page was ever drawn.
+function quickEntry() {
+  const page = { LifeLedgerData: { tidy: store.tidy, update: store.update, read: state }, LifeLedgerLedger: ledger, console, setTimeout,
+    URLSearchParams, location: { search: "" }, window: { addEventListener() {} }, document: { querySelector: () => null, getElementById: () => null, addEventListener() {} } };
+  page.globalThis = page;
+  vm.runInNewContext(readFileSync(new URL("../public/bank-import.js", import.meta.url), "utf8"), page);
+  vm.runInNewContext(buildSync({ entryPoints: [fileURLToPath(new URL("../ui/ledger-ui.jsx", import.meta.url))], bundle: true, format: "iife",
+    globalName: "LedgerPage", jsx: "automatic", write: false, define: { __LL_OFFLINE__: "false", "process.env.NODE_ENV": '"production"' } }).outputFiles[0].text, page);
+  page.LedgerPage.renderLedgerPage({ state, lang: () => "en", iso: () => D });
+  return { add: text => { assert.ok(page.LedgerPage.quickAdd(text, D, { render: false }).ok); written(); }, bank: page.LifeLedgerBankImport };
+}
+
 test("a quick entry on an older ledger notes no account or category", () => {
   const filled = ledger.normalize(null, { lang: "en" });
   const old = { accounts: [{ id: "a", name: "Bank" }], categories: filled.categories.map(({ isGroup, ...category }) => category), transactions: [] };
   start({ ledger: old });
-  const page = { LifeLedgerData: { tidy: store.tidy, update: store.update, read: state }, LifeLedgerLedger: ledger, console, setTimeout,
-    URLSearchParams, location: { search: "" }, window: { addEventListener() {} }, document: { querySelector: () => null, getElementById: () => null, addEventListener() {} } };
-  page.globalThis = page;
-  vm.runInNewContext(buildSync({ entryPoints: [fileURLToPath(new URL("../ui/ledger-ui.jsx", import.meta.url))], bundle: true, format: "iife",
-    globalName: "LedgerPage", jsx: "automatic", write: false, define: { __LL_OFFLINE__: "false", "process.env.NODE_ENV": '"production"' } }).outputFiles[0].text, page);
-  page.LedgerPage.renderLedgerPage({ state, lang: () => "en", iso: () => D });
+  const entry = quickEntry();
   minute = 100;
-  assert.ok(page.LedgerPage.quickAdd("3 lunch", D, { render: false }).ok);
-  written();
+  entry.add("3 lunch");
   assert.equal(state().ledger.transactions.length, 1);
   assert.equal(state().times?.ledger?.accounts, undefined);
   assert.equal(state().times?.ledger?.categories, undefined);
@@ -203,6 +209,56 @@ test("records an older version wrote over read as unknown", () => {
   store.replaceState(old);
   assert.equal(note(), undefined);
   assert.equal(time("done", "walk", "2026-12", "-31"), undefined);
+});
+
+// An id that cannot be turned into a name makes noting throw. It can only come from a file.
+const ODD = { toString: 0 };
+function quietly(run) {
+  const warn = console.warn, warned = [];
+  console.warn = (...args) => warned.push(args);
+  try { run(); } finally { console.warn = warn; }
+  return warned.length;
+}
+
+test("records that noting chokes on are saved all the same, and the next save is noted again", () => {
+  start({ weeklyGoals: { w: [{ id: ODD, text: "odd" }] } });
+  const warned = quietly(() => {
+    at(100, s => { s.weeklyGoals.w = []; });
+    assert.equal(store.lastSaveSucceeded(), true);
+    at(110, s => { s.logs[D] = { completed: [], note: "n" }; });
+  });
+  assert.equal(warned, 1);
+  assert.equal(note(), 110);
+});
+
+test("a full storage is reported as before when noting throws too: one write, one error", () => {
+  start({ weeklyGoals: { w: [{ id: ODD, text: "odd" }] } });
+  const errors = [];
+  store.onLocalSaveError(error => errors.push(error.message));
+  full = true;
+  writes = 0;
+  quietly(() => store.update(s => { s.weeklyGoals.w = []; }));
+  full = false;
+  store.onLocalSaveError(() => {});
+  assert.deepEqual([store.lastSaveSucceeded(), writes, errors], [false, 1, ["full"]]);
+});
+
+test("opening Money on a restored ledger that noting chokes on does not fail", () => {
+  start({ ledger: { accounts: [{ id: ODD, name: "odd" }], categories: [], transactions: [] } });
+  let opened;
+  quietly(() => { opened = openMoney()(); });
+  assert.ok(opened.accounts.length);
+});
+
+test("tidying the ledger does not take an unsaved change of something else with it", () => {
+  start({ ledger: ledger.normalize(ledger.normalize(null, { lang: "en" }), { lang: "en" }) });
+  at(100, s => { s.logs[D] = { completed: [], note: "a" }; });
+  minute = 200;
+  state().logs[D].note = "changed, not saved yet";
+  store.tidy("ledger", s => { s.ledger = { ...clone(s.ledger), addedByTheApp: 1 }; });
+  store.save();
+  written();
+  assert.equal(note(), 200);
 });
 
 // How each part of the state changes. A part that appears in the records must be listed here, or on the short list.
