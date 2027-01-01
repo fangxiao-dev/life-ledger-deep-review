@@ -12,7 +12,7 @@ export function frameOf(photo) {
   const clamp = n => (Number.isFinite(n) ? Math.min(100, Math.max(0, Math.round(n))) : 50);
   return { x: clamp(f.x), y: clamp(f.y), fit: f.fit === "contain" ? "contain" : "cover" };
 }
-function saveFrame(photo, frame) {
+export function saveFrame(photo, frame) {
   const frames = readFrames();
   const f = { ...frameOf(photo), ...frame };
   if (f.x === 50 && f.y === 50 && f.fit === "cover") delete frames[photo.backupId || photo.id];

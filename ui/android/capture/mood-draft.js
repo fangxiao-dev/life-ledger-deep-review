@@ -51,12 +51,18 @@ export function compare(row, data) {
 
 /**
  * data(): the main record. commit(row): saves it (./mood-submit.js).
+ * photos: find(date, backupId) looks in the photo library, has(backupId) in memory; adopt and drop (./mood-photo.js).
  * change takes what the user just changed: mood, reason, note, completed (the whole list), photo (null: removed),
  * date only when the user picked one (null: "use today"), seen (the stored texts the user agreed to replace).
  */
-export function moodRules({ data, today, commit }) {
+export function moodRules({ data, today, commit, photos }) {
   // Rows a date change just made, for the "taps are now that day's" notice: never stored.
   const swapped = new WeakSet();
+  // Rows whose photo is gone from memory and was never stored, for "choose the photo again".
+  const lost = new WeakSet();
+  // What the library has of a row's photo, looked up in done() and applied in prune(): the session asks for the latter
+  // only while the opening still stands.
+  const found = new WeakMap();
 
   const view = row => {
     const { record, write, habits, conflict } = compare(row, data());
@@ -69,6 +75,8 @@ export function moodRules({ data, today, commit }) {
       conflict: any(conflict) ? conflict : null,
       dateLocked: Boolean(row.values.photo?.savedOn),
       swapped: swapped.has(row),
+      photo: row.values.photo?.backupId || "",
+      photoLost: lost.has(row),
     };
   };
 
@@ -133,12 +141,13 @@ export function moodRules({ data, today, commit }) {
     if (any(ticks)) { values.habits = ticks; seen.habits = seenTicks; }
     const next = { date, values, seen };
     if (moved) swapped.add(next);
+    if (lost.has(row) && !values.photo) lost.add(next);
     return next;
   };
 
   // Once a row is read, a tap that gave way or that the record already says is gone for good: left in the row, it
   // would come back when the day is set back to what it first was. Words stay.
-  const prune = row => {
+  const pruneTaps = row => {
     const { record, stale } = compare(row, data());
     const values = { ...row.values }, seen = { ...row.seen };
     let dropped = false;
@@ -167,6 +176,28 @@ export function moodRules({ data, today, commit }) {
     return any(write) || any(habits) || any(conflict) || Boolean(row.values.photo) || "date" in row.values;
   };
 
+  // The photo of a row just read. savedOn speaks first: written there and not in the library, it was removed elsewhere
+  // and goes without a word; only a photo never stored is taken from memory.
+  const prune = row => {
+    const next = pruneTaps(row);
+    const photo = row.values.photo;
+    if (!photo) return next;
+    const stored = found.get(row);
+    if (stored) {
+      photos.adopt(photo.backupId, stored);
+      if (photo.savedOn === stored.date) return next;
+      return { ...next, values: { ...next.values, photo: { backupId: photo.backupId, savedOn: stored.date } } };
+    }
+    if (!photo.savedOn && photos.has(photo.backupId)) return next;
+    photos.drop(photo.backupId);
+    const values = { ...next.values };
+    delete values.photo;
+    const left = { ...next, values };
+    if (photo.savedOn) return holds(left) ? left : null;
+    lost.add(left);
+    return left;
+  };
+
   return {
     fresh: day => ({ date: day || today(), values: {}, seen: {} }),
     valid: row => isDay(row?.date, "9999-12-31") && Boolean(row.values) && typeof row.values === "object"
@@ -175,8 +206,14 @@ export function moodRules({ data, today, commit }) {
     change,
     holds,
     prune,
-    // Asked when a row is read, so the notice of a date change does not outlive the panel.
-    done: row => { swapped.delete(row); return !holds(row); },
+    // Asked when a row is read, so the notices of a date change and a lost photo do not outlive the panel.
+    done: row => {
+      swapped.delete(row);
+      lost.delete(row);
+      const photo = row.values.photo;
+      if (!photo) return !holds(row);
+      return photos.find(row.date, photo.backupId).then(stored => { found.set(row, stored); return false; });
+    },
     commit,
   };
 }

@@ -14,14 +14,14 @@ const tab = (page, key) => page.locator(`.ll-money-sheet [role=tab][data-key="${
 const calls = (page, kind) => page.evaluate(k => window.__calls.filter(call => call[0] === "android_haptic" && call[1] === k).length, kind);
 const drafts = async page => [(await readDraft(page, "capture"))?.values ?? null, (await readDraft(page, "money"))?.values ?? null];
 
-test("“+” shows the day's habits and ticks; nothing to write, nothing to press, no photo control", { skip }, mood(async page => {
+test("“+” shows the day's habits and ticks; nothing to write, nothing to press", { skip }, mood(async page => {
   await openTab(page, "ledger");
   await plusMood(page);
   assert.equal(await tab(page, "mood").getAttribute("aria-selected"), "true");
   assert.deepEqual(await shown(page), ["", ["Habit 1"], "原文"]);
   assert.equal(await page.locator(".ll-habit").count(), 2);
   assert.match(await page.locator(".ll-mood").textContent(), /今日已完成 1 \/ 2/);
-  assert.equal(await page.locator(".ll-photos, .ll-mood input[type=file]").count(), 0);
+  assert.equal(await page.locator(".ll-photo-add").isDisabled(), false);
   assert.equal(await submit(page).isDisabled(), true);
   await note(page).fill("原文 2");
   assert.equal(await submit(page).isDisabled(), false);

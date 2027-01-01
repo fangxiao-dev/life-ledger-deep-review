@@ -1,6 +1,7 @@
 // The draft session against a storage and a commit the test drives by hand: every state that up to five steps reach,
 // with every step from it, then longer random sequences (fixed seed). Both forms run with their real rules: money, and mood and habits, whose
-// day record is also written elsewhere meanwhile.
+// day record is also written elsewhere meanwhile, and whose photo goes to a library that may refuse it or lose it to
+// another page.
 import assert from "node:assert/strict";
 import test from "node:test";
 import "../core/ledger-core.js";
@@ -9,8 +10,10 @@ import { moneyRules } from "../ui/android/capture/money-draft.js";
 import { saveEntry } from "../ui/android/capture/money-submit.js";
 import { moodRules } from "../ui/android/capture/mood-draft.js";
 import { saveDay } from "../ui/android/capture/mood-submit.js";
+import { createMoodPhoto } from "../ui/android/capture/mood-photo.js";
+import { compress, library } from "./helpers/photo-library.mjs";
 
-console.error = () => {}; // the session reports each made-up failure
+console.error = console.warn = () => {}; // the session and the photo report each made-up failure
 
 const L = globalThis.LifeLedgerLedger;
 // A short category list: the model is about the draft, and a full one makes every step dearer.
@@ -131,10 +134,28 @@ const mood = {
   name: "mood",
   looksUp: true, // whether it is saved is looked up: that may answer late, or never ("stall")
   rules: world => {
+    // A new memory at each start; the library outlives it.
+    const store = {
+      ...world.library.store,
+      save: (date, blob, width, height, id) => {
+        // Said here and asserted after the step: a throw in here is a failed save to the submit.
+        if (world.library.rows.some(row => row.backupId === id && row.date !== date)) world.violation = "one photo on two days";
+        if (world.wasDirect) world.excused.add(id);
+        return world.library.store.save(date, blob, width, height, id);
+      },
+    };
+    world.photos = createMoodPhoto({ store, compress });
+    const keep = async row => {
+      if (world.session.getState().direct) return;
+      world.keeping = true;
+      await world.keep(row);
+      world.keeping = false;
+    };
     const rules = moodRules({
       data: () => dayRecord(world),
       today: () => world.today,
-      commit: row => saveDay({ submit: world.submit, data: dayRecord(world), row }),
+      photos: world.photos,
+      commit: row => saveDay({ submit: world.submit, data: dayRecord(world), row, photos: world.photos, keep }),
     });
     const done = row => world.stalled ? new Promise(resolve => world.checks.push(() => resolve(rules.done(row)))) : rules.done(row);
     return { ...rules, done };
@@ -162,15 +183,15 @@ const mood = {
     if ("completed" in patch) world.settled.delete(`${date} ticked`);
   },
   checkSettled,
-  draft: (world, view) => world.picked || differs(world, view),
-  content: view => [view.mood, view.reason, view.note, view.completed.includes("h1"), view.date],
-  empty: (view, world) => !differs(world, view), // nothing left over: the day's record, whatever it is
-  shown: view => ({ ...fieldsOf(view), date: view.date }),
+  draft: (world, view) => world.picked || differs(world, view) || Boolean(view.photo),
+  content: view => [view.mood, view.reason, view.note, view.completed.includes("h1"), view.date, view.photo],
+  empty: (view, world) => !differs(world, view) && !view.photo, // nothing left over: the day's record, whatever it is
+  shown: view => ({ ...fieldsOf(view), date: view.date, photo: view.photo }),
   // Nothing in the draft that the record does not already say.
   booked: (world, row) => {
     const record = recordOn(world, row.date);
-    const { date, habits = {}, ...typed } = row.values;
-    return !date && Object.entries(typed).every(([key, value]) => record[key] === value) && Object.entries(habits).every(([, done]) => record.ticked === done);
+    const { date, habits = {}, photo, ...typed } = row.values;
+    return !date && !photo && Object.entries(typed).every(([key, value]) => record[key] === value) && Object.entries(habits).every(([, done]) => record.ticked === done);
   },
   // What the user has had on screen as the record's own text.
   after(world) {
@@ -188,7 +209,12 @@ const mood = {
     }
   },
   // Also when there was nothing to write and nothing was sent.
-  saved: (world, { shown }) => checkDay(world, shown),
+  saved: (world, { shown }) => {
+    checkDay(world, shown);
+    if (!shown.photo) return;
+    assert.deepEqual(world.library.rows.filter(row => row.backupId === shown.photo).map(row => row.date), [shown.date], "the photo, once, on its day");
+    world.booked.add(shown.photo);
+  },
   // A direct entry is a later write for the older draft: its picks give way, its words stay.
   directSaved(world, { shown }, before) {
     if (!world.want || world.want[4] !== shown.date) return;
@@ -196,7 +222,7 @@ const mood = {
     let [picked, reason, note, ticked, date] = world.want;
     if (now.mood !== before.mood) picked = now.mood;
     if (now.ticked !== before.ticked) ticked = now.ticked;
-    const view = { mood: picked, reason, note, completed: ticked ? ["h1"] : [], date };
+    const view = { mood: picked, reason, note, completed: ticked ? ["h1"] : [], date, photo: world.want[5] };
     world.want = mood.draft(world, view) ? mood.content(view) : null;
   },
   remove(world) { world.logs = {}; },
@@ -207,6 +233,7 @@ function makeWorld(form) {
   const world = {
     today: DAY, count: 0, picked: false, ledger: BOOK, logs: {}, disk: undefined, changedSince: new Set(), saw: new Set(),
     settled: new Set(), previous: {},
+    library: library(), booked: new Set(), excused: new Set(), keeping: false, violation: "",
     io: [], commit: null, timers: [], clock: 0, toasts: [], panel: false, stalled: false, checks: [],
     typing: false, mustTell: 0, // writes of typed input that failed or stayed unanswered: the user hears of each
     // The content the next opening must show; unsure: the app was killed with it not yet stored, or an accepted case.
@@ -259,6 +286,7 @@ function makeWorld(form) {
     };
     commit.sent = world.sent;
   });
+  world.keep = row => store.put(form.name, row);
   const timers = {
     setTimeout: (run, ms) => { const timer = { at: world.clock + ms, run }; world.timers.push(timer); return timer; },
     clearTimeout: timer => { const at = world.timers.indexOf(timer); if (at >= 0) world.timers.splice(at, 1); },
@@ -305,6 +333,12 @@ const input = name => ({
     }
     assert.notEqual(after.row, before.row, "an enabled form takes the input");
     const onScreen = world.rules.view(after.row);
+    const was = world.rules.view(before.row);
+    // A stored photo holds its day: a date asked for is not taken.
+    if ("date" in patch && was.dateLocked) {
+      assert.equal(onScreen.date, was.date, "the locked date stays");
+      delete patch.date;
+    }
     for (const [key, value] of Object.entries(patch)) {
       const sorted = item => Array.isArray(item) ? [...item].sort() : item;
       if (key in onScreen) assert.deepEqual(sorted(onScreen[key]), sorted(value ?? world.today), `what was just typed is on screen (${key})`);
@@ -399,7 +433,15 @@ const ACTIONS = {
       if (JSON.stringify(row && form.content(world.rules.view(row))) !== JSON.stringify(world.want)) world.unsure = true;
       // A dropped tap whose write never got to the storage is still there.
       if (world.io.some(item => item.kind !== "read") || world.toasts.includes("write")) world.settled.clear();
+      // Only a draft write that failed, or a direct entry, leaves a stored photo no draft knows.
+      for (const { backupId } of world.library.rows) {
+        if (world.booked.has(backupId) || world.disk?.values.photo?.backupId === backupId) continue;
+        assert.ok(world.excused.has(backupId) || world.toasts.includes("write"), "a stored photo is not lost track of");
+        world.excused.add(backupId);
+      }
+      if (world.disk?.values.photo && !world.library.rows.some(row => row.backupId === world.disk.values.photo.backupId)) world.unsure = true;
       world.io = [];
+      world.keeping = false;
       world.checks = [];
       world.timers = [];
       world.commit = null;
@@ -419,6 +461,27 @@ const ACTIONS = {
   land: { when: world => world.commit && !world.commit.ran, run: world => world.commit.land() },
   answer: { when: world => world.commit !== null, run: world => world.commit.answer() },
   throw: { when: world => world.commit && !world.commit.ran, run: world => world.commit.throw() },
+  attach: {
+    when: (world, form) => form === mood && visible(world) && !viewOf(world.session.getState()).locked && !world.rules.view(world.session.getState().row).photo,
+    run(world, form) {
+      const { session, photos } = world;
+      void photos.add("file").then(backupId => {
+        session.change({ photo: { backupId, savedOn: "" } });
+        if (session.getState().direct) return;
+        const shown = world.rules.view(session.getState().row);
+        [world.want, world.unsure] = [form.content(shown), false];
+      });
+    },
+  },
+  photoFails: { when: (world, form) => form === mood, run: world => { world.library.fail = world.library.fail ? "" : "PHOTO_LOCAL_FULL"; } },
+  // The Today page removes photos; the panel covers it while open.
+  removePhotos: {
+    when: world => !world.panel && !world.commit && !world.keeping && world.library.rows.length > 0,
+    run(world) {
+      world.library.rows = [];
+      world.unsure = true;
+    },
+  },
   stall: { when: (world, form) => Boolean(form.looksUp), run: world => { world.stalled = !world.stalled; } },
   checked: { when: world => world.checks.length > 0, run: world => world.checks.shift()() },
   pause: { when: world => world.timers.length > 0, run: world => pass(world, 500) },
@@ -432,7 +495,10 @@ async function step(world, form, name) {
   const state = world.session.getState();
   const view = viewOf(state);
   form.after?.(world);
-  assert.equal(state.phase === "saving", world.commit !== null, "saving lasts exactly as long as the write");
+  assert.equal(state.phase === "saving", world.commit !== null || world.keeping, "saving lasts exactly as long as the write");
+  assert.equal(world.violation, "");
+  const unbooked = world.library.rows.filter(row => !world.booked.has(row.backupId) && !world.excused.has(row.backupId));
+  assert.ok(unbooked.length <= 1, "never a second photo beside one not submitted yet");
   assert.ok(world.toasts.filter(item => item === "write").length >= world.mustTell, "a draft write that failed or hangs is told");
   if (["ok", "fail", "checked"].includes(name) && (before.phase === "unread" || before.phase === "editing" && before.direct)) {
     assert.equal(state, before, "a late answer does not move a form that gave up");
@@ -446,8 +512,15 @@ async function step(world, form, name) {
   // What only memory has is there at once, within the step that opens.
   if (opened) {
     const shown = world.rules.view(state.row);
+    if (form === mood && !state.direct && state.row.values.photo) {
+      const stored = world.library.rows.find(row => row.backupId === state.row.values.photo.backupId);
+      // A stored photo locks the draft to its day; one that is not stored is not said to be.
+      assert.deepEqual([shown.dateLocked, state.row.values.photo.savedOn], [Boolean(stored), stored ? shown.date : ""]);
+      if (stored) assert.equal(shown.date, stored.date);
+    }
     world.picked = Boolean(state.restored) && "date" in state.row.values;
-    if (state.restored) assert.ok(!form.booked(world, state.row), "a booked draft does not come back");
+    // The one row with nothing left that shows: the photo it was is to be chosen again.
+    if (state.restored) assert.ok(shown.photoLost || !form.booked(world, state.row), "a booked draft does not come back");
     assert.ok(!state.direct, "a direct input never comes back");
     if (!world.unsure) {
       if (world.want) assert.deepEqual(form.content(shown), world.want, "what was on screen is still there");
@@ -466,6 +539,7 @@ async function step(world, form, name) {
 // open again: it must still be there, and the form usable.
 async function finish(world, form) {
   world.stalled = false;
+  world.library.fail = "";
   const rest = async () => {
     for (let i = 0; world.io.length || world.commit || world.checks.length; i += 1) {
       assert.ok(i < 20, "it comes to rest");
@@ -523,7 +597,8 @@ function fingerprint(world) {
     newest(world.io, item => [item.kind]), world.io.map(item => [item.typed, Boolean(item.told), Math.min(world.clock - item.at, SLOW_WRITE_MS)]),
     newest(world.timers, timer => [timer.at - world.clock]), world.checks.length, world.commit && [world.commit.ran, world.commit.landed],
     world.commit && [world.sent.shown, world.wasDirect], world.mustTell > world.toasts.filter(item => item === "write").length,
-  ]).replace(/"(?:id|[nre])?\d+"/g, found => {
+    world.library.fail, world.library.rows.map(row => [row.backupId, row.date]), [...world.booked], [...world.excused], world.keeping,
+  ]).replace(/"(?:(?:id|[nre])?\d+|capture-[a-z0-9-]+)"/g, found => {
     if (!names.has(found)) names.set(found, `"#${names.size}"`);
     return names.get(found);
   });
@@ -633,9 +708,25 @@ const DAY_PATHS = [
   "open ok tick write close ok elsewhereTap open ok close ok elsewhereBack kill open ok save land answer open ok",
 ];
 
+// Mood: a photo goes along; each "save" with one first puts the draft on disk (the "ok" after it).
+const PHOTO_PATHS = [
+  "open ok attach ok type ok save ok land answer open ok",
+  "open ok attach ok save ok open ok", // a photo alone
+  "open ok attach ok type ok save ok answer kill open ok save land answer open ok", // stored, the record refused, killed
+  "open ok attach ok type ok save ok throw date ok close open ok kill open ok save land answer open ok",
+  "open ok attach ok photoFails save ok close open ok photoFails save ok open ok",
+  "open ok attach ok type ok save ok answer close removePhotos open ok kill open ok",
+  "open ok attach ok kill open ok ok attach ok save ok open ok", // never stored: chosen again
+  "open ok attach ok date ok save ok open ok",
+  "open ok attach ok save kill open ok", // killed before the photo went to the day
+  "open ok attach ok type ok save ok land kill open ok save ok open ok", // booked, the draft not removed yet
+  "open fail direct attach type save land answer open ok",
+  "open fail direct attach save open ok",
+];
+
 for (const form of [money, mood]) {
   test(`${form.name}: the paths of the problem table`, async () => {
-    for (const path of form === mood ? [...PATHS, ...DAY_PATHS] : PATHS) {
+    for (const path of form === mood ? [...PATHS, ...DAY_PATHS, ...PHOTO_PATHS] : PATHS) {
       const names = path.split(" ");
       if (names.includes("option") && form !== money || names.includes("stall") && !form.looksUp) continue;
       const error = await fails(form, names);

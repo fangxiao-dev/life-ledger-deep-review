@@ -11,7 +11,7 @@
 .ll-mood-section h3 { color: var(--ink); font-size: calc(13px * var(--font-scale)); font-weight: 700; }
 .ll-mood-section span { color: var(--sage); font-size: calc(12px * var(--font-scale)); font-weight: 600; }
 .ll-mood-swapped:empty { position: absolute; } /* always there, so a screen reader says what appears in it */
-.ll-mood-draft, .ll-mood-swapped:not(:empty) { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--space-2); min-height: 40px; padding: var(--space-1) var(--space-3);
+.ll-mood-draft, .ll-mood-locked, .ll-mood-swapped:not(:empty) { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--space-2); min-height: 40px; padding: var(--space-1) var(--space-3);
   border-radius: var(--radius-2xl); background: var(--amber-soft); color: var(--amber-fg); font-size: calc(12px * var(--font-scale)); font-weight: 600; }
 .ll-mood-note { padding: 14px 15px var(--space-2); border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--ll-surface-float); box-shadow: var(--shadow-bubble); }
 .ll-mood-note:focus-within { outline: 2px solid var(--accent); }

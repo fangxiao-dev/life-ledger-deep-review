@@ -28,7 +28,10 @@ function panel(logs = {}) {
     world.saved += 1;
     return { ok: true };
   };
-  world.rules = moodRules({ data: () => world.data, today: () => world.today, commit: row => saveDay({ submit, data: world.data, row }) });
+  // The photo's own cases are android-capture-photo.test.mjs: here the library takes it, and has none to find.
+  const photos = { find: async () => null, has: () => true, adopt() {}, drop() {}, save: async () => {} };
+  world.rules = moodRules({ data: () => world.data, today: () => world.today, photos,
+    commit: row => saveDay({ submit, data: world.data, row, photos, keep: async () => {} }) });
   world.row = world.rules.fresh();
   world.type = patch => { world.row = world.rules.change(world.row, patch); return world.view(); };
   world.view = () => world.rules.view(world.row);
@@ -132,7 +135,7 @@ test("date change: a text already there is asked about even when it reads like t
   assert.equal(world.data.logs[OTHER].note, "同样的");
 });
 
-test("date locked while the photo is on its day and the record is not; removing it unlocks", () => {
+test("date locked while the photo is on its day and the record is not; removing it unlocks", async () => {
   const world = panel();
   world.type({ note: "条目", photo: { backupId: "p1", savedOn: TODAY } });
   for (const date of [OTHER, null]) {
@@ -142,7 +145,7 @@ test("date locked while the photo is on its day and the record is not; removing 
   assert.equal("date" in world.row.values, false, "a refused pick is not recorded");
   // Killed and read back from storage.
   world.row = structuredClone(world.row);
-  assert.equal(world.rules.done(world.row), false);
+  assert.equal(await world.rules.done(world.row), false);
   assert.equal(world.type({ date: OTHER }).date, TODAY);
   world.type({ photo: null });
   assert.equal(world.view().dateLocked, false);
