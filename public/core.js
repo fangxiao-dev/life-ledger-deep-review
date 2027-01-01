@@ -4155,6 +4155,7 @@ var LifeLedgerCore = (() => {
     const MAX_MANIFEST_BYTES = 64 * 1024 * 1024;
     const MAX_PHOTO_BYTES = 12e5;
     const MAX_MEDIA_BYTES = 50 * 1024 * 1024;
+    const DAY_TYPE = /^(image\/[^\s\/;]+|application\/octet-stream)(\s*;.*)?$/i;
     function uint32(value) {
       const bytes = new Uint8Array(4);
       new DataView(bytes.buffer).setUint32(0, value, true);
@@ -4197,8 +4198,8 @@ var LifeLedgerCore = (() => {
         if (!Number.isInteger(size) || size < 1 || size > (mark ? MAX_MEDIA_BYTES : MAX_PHOTO_BYTES)) invalid();
         if (!mark) {
           if (version === 1) continue;
-          const key = photo.backupId || photo.id, dayType = typeof photo.contentType === "string" ? photo.contentType.toLowerCase() : "";
-          if (!isRealDate(photo.date) || !text2(photo.id) || !text2(key) || !optionalNumbers(photo) || !(dayType.startsWith("image/") || dayType.startsWith("application/octet-stream"))) invalid();
+          const key = photo.backupId || photo.id;
+          if (!isRealDate(photo.date) || ![photo.id, key].every((id2) => text2(id2) && id2.trim()) || !optionalNumbers(photo) || !(text2(photo.contentType) && DAY_TYPE.test(photo.contentType))) invalid();
           once(`day ${photo.date} ${key}`);
           continue;
         }

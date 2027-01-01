@@ -18,6 +18,7 @@
   const MAX_MANIFEST_BYTES = 64 * 1024 * 1024;
   const MAX_PHOTO_BYTES = 1_200_000;
   const MAX_MEDIA_BYTES = 50 * 1024 * 1024;
+  const DAY_TYPE = /^(image\/[^\s\/;]+|application\/octet-stream)(\s*;.*)?$/i;
 
   function uint32(value) {
     const bytes = new Uint8Array(4);
@@ -61,9 +62,9 @@
       if (!Number.isInteger(size) || size < 1 || size > (mark ? MAX_MEDIA_BYTES : MAX_PHOTO_BYTES)) invalid();
       if (!mark) {
         if (version === 1) continue;
-        const key = photo.backupId || photo.id, dayType = typeof photo.contentType === "string" ? photo.contentType.toLowerCase() : "";
-        if (!isRealDate(photo.date) || !text(photo.id) || !text(key) || !optionalNumbers(photo)
-          || !(dayType.startsWith("image/") || dayType.startsWith("application/octet-stream"))) invalid();
+        const key = photo.backupId || photo.id;
+        if (!isRealDate(photo.date) || ![photo.id, key].every(id => text(id) && id.trim()) || !optionalNumbers(photo)
+          || !(text(photo.contentType) && DAY_TYPE.test(photo.contentType))) invalid();
         once(`day ${photo.date} ${key}`); // the id the restore goes by
         continue;
       }

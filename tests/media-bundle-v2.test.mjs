@@ -210,10 +210,13 @@ test("version 2 day photos are told apart by the id the restore uses", async () 
 test("version 2 day photos carry a picture type, an id and numbers", async () => {
   const cases = {
     "no type": without(DAY, "contentType"), "video": { ...DAY, contentType: "video/mp4" }, "no id": without(DAY, "id"), "blank id": { ...DAY, id: "" },
+    "id of spaces": { ...DAY, id: "  " }, "backup id of spaces": { ...DAY, backupId: " " },
+    "longer than octet-stream": { ...DAY, contentType: "application/octet-streamX" }, "no subtype": { ...DAY, contentType: "image/" },
+    "two words": { ...DAY, contentType: "image/png text/html" },
     "width": { ...DAY, width: "8" }, "height": { ...DAY, height: {} }, "time": { ...DAY, createdAt: "today" },
   };
   for (const [label, photo] of Object.entries(cases)) await refused(forge([photo]), /Invalid media record/, label);
-  assert.equal((await api.parseBundle(forge([{ ...DAY, contentType: "IMAGE/PNG" }, { ...DAY, backupId: "b", contentType: "application/octet-stream" }]))).entries.length, 2);
+  assert.equal((await api.parseBundle(forge([{ ...DAY, contentType: "IMAGE/PNG" }, { ...DAY, backupId: "b", contentType: "application/octet-stream" }, { ...DAY, backupId: "c", contentType: "image/svg+xml; charset=utf-8" }]))).entries.length, 3);
   assert.equal((await api.parseBundle(forge([without(DAY, "id")], 1))).entries.length, 1);
 });
 
