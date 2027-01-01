@@ -63,7 +63,7 @@ export function getRevision() { return revision; }
 // Replaces the whole state without saving (loading, merging a cloud copy, restoring a backup).
 export function replaceState(next) { state = next; seen = snapshot(state); }
 // The app tidying one part of the records in memory is no edit of the user's: nothing is saved, and each time stays
-// with the content it belongs to.
+// with the content it belongs to. `change` puts a new value in state[part]; it must not edit the old one in place.
 export function tidy(part, change) {
   const was = state[part];
   change(state);
