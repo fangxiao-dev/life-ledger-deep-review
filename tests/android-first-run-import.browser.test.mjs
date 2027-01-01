@@ -6,7 +6,7 @@ import { createBackup, importedPayload } from "../core/backup.js";
 import { BACKUP_SCHEMA_VERSION } from "../core/config.js";
 import { onFirstRun, skip, welcome, appReady, disk, record } from "./helpers/first-run-page.mjs";
 import { oldStarterBackup, OLD_IDS } from "./helpers/starter-backup.mjs";
-import { nativeBridge } from "./helpers/android-page.mjs";
+import { nativeBridge, toMoney } from "./helpers/android-page.mjs";
 
 let files;
 before(async () => {
@@ -289,6 +289,7 @@ test("R27: the schema is 5; a new user's first entry is exported and read back",
   await appReady(page);
   await page.locator(".ll-android-nav .kit-add").click();
   await page.locator(".ll-money-sheet").waitFor();
+  await toMoney(page);
   await page.keyboard.type("12");
   await page.keyboard.press("Enter");
   await page.waitForFunction(() => window.LifeLedgerData.read().ledger?.transactions.length === 1);

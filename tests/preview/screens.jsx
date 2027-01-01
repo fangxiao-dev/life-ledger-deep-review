@@ -6,6 +6,7 @@ import { Pill } from "../../ui/kit/Pill.jsx";
 import { CaptureSheet } from "../../ui/android/capture/CaptureSheet.jsx";
 import { viewValue } from "../../ui/android/capture/money-draft.js";
 import { ComponentsPage } from "./ComponentsPage.jsx";
+import { moodScreens } from "./mood-screens.jsx";
 
 // Placeholder state of the money form; ?state= picks one and opens the panel. Nothing is saved.
 const TODAY = "2026-11-25";
@@ -81,9 +82,8 @@ function CapturePreview({ t }) {
         rate={value.currency === "USD" ? { rate: 0.92, rateDate: "2026-11-24", source: "estimate" } : null}
         learnKey={globalThis.LifeLedgerLedger.merchantKey(value.note)} error={error} saving={preset.saving}
         draftRestored={preset.draftRestored} reading={preset.reading} locked={preset.reading || preset.unread}
-        unread={preset.unread ? { onRetry: () => {}, onDirect: () => {} } : null}>
-        <p>{t.body}</p>
-      </CaptureSheet>
+        unread={preset.unread ? { onRetry: () => {}, onDirect: () => {} } : null}
+        mood={{ value: { date: TODAY, mood: "", reason: "", completed: [], note: "", photos: [] }, today: TODAY, habits: [], onChange() {} }} />
     </main>
   );
 }
@@ -94,4 +94,5 @@ export const screens = [
   { id: "welcome-1", render: ({ t }) => <WelcomeIntro lang={t.locale.slice(0, 2)} /> },
   { id: "welcome-2", render: ({ t }) => <WelcomeStart lang={t.locale.slice(0, 2)} /> },
   { id: "capture", render: props => <CapturePreview {...props} /> },
+  ...moodScreens,
 ];

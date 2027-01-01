@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import test, { before } from "node:test";
 import { hasPlaywright } from "./playwright-resolve.mjs";
 import { assertAndroidDistFresh } from "./helpers/android-dist.mjs";
-import { nativeBridge, onAndroid } from "./helpers/android-page.mjs";
+import { nativeBridge, onAndroid, openTab, toMoney } from "./helpers/android-page.mjs";
 
 const skip = !hasPlaywright;
 before(async () => { if (!skip) await assertAndroidDistFresh(); });
@@ -17,7 +17,7 @@ function probe() {
   window.addEventListener("keydown", () => { window.__met = { off: looksOff(), field: Boolean(document.activeElement?.matches("input, textarea")), before: amountShown() ?? "0" }; }, true);
   const get = IDBObjectStore.prototype.get;
   IDBObjectStore.prototype.get = function (...args) {
-    if (this.name === "drafts" && window.__failRead) { window.__failRead = false; throw new Error("placeholder failure"); }
+    if (this.name === "drafts" && String(args[0]).endsWith("-money") && window.__failRead) { window.__failRead = false; throw new Error("placeholder failure"); }
     const request = get.apply(this, args), store = this;
     const keep = () => { if (window.__holdRead) store.count().onsuccess = keep; };
     if (this.name === "drafts") keep();
@@ -38,7 +38,7 @@ const app = run => () => onAndroid(run, { init: `(${nativeBridge})(); (${probe})
 
 const sheet = page => page.locator(".ll-money-sheet");
 const settled = page => page.waitForTimeout(600);
-const plus = async page => { await page.locator(".ll-android-nav .kit-add").click(); await sheet(page).waitFor(); await settled(page); };
+const plus = async page => { await page.locator(".ll-android-nav .kit-add").click(); await sheet(page).waitFor(); await toMoney(page); await settled(page); };
 const close = async page => { await page.evaluate(() => window.pressBack()); await sheet(page).waitFor({ state: "detached" }); };
 const ready = "Boolean(document.querySelector('.ll-money')) && !document.querySelector('.ll-money-info').inert";
 // A press as a finger makes it: the button takes the focus, and takes it along when it goes.
@@ -52,11 +52,13 @@ const failedRead = async page => {
 // prepare: up to the change. It is made by a press on `press`, or else by the page script `change`. done: page
 // expression, true once it is made.
 const CHANGES = {
-  "the panel opens": { prepare: async () => {}, press: ".ll-android-nav .kit-add", done: ready },
+  // By the Money page's button: "+" opens the mood section.
+  "the panel opens": { prepare: page => openTab(page, "ledger"), press: "#ledgerView [data-money-add]", done: ready },
   "the draft is read": {
     prepare: async page => {
+      await openTab(page, "ledger");
       await page.evaluate(() => { window.__holdRead = true; });
-      await page.locator(".ll-android-nav .kit-add").click();
+      await page.locator("#ledgerView [data-money-add]").click();
       await page.locator(".ll-money-status[role=status]").waitFor();
       await settled(page);
     },
@@ -201,7 +203,9 @@ test("while a picker or a dialog is over the panel no key reaches the amount, wh
 }));
 
 test("with the focus on the page itself, paste and Enter are the panel's too", { skip }, app(async page => {
-  await plus(page);
+  await page.keyboard.press("m"); // straight to the money form: after a tap on a section the focus goes back to it
+  await sheet(page).waitFor();
+  await settled(page);
   await page.evaluate(() => {
     document.activeElement.blur();
     const data = new DataTransfer();

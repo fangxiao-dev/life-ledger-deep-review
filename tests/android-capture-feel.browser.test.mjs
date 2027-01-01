@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { playwrightRoot } from "./playwright-resolve.mjs";
 import { androidDist, assertAndroidDistFresh } from "./helpers/android-dist.mjs";
-import { nativeBridge, onAndroid, openTab } from "./helpers/android-page.mjs";
+import { nativeBridge, onAndroid, openTab, toMoney } from "./helpers/android-page.mjs";
 import { existingUser } from "./helpers/existing-user.mjs";
 import { serve } from "./helpers/static-server.mjs";
 import { skip, INIT, app, sheet, settle, opened, closed, plus, back, save, closePanel, behind, reload } from "./helpers/capture-app.mjs";
@@ -121,7 +121,8 @@ test("each thing done in the panel sends the haptic of the motion table, once", 
   ];
   for (const [what, act] of quiet) assert.deepEqual(await sent(act), [], what);
   assert.deepEqual(await sent(async () => { await save(page); await closed(page); }), ["KEYBOARD_TAP", "CONFIRM"], "the save key");
-  await plus(page);
+  await page.keyboard.press("m"); // with the focus on the panel: after a tap on a section it stays there, and Enter is its
+  await opened(page);
   await page.keyboard.type("3");
   assert.deepEqual(await sent(async () => { await page.keyboard.press("Enter"); await closed(page); }), ["CONFIRM"], "Enter");
 }));
@@ -139,6 +140,8 @@ test("the category chips scroll sideways without a scrollbar, on old WebViews to
     const page = await context.newPage();
     await page.goto(server.url);
     await page.locator(".ll-android-nav .kit-add").click();
+    await page.locator(".ll-money-sheet").waitFor();
+    await toMoney(page);
     await page.locator(".ll-money-chips").waitFor();
     const taken = () => page.locator(".ll-money-chips").evaluate(node => [node.offsetHeight - node.clientHeight, node.scrollWidth > node.clientWidth]);
     assert.deepEqual(await taken(), [0, true]);
@@ -156,6 +159,7 @@ for (const [width, height] of [[412, 915], [360, 640]]) {
     await hint.waitFor();
     await page.locator(".ll-android-nav .kit-add").click();
     await opened(page);
+    await toMoney(page);
     assert.equal(await page.locator(".ll-money-sheet [data-money-key]").count(), 15);
     assert.deepEqual(await covered(page, ".ll-money-sheet [data-money-key], .ll-money-sheet [data-money-save]"), []);
     await page.locator(".ll-money-category").click();

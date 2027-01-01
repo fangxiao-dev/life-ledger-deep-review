@@ -12,7 +12,7 @@ export function blankValue(ledger, day) {
 }
 
 // A real day, not after today: a broken row must not reach the date formatting.
-const isDay = (date, today) => /^\d{4}-\d{2}-\d{2}$/.test(date) && date <= today
+export const isDay = (date, today) => /^\d{4}-\d{2}-\d{2}$/.test(date) && date <= today
   && !Number.isNaN(Date.parse(`${date}T00:00:00Z`)) && new Date(`${date}T00:00:00Z`).toISOString().startsWith(date);
 
 // A typed rate is for one entry currency, on one day, into one default currency.

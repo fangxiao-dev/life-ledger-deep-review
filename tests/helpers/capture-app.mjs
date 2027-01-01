@@ -2,7 +2,7 @@
 // that can be failed or held, and the steps on its panel.
 import assert from "node:assert/strict";
 import { hasPlaywright } from "../playwright-resolve.mjs";
-import { nativeBridge, onAndroid } from "./android-page.mjs";
+import { nativeBridge, onAndroid, toMoney } from "./android-page.mjs";
 
 export const skip = !hasPlaywright;
 
@@ -55,13 +55,15 @@ export const reload = async page => {
 
 export const sheet = page => page.locator(".ll-money-sheet");
 
-export const settle = page => page.evaluate(() => Promise.all(document.getAnimations().map(animation => animation.finished.catch(() => {}))));
+// Not the ones that never end: Today's ring turns for good once every habit is done.
+export const settle = page => page.evaluate(() => Promise.all(document.getAnimations()
+  .filter(animation => animation.effect.getComputedTiming().endTime !== Infinity).map(animation => animation.finished.catch(() => {}))));
 
 export async function opened(page) { await sheet(page).waitFor(); await settle(page); }
 
 export const closed = page => sheet(page).waitFor({ state: "detached" });
 
-export async function plus(page) { await page.locator(".ll-android-nav .kit-add").click(); await opened(page); }
+export async function plus(page) { await page.locator(".ll-android-nav .kit-add").click(); await opened(page); await toMoney(page); }
 
 export const back = async page => { await page.waitForFunction(() => window.backListeners() === 1); return page.evaluate(() => window.pressBack()); };
 
