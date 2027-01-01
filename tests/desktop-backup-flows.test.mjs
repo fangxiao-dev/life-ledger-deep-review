@@ -305,3 +305,47 @@ test("a file from a newer version is named as that, in the web picker and throug
     for (const { pageState } of [web, mac]) assert.deepEqual(pageState.backupImportView, { error: "backup.newerVersion" }, path);
   }
 }));
+
+// A hand-made bundle: the magic, then this manifest and its entries' bytes.
+function handMade(manifest, ...content) {
+  const json = Buffer.from(JSON.stringify({ format: "life-ledger-media-backup", backup: backupFile(), photos: [], ...manifest })), length = Buffer.alloc(4);
+  length.writeUInt32LE(json.length);
+  return Buffer.concat([Buffer.from(mediaBackup().MAGIC_TEXT), length, json, ...content]);
+}
+const androidWith = bytes => {
+  let at = 0;
+  return {
+    pickImport: async () => ({ uri: "content://x", displayName: "12345" }), documentLength: async () => ({ length: bytes.length }),
+    openRead: async () => { at = 0; return { handle: 1 }; },
+    readChunk: async () => { if (at) return { done: true, data: "" }; at = 1; return { done: false, data: bytes.toString("base64") }; },
+    closeRead: async () => ({}),
+  };
+};
+
+test("a newer bundle is named as that everywhere, and a broken one is never tried as JSON", async t => {
+  quiet(t);
+  for (const [version, shown] of [[3, "backup.newerVersion"], ["x", "backup.mediaInvalid"]]) {
+    const bytes = handMade({ version });
+    const web = page();
+    await web.backup.previewImportFile(Object.assign(new Blob([bytes]), { name: "a.llmedia" }));
+    const android = page({ android: androidWith(bytes) });
+    await android.backup.chooseBackupFile(null);
+    for (const { pageState } of [web, android]) assert.deepEqual(pageState.backupImportView, { error: shown });
+  }
+});
+
+test("a file with wall media is refused before anything is written", async t => {
+  quiet(t);
+  const day = { id: "p1", date: "2026-03-01", contentType: "image/png", size: 1 };
+  const wall = { id: "00000000-0000-4000-8000-000000000001", date: "__wall__", wall: "wall", x: 50, y: 50, contentType: "image/png", size: 1 };
+  const bytes = handMade({ version: 2, photos: [day, wall] }, Buffer.alloc(2));
+  for (const native of [false, true]) {
+    const restored = [], app = page({ android: native ? androidWith(bytes) : undefined, restorePhoto: async photo => restored.push(photo.id) });
+    if (native) await app.backup.chooseBackupFile(null);
+    else await app.backup.previewImportFile(Object.assign(new Blob([bytes]), { name: "a.llmedia" }));
+    await app.restore.restorePendingImport();
+    assert.deepEqual(app.seen.notices, ["backup.mediaInvalid"]);
+    assert.deepEqual(restored, []);
+    assert.equal(app.seen.written, null);
+  }
+});

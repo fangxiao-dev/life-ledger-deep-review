@@ -62,6 +62,10 @@ async function restorePhotos(media) {
       skipped += 1;
     }
   };
+  // Wall and insight media cannot be restored yet: refuse the whole file rather than store them as day photos.
+  const refuseUnrestorable = entries => {
+    if (entries.some(({ photo }) => photo.date === "__wall__" || photo.date === "__insight__")) throw new Error("unrestorable media");
+  };
   try {
     if (media?.androidImport && media?.androidUri) {
       const { parseBundlePreview, parseBundleStream } = window.LifeLedgerMediaBackup;
@@ -72,9 +76,11 @@ async function restorePhotos(media) {
       await source.close();
       source = await read();
       const parsed = await parseBundleStream(source, source.length);
+      refuseUnrestorable(parsed.entries);
       for (const entry of parsed.entries) await restoreOne(entry.photo, await entry.readBlob());
       await source.close(); // surfaces a native checksum mismatch; the finally below only cleans up
     } else {
+      refuseUnrestorable(media?.entries || []);
       // Every entry is read before the first one is written.
       for (const entry of media?.entries || []) await entry.blob.arrayBuffer();
       for (const entry of media?.entries || []) await restoreOne(entry.photo, entry.blob);

@@ -4145,10 +4145,16 @@ var LifeLedgerCore = (() => {
     const MAGIC = new TextEncoder().encode(MAGIC_TEXT);
     const FORMAT = "life-ledger-media-backup";
     const VERSION = 2;
-    const SPLASH_TYPES = { __splash_image__: "image/", __splash_audio__: "audio/" };
+    const WALL = "__wall__", INSIGHT = "__insight__";
+    const MARK_TYPES = { __splash_image__: ["image/"], __splash_audio__: ["audio/"], [WALL]: ["image/", "video/"], [INSIGHT]: ["image/"] };
+    const WALLS = ["wall", "wall2", "wall3"];
+    const MISSING_KINDS = ["day", "wall", "insight", "splash"];
+    const MEDIA_ID2 = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
     const STREAM_CHUNK_BYTES = 64 * 1024;
-    const MAX_MANIFEST_BYTES = 10 * 1024 * 1024;
+    const MAX_V1_MANIFEST_BYTES = 10 * 1024 * 1024;
+    const MAX_MANIFEST_BYTES = 64 * 1024 * 1024;
     const MAX_PHOTO_BYTES = 12e5;
+    const MAX_MEDIA_BYTES = 50 * 1024 * 1024;
     function uint32(value) {
       const bytes = new Uint8Array(4);
       new DataView(bytes.buffer).setUint32(0, value, true);
@@ -4166,46 +4172,72 @@ var LifeLedgerCore = (() => {
       }
       return out;
     }
-    function validatePhotoMeta(photo, fileSize, offset) {
-      const size = Number(photo.size);
-      if (!Number.isInteger(size) || size < 1 || size > MAX_PHOTO_BYTES || offset + size > fileSize) {
-        throw new Error("Invalid media record");
-      }
-      return size;
-    }
-    const isSplashEntry = (photo) => typeof photo?.date === "string" && Object.hasOwn(SPLASH_TYPES, photo.date);
+    const markOf = (photo) => typeof photo?.date === "string" && Object.hasOwn(MARK_TYPES, photo.date) ? photo.date : "";
+    const isSplashEntry = (photo) => markOf(photo).startsWith("__splash_");
     function isRealDate(value) {
       if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
       const time2 = Date.parse(`${value}T00:00:00Z`);
       return !Number.isNaN(time2) && new Date(time2).toISOString().startsWith(value);
     }
     const optional = (value, type) => value === void 0 || value === null || typeof value === type;
+    const focus = (value) => typeof value === "number" && value >= 0 && value <= 100;
     function validateEntries(photos, version) {
-      const ids = /* @__PURE__ */ new Set();
+      const seen2 = /* @__PURE__ */ new Set(), files = /* @__PURE__ */ new Map();
+      const invalid = () => {
+        throw new Error("Invalid media record");
+      };
+      const once = (key) => {
+        if (seen2.has(key)) invalid();
+        seen2.add(key);
+      };
       for (const photo of photos) {
-        const valid = isSplashEntry(photo) ? typeof photo.contentType === "string" && photo.contentType.toLowerCase().startsWith(SPLASH_TYPES[photo.date]) && optional(photo.name, "string") && ["width", "height", "createdAt"].every((key) => optional(photo[key], "number")) && typeof photo.backupId === "string" && photo.backupId.trim() && !ids.has(photo.backupId) : version === 1 || isRealDate(photo?.date);
-        if (!valid) throw new Error("Invalid media record");
-        if (isSplashEntry(photo)) ids.add(photo.backupId);
+        const mark = markOf(photo), size = version === 1 ? Number(photo?.size) : photo?.size;
+        if (!Number.isInteger(size) || size < 1 || size > (mark ? MAX_MEDIA_BYTES : MAX_PHOTO_BYTES)) invalid();
+        if (!mark) {
+          if (version === 1) continue;
+          if (!isRealDate(photo.date)) invalid();
+          if (photo.backupId) once(`day ${photo.date} ${photo.backupId}`);
+          continue;
+        }
+        const type = typeof photo.contentType === "string" ? photo.contentType.toLowerCase() : "";
+        if (!MARK_TYPES[mark].some((prefix) => type.startsWith(prefix)) || !optional(photo.name, "string") || !["width", "height", "createdAt"].every((key) => optional(photo[key], "number"))) invalid();
+        if (isSplashEntry(photo)) {
+          if (typeof photo.backupId !== "string" || !photo.backupId.trim()) invalid();
+          once(`splash ${photo.backupId}`);
+          continue;
+        }
+        if (version === 1 || typeof photo.id !== "string" || !MEDIA_ID2.test(photo.id)) invalid();
+        const id = photo.id.toLowerCase(), file = `${size} ${type}`;
+        if (mark === WALL && !(WALLS.includes(photo.wall) && focus(photo.x) && focus(photo.y))) invalid();
+        once(`${mark === WALL ? photo.wall : mark} ${id}`);
+        if (files.has(id) && files.get(id) !== file) invalid();
+        files.set(id, file);
       }
     }
     function validateManifest(manifest) {
+      if (manifest?.format === FORMAT && Number.isInteger(manifest.version) && manifest.version > VERSION) throw new Error("unsupported-media-version");
       if (manifest?.format !== FORMAT || ![1, VERSION].includes(manifest?.version) || !Array.isArray(manifest.photos) || !manifest.backup) {
         throw new Error("Unsupported media backup");
       }
+      const { missing } = manifest;
+      if (missing !== void 0 && !(missing && typeof missing === "object" && !Array.isArray(missing) && Object.entries(missing).every(([kind, count]) => MISSING_KINDS.includes(kind) && Number.isInteger(count) && count > 0))) {
+        throw new Error("Invalid media manifest");
+      }
       validateEntries(manifest.photos, manifest.version);
     }
-    function photoManifestEntry(photo, blob) {
-      if (blob.size > MAX_PHOTO_BYTES) throw new Error("Invalid media record");
+    function photoManifestEntry(photo, size, type) {
+      if (!Number.isInteger(size)) throw new Error("Invalid media record");
       return {
         id: photo.id,
         backupId: photo.backupId || photo.id,
         date: photo.date,
-        contentType: photo.contentType || blob.type || "application/octet-stream",
-        size: blob.size,
+        contentType: photo.contentType || type || "application/octet-stream",
+        size,
         width: photo.width || 0,
         height: photo.height || 0,
         createdAt: photo.createdAt || 0,
-        ...isSplashEntry(photo) && photo.name ? { name: String(photo.name).slice(0, 80) } : {}
+        ...(isSplashEntry(photo) || photo.date === WALL) && photo.name ? { name: String(photo.name).slice(0, 80) } : {},
+        ...photo.date === WALL ? { wall: photo.wall, x: photo.x, y: photo.y } : {}
       };
     }
     async function readPhoto(photo, fetcher) {
@@ -4213,42 +4245,51 @@ var LifeLedgerCore = (() => {
       if (!response.ok || response.redirected) throw new Error(`Unable to read photo ${photo.id}`);
       const blob = await response.blob();
       const type = String(response.headers?.get?.("content-type") || blob.type || "").toLowerCase();
-      if (type && !type.startsWith(isSplashEntry(photo) ? SPLASH_TYPES[photo.date] : "image/") && !type.startsWith("application/octet-stream")) throw new Error(`Unable to read photo ${photo.id}`);
+      const allowed = [...MARK_TYPES[markOf(photo)] || ["image/"], "application/octet-stream"];
+      if (type && !allowed.some((prefix) => type.startsWith(prefix))) throw new Error(`Unable to read photo ${photo.id}`);
       return blob;
     }
-    async function inspectPhoto(photo, fetcher = fetch) {
-      return photoManifestEntry(photo, await readPhoto(photo, fetcher));
+    async function readEntry(photo, fetcher) {
+      if (!photo.read) return readPhoto(photo, fetcher);
+      const blob = await photo.read();
+      if (blob?.size !== photo.size) throw new Error(`Invalid media record for photo ${photo.id}`);
+      return blob;
     }
-    async function writeBundle(sink, backup, photos, fetcher = fetch) {
-      const photoMeta = [];
-      for (const photo of photos) {
-        photoMeta.push(await inspectPhoto(photo, fetcher));
-      }
-      const version = photos.some(isSplashEntry) ? VERSION : 1;
-      if (version === VERSION) {
-        validateEntries(photoMeta, version);
-        if (photoMeta.some((photo) => !photo.size)) throw new Error("Invalid media record");
-      }
+    function bundleHeader(backup, photoMeta, missing) {
+      const lost = Object.fromEntries(Object.entries(missing || {}).filter(([, count]) => count !== 0));
       const manifest = {
         format: FORMAT,
-        version,
+        version: photoMeta.some(markOf) || Object.keys(lost).length ? VERSION : 1,
         exportedAt: (/* @__PURE__ */ new Date()).toISOString(),
         backup,
-        photos: photoMeta
+        photos: photoMeta,
+        ...Object.keys(lost).length ? { missing: lost } : {}
       };
-      const manifestBytes = new TextEncoder().encode(JSON.stringify(manifest));
-      if (!manifestBytes.length || manifestBytes.length > MAX_MANIFEST_BYTES) throw new Error("Invalid media manifest");
-      await sink.write(MAGIC);
-      await sink.write(uint32(manifestBytes.length));
-      await sink.write(manifestBytes);
+      const encode = () => new TextEncoder().encode(JSON.stringify(manifest));
+      let manifestBytes = encode();
+      if (manifest.version === 1 && manifestBytes.length > MAX_V1_MANIFEST_BYTES) {
+        manifest.version = VERSION;
+        manifestBytes = encode();
+      }
+      if (manifestBytes.length > MAX_MANIFEST_BYTES) throw new Error("Invalid media manifest");
+      validateManifest(manifest);
+      return [MAGIC, uint32(manifestBytes.length), manifestBytes];
+    }
+    async function writeBundle(sink, backup, photos, fetcher = fetch, missing) {
+      const photoMeta = [];
+      for (const photo of photos) {
+        if (photo.read) photoMeta.push(photoManifestEntry(photo, photo.size));
+        else {
+          const blob = await readPhoto(photo, fetcher);
+          photoMeta.push(photoManifestEntry(photo, blob.size, blob.type));
+        }
+      }
+      for (const part of bundleHeader(backup, photoMeta, missing)) await sink.write(part);
       for (let index = 0; index < photos.length; index += 1) {
         const photo = photos[index];
-        const blob = await readPhoto(photo, fetcher);
-        try {
-          if (blob.size !== photoMeta[index].size) throw new Error(`Invalid media record for photo ${photo.id}`);
-          await copyBlobInChunks(blob, sink);
-        } finally {
-        }
+        const blob = await readEntry(photo, fetcher);
+        if (blob.size !== photoMeta[index].size) throw new Error(`Invalid media record for photo ${photo.id}`);
+        await copyBlobInChunks(blob, sink);
       }
     }
     async function copyBlobInChunks(blob, sink) {
@@ -4260,28 +4301,50 @@ var LifeLedgerCore = (() => {
         offset += bytes.byteLength;
       }
     }
-    async function createBundle(backup, photos, fetcher = fetch) {
-      const chunks = [];
-      await writeBundle({ write: async (chunk) => chunks.push(chunk) }, backup, photos, fetcher);
-      return new Blob(chunks, { type: "application/x-life-ledger-media" });
+    async function createBundle(backup, photos, fetcher = fetch, missing) {
+      const blobs = [], photoMeta = [];
+      for (const photo of photos) {
+        const blob = await readEntry(photo, fetcher);
+        blobs.push(blob);
+        photoMeta.push(photoManifestEntry(photo, blob.size, blob.type));
+      }
+      return new Blob([...bundleHeader(backup, photoMeta, missing), ...blobs], { type: "application/x-life-ledger-media" });
     }
     async function isBundle(file) {
       if (!(file instanceof Blob) || file.size < MAGIC.length + 4) return false;
       const bytes = new Uint8Array(await file.slice(0, MAGIC.length).arrayBuffer());
       return bytes.every((byte, index) => byte === MAGIC[index]);
     }
+    const inBundle = (error) => {
+      if (error && typeof error === "object") error.inBundle = true;
+      throw error;
+    };
     async function parseBundleHeader(source, fileSize) {
       const magic = await readExact(source, MAGIC.length);
       if (!magic.every((byte, index) => byte === MAGIC[index])) throw new Error("Invalid Life Ledger media backup");
-      const lengthBytes = await readExact(source, 4);
-      const manifestLength = new DataView(lengthBytes.buffer).getUint32(0, true);
-      if (!manifestLength || manifestLength > MAX_MANIFEST_BYTES) throw new Error("Invalid media manifest");
-      const manifestBytes = await readExact(source, manifestLength);
-      const manifest = JSON.parse(new TextDecoder().decode(manifestBytes));
-      validateManifest(manifest);
-      const headerEnd = MAGIC.length + 4 + manifestLength;
-      if (headerEnd > fileSize) throw new Error("Invalid media manifest");
-      return { manifest, headerEnd };
+      try {
+        const lengthBytes = await readExact(source, 4);
+        const manifestLength = new DataView(lengthBytes.buffer).getUint32(0, true);
+        if (!manifestLength || manifestLength > MAX_MANIFEST_BYTES) throw new Error("Invalid media manifest");
+        const manifestBytes = await readExact(source, manifestLength);
+        const manifest = JSON.parse(new TextDecoder().decode(manifestBytes));
+        if (manifest?.version === 1 && manifestLength > MAX_V1_MANIFEST_BYTES) throw new Error("Invalid media manifest");
+        validateManifest(manifest);
+        const headerEnd = MAGIC.length + 4 + manifestLength;
+        if (headerEnd > fileSize) throw new Error("Invalid media manifest");
+        let end = headerEnd;
+        for (const photo of manifest.photos) {
+          end += Number(photo.size);
+          if (end > fileSize) throw new Error("Invalid media record");
+        }
+        if (end !== fileSize) throw new Error("Unexpected media backup content");
+        return { manifest, headerEnd };
+      } catch (error) {
+        return inBundle(error);
+      }
+    }
+    async function parseBundleManifest(source, fileSize) {
+      return (await parseBundleHeader(source, fileSize)).manifest;
     }
     async function parseBundle(file) {
       if (!await isBundle(file)) throw new Error("Invalid Life Ledger media backup");
@@ -4296,31 +4359,21 @@ var LifeLedgerCore = (() => {
       };
       const { manifest, headerEnd } = await parseBundleHeader(source, file.size);
       let offset = headerEnd;
-      const entries = [];
-      for (const photo of manifest.photos) {
-        const size = validatePhotoMeta(photo, file.size, offset);
-        entries.push({ photo, blob: file.slice(offset, offset + size, photo.contentType) });
-        offset += size;
-      }
-      if (offset !== file.size) throw new Error("Unexpected media backup content");
+      const entries = manifest.photos.map((photo) => {
+        const blob = file.slice(offset, offset += Number(photo.size), photo.contentType);
+        return { photo, blob };
+      });
       return { manifest, entries };
     }
     async function parseBundleStream(source, fileSize) {
       const { manifest, headerEnd } = await parseBundleHeader({ read: (length) => source.read(length) }, fileSize);
-      let offset = headerEnd;
-      const entries = [];
-      for (const photo of manifest.photos) {
-        const size = validatePhotoMeta(photo, fileSize, offset);
-        offset += size;
-        entries.push({
-          photo,
-          async readBlob() {
-            const bytes = await readExact(source, size);
-            return new Blob([bytes], { type: photo.contentType || "application/octet-stream" });
-          }
-        });
-      }
-      if (offset !== fileSize) throw new Error("Unexpected media backup content");
+      const entries = manifest.photos.map((photo) => ({
+        photo,
+        async readBlob() {
+          const bytes = await readExact(source, Number(photo.size)).catch(inBundle);
+          return new Blob([bytes], { type: photo.contentType || "application/octet-stream" });
+        }
+      }));
       return { manifest, entries };
     }
     async function parseBundlePreview(source, fileSize) {
@@ -4338,6 +4391,7 @@ var LifeLedgerCore = (() => {
       parseBundle,
       parseBundleStream,
       parseBundlePreview,
+      parseBundleManifest,
       isBundle,
       isSplashEntry
     };

@@ -181,7 +181,7 @@ export function clearImportSelection() {
   if ($("#importFile")) $("#importFile").value = "";
   window.LifeLedgerViews.render("backupDialog");
 }
-const isNewer = error => error?.message === "unsupported-backup-version";
+const isNewer = error => ["unsupported-backup-version", "unsupported-media-version"].includes(error?.message);
 export async function previewImportFile(file) {
   clearImportSelection();
   if (!file) return;
@@ -211,7 +211,8 @@ export async function chooseBackupFile(input) {
 export async function previewAndroidImport() {
   clearImportSelection();
   const mac = Boolean(pageState.desktopBridge);
-  let bundle = false; // Mac only: its picker offers two extensions; an Android document may have none
+  // By name on the Mac, whose picker offers two extensions (an Android document may have none), or by content.
+  let bundle = false;
   try {
     const picked = await chunkBridge().pickImport();
     if (picked?.cancelled || !picked?.uri) return;
@@ -222,6 +223,7 @@ export async function previewAndroidImport() {
     try {
       manifest = await window.LifeLedgerMediaBackup.parseBundlePreview(source, source.length);
     } catch (error) {
+      bundle ||= Boolean(error?.inBundle);
       if (bundle) throw error; // a bad bundle is a bad bundle, not a JSON file
       manifest = null;
     } finally {

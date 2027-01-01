@@ -79,13 +79,13 @@ test("one wrong entry refuses the whole version 2 file", async () => {
     "no backup id": without(IMAGE, "backupId"), "blank backup id": { ...IMAGE, backupId: " " }, "same id twice": { ...IMAGE, id: "other", backupId: AUDIO.backupId },
     "mark in a list": { ...AUDIO, backupId: "aud-2", date: ["__splash_audio__"] }, "type in a list": { ...IMAGE, contentType: ["image/png"] },
     "name that is no text": { ...IMAGE, name: {} }, "width that is no number": { ...IMAGE, width: {} }, "time that is no number": { ...IMAGE, createdAt: "today" },
-    "size zero": { ...IMAGE, size: 0 }, "size not a number": { ...IMAGE, size: "many" }, "size too large": { ...IMAGE, size: 1_200_001 },
+    "size zero": { ...IMAGE, size: 0 }, "size not a number": { ...IMAGE, size: "many" }, "size too large": { ...IMAGE, size: 50 * 1024 * 1024 + 1 }, "size as text": { ...IMAGE, size: "70000" },
   };
   for (const [label, photo] of Object.entries(cases)) await refused(forge([DAY, AUDIO, photo]), /Invalid media record/, label);
   await refused(forge([DAY, AUDIO, { ...IMAGE, size: IMAGE.content.length + 1 }]), /Invalid media record/, "longer than the file");
   await refused(forge([DAY, AUDIO, { ...IMAGE, size: IMAGE.content.length - 1 }]), /Unexpected media backup content/, "shorter than the file");
   await refused(forge([DAY, AUDIO], 2, m => m, 1), /Unexpected media backup content/, "extra bytes");
-  await refused(forge([DAY], 3), /Unsupported media backup/, "version 3");
+  await refused(forge([DAY], 3), /unsupported-media-version/, "version 3");
   await refused(forge([DAY], "2"), /Unsupported media backup/, "version as text");
   const data = new Uint8Array(await forge([DAY, AUDIO, IMAGE]).arrayBuffer());
   await assert.rejects(api.parseBundlePreview(source(data.subarray(0, -1)), data.length), /Unexpected media backup content/, "cut off");
@@ -107,7 +107,7 @@ test("an export that could not be read back fails before anything is written", a
     "sign-in page instead of music": [[AUDIO], { "aud-1": "text/html" }], "music where a day photo belongs": [[DAY, AUDIO], { p1: "audio/mpeg" }],
     "picture where music belongs": [[AUDIO], { "aud-1": "image/png" }], "wrong type on record": [[{ ...AUDIO, contentType: "application/pdf" }], { "aud-1": "audio/mpeg" }],
     "same id twice": [[IMAGE, { ...IMAGE, id: "again" }], {}], "empty file": [[{ ...AUDIO, content: new Uint8Array(0) }], {}],
-    "too large": [[{ ...AUDIO, content: bytes(1_200_001, 4) }], {}],
+    "day photo too large": [[{ ...DAY, content: bytes(1_200_001, 4) }], {}], "empty day photo": [[{ ...DAY, content: new Uint8Array(0) }], {}],
   };
   for (const [label, [photos, types]] of Object.entries(cases)) {
     let written = 0;
@@ -118,4 +118,84 @@ test("an export that could not be read back fails before anything is written", a
     }), /Invalid media record|Unable to read photo/, label);
     assert.equal(written, 0, label);
   }
+});
+
+const MIB = 1024 * 1024;
+const uuid = n => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const WALL = { id: uuid(1), date: "__wall__", wall: "wall2", name: "Example lake.mp4", x: 0, y: 100, contentType: "video/mp4", width: 0, height: 0, createdAt: 11, content: bytes(2000, 5) };
+const SHOT = { id: uuid(2), date: "__insight__", contentType: "image/webp", width: 20, height: 10, createdAt: 13, content: bytes(900, 6) };
+// An entry the writer reads itself, counting how often.
+const lazy = ({ content, ...photo }, reads = []) => ({ ...photo, size: content.length, read: async () => { reads.push(photo.id); return new Blob([content]); } });
+const collect = async write => { const parts = []; await write({ write: async part => parts.push(part) }); return new Blob(parts); };
+const plain = value => JSON.parse(JSON.stringify(value));
+
+test("every kind round-trips field by field, through both writers, each entry read once", async () => {
+  const photos = [DAY, IMAGE, AUDIO, WALL, SHOT, { ...WALL, wall: "wall3" }];
+  const expected = photos.map(({ content, ...photo }) => ({ ...photo, backupId: photo.backupId || photo.id, size: content.length }));
+  for (const write of [entries => api.createBundle(backup, entries), entries => collect(sink => api.writeBundle(sink, backup, entries))]) {
+    const reads = [], bundle = await write(photos.map(photo => lazy(photo, reads)));
+    assert.deepEqual(reads, photos.map(photo => photo.id));
+    const data = new Uint8Array(await bundle.arrayBuffer()), parsed = await api.parseBundle(bundle);
+    assert.equal(parsed.manifest.version, 2);
+    assert.equal("missing" in parsed.manifest, false);
+    assert.deepEqual(plain(parsed.manifest.photos), expected);
+    const stream = await api.parseBundleStream(source(data), data.length);
+    for (const [i, photo] of photos.entries()) {
+      assert.equal(await hash(parsed.entries[i].blob), await hash(photo.content), photo.date);
+      assert.equal(await hash(await stream.entries[i].readBlob()), await hash(photo.content), `${photo.date}: stream`);
+    }
+  }
+});
+
+test("each reason for version 2 is enough on its own", async () => {
+  const version = async (data, photos, missing) => (await api.parseBundle(await api.createBundle(data, photos, undefined, missing))).manifest;
+  assert.equal((await version(backup, [])).version, 1);
+  assert.equal((await version(backup, [lazy(DAY)], { day: 0, wall: 0 })).version, 1);
+  for (const photo of [IMAGE, AUDIO, WALL, SHOT]) assert.equal((await version(backup, [lazy(photo)])).version, 2, photo.date);
+  for (const kind of ["day", "wall", "insight", "splash"]) {
+    const manifest = await version(backup, [lazy(DAY)], { [kind]: 2 });
+    assert.equal(manifest.version, 2, kind);
+    assert.deepEqual(plain(manifest.missing), { [kind]: 2 });
+  }
+  assert.equal((await version({ ...backup, note: "x".repeat(10 * MIB) }, [])).version, 2);
+});
+
+test("bad wall, insight and manifest data refuse the whole file", async () => {
+  const cases = {
+    "unknown wall": { ...WALL, wall: "wall4" }, "no focus": without(WALL, "x"), "focus outside": { ...WALL, y: 101 }, "focus as text": { ...WALL, x: "5" },
+    "wall that is audio": { ...WALL, contentType: "audio/mpeg" }, "insight that is a video": { ...SHOT, contentType: "video/mp4" },
+    "wall id": { ...WALL, id: "w1" }, "insight id": without(SHOT, "id"), "fraction": { ...SHOT, size: 1.5 },
+  };
+  for (const [label, photo] of Object.entries(cases)) await refused(forge([DAY, photo]), /Invalid media record/, label);
+  const pairs = {
+    "day twice": [DAY, { ...DAY, id: "p9" }], "twice on one wall": [WALL, { ...WALL, id: WALL.id.toUpperCase() }], "insight twice": [SHOT, SHOT],
+    "one id, two sizes": [WALL, { ...WALL, wall: "wall", content: bytes(5, 1) }],
+    "one id, two types": [{ ...WALL, contentType: "image/png", content: SHOT.content }, { ...SHOT, id: WALL.id }],
+  };
+  for (const [label, photos] of Object.entries(pairs)) await refused(forge(photos), /Invalid media record/, label);
+  assert.equal((await api.parseBundle(forge([DAY, { ...DAY, date: "2026-08-13" }]))).entries.length, 2);
+  for (const photo of [WALL, SHOT]) await refused(forge([photo], 1), /Invalid media record/, `${photo.date} in version 1`);
+  for (const missing of [null, [], 2, { day: 0 }, { day: 1.5 }, { video: 1 }]) await refused(forge([DAY], 2, m => ({ ...m, missing })), /Invalid media manifest/, JSON.stringify(missing));
+  await refused(forge([DAY], 1, m => ({ ...m, pad: "x".repeat(11 * MIB) })), /Invalid media manifest/, "11 MiB claiming version 1");
+  const written = [];
+  await assert.rejects(api.writeBundle({ write: async part => written.push(part) }, backup, [lazy({ ...WALL, x: undefined })]), /Invalid media record/);
+  await assert.rejects(api.writeBundle({ write: async part => written.push(part) }, { ...backup, note: "x".repeat(64 * MIB) }, []), /Invalid media manifest/);
+  assert.equal(written.length, 0);
+  await assert.rejects(api.writeBundle({ write: async () => {} }, backup, [{ ...lazy(DAY), size: 299 }]), /Invalid media record/, "read size differs");
+  await assert.rejects(api.createBundle(backup, [{ ...lazy(DAY), size: 299 }]), /Invalid media record/);
+});
+
+test("the manifest can be read without any entry's bytes", async () => {
+  const bundle = await api.createBundle(backup, [lazy(WALL)]), data = new Uint8Array(await bundle.arrayBuffer());
+  const header = data.subarray(0, data.length - WALL.content.length);
+  assert.equal((await api.parseBundleManifest(source(header), data.length)).photos[0].wall, "wall2");
+  await assert.rejects(api.parseBundleManifest(source(header), data.length - 1), /Invalid media record/);
+});
+
+test("a 49 MiB record with 3000 entries writes and reads", async () => {
+  const big = { ...backup, note: "x".repeat(49 * MIB) };
+  const photos = Array.from({ length: 3000 }, (_, i) => lazy({ id: uuid(i), date: "__insight__", contentType: "image/png", content: bytes(1, i) }));
+  const parsed = await api.parseBundle(await api.createBundle(big, photos));
+  assert.equal(parsed.entries.length, 3000);
+  assert.equal(parsed.manifest.backup.note.length, 49 * MIB);
 });
