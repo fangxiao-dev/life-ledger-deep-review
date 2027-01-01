@@ -25,6 +25,7 @@ first.push('2026-02-20,2026-02-20,American Express Europe,,Direct Debit,Card bil
 second.push("20/02/2026;ZAHLUNG/ÜBERWEISUNG ERHALTEN BESTEN DANK;-200,00;;");
 
 async function openEmpty(page, lang) {
+  await page.clock.install({ time: new Date("2026-12-15T12:00:00") }); // the data is from 2025 and 2026; the page opens on the current year
   await page.addInitScript(lang => {
     localStorage.setItem("life-ledger-language", lang);
     localStorage.setItem("life-ledger-ledger-onboarding-dismissed", "1");
@@ -80,6 +81,9 @@ test("two-file history: refunds, preview, holder input, compact history, Review 
           new Function(shell)();
           document.addEventListener("DOMContentLoaded", () => { const s = document.createElement("style"); s.textContent = shellCss; document.head.append(s); });
         }, { shell, shellCss });
+        // The history strip opens on the current calendar year; pin "today" inside the fixture's year
+        // so the suite does not depend on the real date (it broke on 2027-01-01).
+        await page.clock.setFixedTime(new Date("2026-12-31T12:00:00"));
         await openEmpty(page, "en");
         await importHistory(page);
         assert.equal(await page.locator("[data-history-month]").count(), 12);

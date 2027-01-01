@@ -12,13 +12,16 @@ import { bindPageEvents } from "./page-events.js";
 import { initFocusTimer } from "./views/Focus.jsx";
 import { renderHabitSettings } from "./views/HabitEditor.jsx";
 import { renderReview } from "./calendar-review.js";
+import { releaseReviewJump } from "./review-helpers.js";
 import { reloadAfterSave, $, $$ } from "./runtime.js";
 import { pageState } from "./page.js";
 import { openGoogleCalendarSettings, initializeGoogleCalendar } from "./google-calendar.js";
 import { renderLedger, renderInsights, renderLongRange } from "./journal.js";
-import { maybeClipDemoLedgerFuture, maybeRealignDemoInsights, maybeApplyDemoWorkspace } from "./demo.js";
+import { checkSampleUnchanged, maybeClipDemoLedgerFuture, maybeRealignDemoInsights, maybeApplyDemoWorkspace } from "./demo.js";
 import { initDeviceProfile } from "./profile-settings.js";
 import { afterRender } from "./motion.js";
+import { followNewDay, leaveWeekPage } from "./week-follow.js";
+import { showNoticeAfterReload } from "./replace-records.js";
 let isLocalPreview;
 let lastShownView = "";
 
@@ -26,10 +29,13 @@ export function switchToView(view) {
   if (view === "insights" && !pageState.hostedCloudMode) return Promise.resolve();
   if (!pageState.NAV_PAGES.includes(view) && view !== "habits") return Promise.resolve();
   const previous = lastShownView || document.body.dataset.activeView || "";
+  if (previous === "review" && view !== previous) releaseReviewJump();
   const apply = () => {
     // Scroll while the old page is still laid out: after the class toggles below, reading
     // scrollY / scrolling would force a full style+layout pass in the middle of the switch.
     if (view !== previous && window.scrollY !== 0) window.scrollTo({ top: 0, behavior: "instant" });
+    if (previous === "week" && view !== "week") leaveWeekPage();
+    if (view === "week") followNewDay(); // midnight may have passed since the last check
     window.LifeLedgerShell.setView(view);
     $$(".view").forEach(section => section.classList.toggle("active", section.id === view + "View"));
     // entrance stagger only right after switching (re-renders inside a page must not replay it)
@@ -69,7 +75,9 @@ export function bootApplication() {
   initPhotoMemories();
   bindPointerMotion();
   renderAll();
+  void checkSampleUnchanged();
   reloadReminders();
+  showNoticeAfterReload();
   initializeCloudSync();
 }
 export async function initializeCloudSync() {

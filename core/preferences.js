@@ -195,8 +195,9 @@ export function importedBackupPreferences(raw) {
 }
 // Replaces the allowlisted preference keys in `storage` with the valid decoded `envelope` values,
 // clearing any allowlisted key omitted from `envelope.values` and clamping reminder.enabled unless permission is granted.
+// keepMissing: leave every omitted key alone.
 // keepAbsent: leave a keepIfAbsent field alone when the envelope lacks it, unless its name is in `covered`.
-export function applyBackupPreferences(storage, envelope, { suffix = "", permission, keepAbsent = false, covered } = {}) {
+export function applyBackupPreferences(storage, envelope, { suffix = "", permission, keepMissing = false, keepAbsent = false, covered } = {}) {
   const decoded = decodeBackupPreferences(envelope);
   if (!decoded || !storage || typeof storage.setItem !== "function") return false;
   for (const field of BACKUP_PREFERENCE_FIELDS) {
@@ -210,15 +211,15 @@ export function applyBackupPreferences(storage, envelope, { suffix = "", permiss
         continue;
       }
       try { storage.setItem(key, field.write(value, storage.getItem(key))); } catch { /* storage unavailable */ }
-    } else if (!(keepAbsent && field.keepIfAbsent) || (Array.isArray(covered) && covered.includes(field.name))) {
+    } else if (!keepMissing && (!(keepAbsent && field.keepIfAbsent) || (Array.isArray(covered) && covered.includes(field.name)))) {
       try { storage.removeItem?.(key); } catch { /* storage unavailable */ }
     }
   }
   return true;
 }
-// Undo and rollback put the settings back exactly. `covered` is the snapshot's coveredPreferences: a field named there
-// and missing from the snapshot was not set at the time, so it is removed. A snapshot from an older build has no list;
-// it never looked at those fields, so they stay as they are.
+// Puts the settings back exactly. `covered` is the snapshot's coveredPreferences: a field named there and missing from
+// the snapshot was not set at the time, so it is removed. A snapshot from an older build has no list; it never looked at
+// those fields, so they stay as they are. For older page code from a cache, see the end of store.js.
 export function restoreBackupPreferences(storage, snapshot, options = {}) {
   return applyBackupPreferences(storage, snapshot, { ...options, keepAbsent: true });
 }

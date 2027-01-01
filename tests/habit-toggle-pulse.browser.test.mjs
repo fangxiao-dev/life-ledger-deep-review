@@ -29,16 +29,18 @@ test(
     const browser = await webkit.launch({ headless: true });
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     try {
+      await page.clock.install({ time: new Date("2026-12-31T12:00:00") }); // the sample differs from day to day: on 1 January the pulse was over too soon
       await page.addInitScript(() => {
         localStorage.setItem("life-ledger-language", "en");
         localStorage.setItem("life-ledger-demo-dismissed-v1", "1");
       });
       await page.goto(base, { waitUntil: "networkidle" });
-      // Demo days are sometimes already fully checked. Leave two open so this
-      // click is a normal check, not the all-complete celebration.
-      const open = page.locator("#todayHabits .habit-card:not(.completed)");
+      // Demo days are sometimes already fully checked. Leave two *daily* habits open so this
+      // click is a normal check, not the all-complete celebration: a weekly habit left open
+      // does not count toward the day (on 2027-01-01 the seed left only one daily habit open).
+      const open = page.locator("#todayHabits .habit-card:not(.completed)").filter({ hasNotText: "excluded from daily score" });
       while ((await open.count()) < 2) {
-        await page.locator("#todayHabits .habit-card.completed").first().click();
+        await page.locator("#todayHabits .habit-card.completed").filter({ hasNotText: "excluded from daily score" }).first().click();
       }
       const card = open.first();
       await card.waitFor({ state: "visible", timeout: 8000 });

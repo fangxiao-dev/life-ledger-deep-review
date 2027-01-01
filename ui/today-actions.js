@@ -5,13 +5,16 @@ import { shell } from "./shell-store.js";
 import { readData, renderView, updateData } from "./data-store.js";
 import { tr, languageText } from "./i18n.js";
 import { countsTowardDaily, monthKey, isoDate, parseDate, isoWeekKey } from "../core/model.js";
-import { openMoodReasonDialog, setDailyToolPage } from "./views/DailyToolCard.jsx";
+import { dictationWriter, endWeekDictation, cardWeek, followNewDay } from "./week-follow.js";
+import { syncWeekReviewEmptyHint } from "./week-journal.js";
+import { openMoodReasonDialog, setDailyToolPage, shownDay } from "./views/DailyToolCard.jsx";
 import { showToast } from "./toast-store.js";
 import { renderDrawer, drawerIsOpen } from "./views/DayDrawer.jsx";
 import { renderAll, setJournalCalendarPaintLoading, renderTimeline, autoGrowTextarea } from "./page-render.js";
 import { getLog, activeHabits } from "./habit-model.js";
 import { renderCalendar } from "./calendar-review.js";
 import { displayHabitName } from "./page-language.js";
+import { checkSampleUnchanged } from "./demo.js";
 import { calendarPhotoLoadingMonths, calendarPhotoLoadedMonths, calendarPhotosByDate, $ } from "./runtime.js";
 import { renderJournalCalendar } from "./journal.js";
 import { loadGoogleCalendarMonth } from "./google-calendar.js";
@@ -68,6 +71,7 @@ export function calendarPreviewEvents(date) {
 }
 
 export function selectPlanningDate(date, options = {}) {
+  followNewDay(); // first: yesterday, picked right after midnight, would otherwise be moved on by the next check
   pageState.selectedPlanningDate = date;
   pageState.dayPlanRoutinesExpanded = false;
   const selected = parseDate(date);
@@ -113,42 +117,74 @@ const voiceContext = () => ({
 // The Reflection / Focus card is ui/views/DailyToolCard.jsx; the voice dialog gets the selected day here.
 export function renderHomeJournal() {
   renderView("homeJournal");
+  // An open dialog keeps what it was opened with: another field's request must not get the day's habits and goals,
+  // and a recording of the day itself stays with that day when midnight passes.
+  if ($("#voiceReflectionDialog")?.open) return;
   pageState.voiceReflection?.setContext(voiceContext());
 }
 
 // Voice into any writing field (user 10/22: weekly review gets voice too). Hosted: the existing voice
 // reflection dialog (transcribe + refine) writes into the field; local/offline: the browser's own dictation.
-let voiceTarget = null;
 function appendToField(field, text) {
   const value = field.value.trimEnd();
   field.value = value ? `${value}\n${text.trim()}` : text.trim();
+  field.dataset.composing = ""; // text set from code ends a word that is being composed; Chromium sends no event for it
   field.dispatchEvent(new Event("input", { bubbles: true }));
   autoGrowTextarea?.(field);
+}
+// Would a press on the button reach it? The browser answers that for anything that hides or covers it: another page or
+// tab, a collapsed or removed card, a dialog, sheet or drawer on top. Two things do not count, as the button is still
+// there: scrolling it out of the window, and the small bars that float over a page without blocking it
+// (not the phone's "More" menu, which belongs to one of them).
+const inBar = element => !element.closest(".nav-more-sheet") && Boolean(element.closest(".toast, .sidebar, .topbar, .focus-mini-player, .tc-edit-toggle, .tc-bar, .tc-onboard-hint, .ll-drag"));
+function canPress(button) {
+  const box = button.getClientRects()[0];
+  if (!box || button.closest("[inert]")) return false;
+  const x = box.x + box.width / 2, y = box.y + box.height / 2;
+  const hit = document.elementFromPoint(x, y);
+  if (hit) return button.contains(hit) || inBar(hit);
+  // Scrolled away: whatever is open on top of the page is fixed to the window and covers its middle, the page itself is not fixed.
+  for (let el = document.elementFromPoint(innerWidth / 2, innerHeight / 2); el && !inBar(el); el = el.parentElement) if (getComputedStyle(el).position === "fixed") return false;
+  return true;
+}
+// Runs one browser dictation on its button. How long it goes on is the browser's business; the app ends it only when the
+// stop button cannot be pressed. `closed` runs once: on the end event, or on an error, as Safari refuses the microphone
+// with no end event after it. Words that still arrive are taken.
+function startDictation(recognition, button, label = () => {}, closed = () => {}) {
+  let started = false, over = false, watch = 0;
+  // While Chromium still asks for the microphone a stop() may get no end event, so until the start event: abort().
+  const end = () => started ? recognition.stop() : recognition.abort();
+  const idle = () => { clearInterval(watch); button.classList.remove("is-listening"); label(); };
+  const finish = () => { if (over) return; over = true; button.recognition = null; idle(); closed(); };
+  recognition.onstart = () => { started = true; };
+  recognition.onend = finish;
+  recognition.onerror = event => { finish(); if (event.error !== "aborted") showToast(languageText("没有听清，请再试一次", "Didn't catch that — try again", "Nicht verstanden — bitte noch einmal")); };
+  recognition.start(); // a start that throws leaves nothing behind
+  // press: the user's Stop. stop: the app ends it (here and on closing the larger window), so "listening" goes at once.
+  button.recognition = { press: end, stop: () => { idle(); end(); } };
+  button.classList.add("is-listening"); label();
+  watch = setInterval(() => { if (!canPress(button)) button.recognition.stop(); }, 500);
 }
 // Daily review (user 10/27): dictation in every edition, and a larger pop-out to read and write the whole entry.
 export function dictateInto(field, button) {
   const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (button.recognition) { button.recognition.press(); return; } // stopping is always possible, whatever became of the field
   if (!field || field.disabled) return;
-  if (pageState.voiceReflection) { pageState.voiceReflection.setContext({ date: isoDate(new Date()), isToday: true, disabled: false, terms: [] }); pageState.voiceReflection.open(); voiceTarget = text => appendToField(field, text); return; }
+  if (pageState.voiceReflection) { pageState.voiceReflection.setContext({ date: isoDate(new Date()), isToday: true, disabled: false, terms: [], write: text => appendToField(field, text) }); pageState.voiceReflection.open(); return; }
   if (!Speech) { showToast(languageText("这个浏览器不支持语音输入，可用 Safari 或 Chrome", "This browser has no dictation — try Safari or Chrome", "Dieser Browser kann nicht diktieren — Safari oder Chrome versuchen")); return; }
-  if (button.recognition) { button.recognition.stop(); return; }
   const recognition = new Speech();
   recognition.lang = { zh: "zh-CN", de: "de-DE" }[pageState.currentLang] || "en-US";
   recognition.interimResults = false;
   recognition.continuous = true;
-  // The day note field is reused when the day changes: text spoken for one day is saved to that day (M5-26).
-  const targetDay = field.id === "homeDayNote" ? pageState.selectedPlanningDate : "";
+  // Both fields, on Today and in the larger window, are used again for another day: text spoken for one day is saved to that day (M5-26).
+  const targetDay = shownDay(field);
   recognition.onresult = event => {
     const text = [...event.results].slice(event.resultIndex).filter(r => r.isFinal).map(r => r[0].transcript).join("");
     if (!text.trim()) return;
-    if (!targetDay || targetDay === pageState.selectedPlanningDate) { appendToField(field, text); return; }
+    if (targetDay === shownDay(field)) { appendToField(field, text); return; }
     updateData(data => { const note = (getLog(targetDay).note || "").trimEnd(); data.logs[targetDay] = { ...getLog(targetDay), note: note ? `${note}\n${text.trim()}` : text.trim() }; });
   };
-  recognition.onerror = event => { if (event.error !== "aborted") showToast(languageText("没有听清，请再试一次", "Didn't catch that — try again", "Nicht verstanden — bitte noch einmal")); };
-  recognition.onend = () => { button.recognition = null; button.classList.remove("is-listening"); };
-  button.recognition = recognition;
-  recognition.start();
-  button.classList.add("is-listening");
+  startDictation(recognition, button);
 }
 // Month pickers jump the calendar cursor straight to a month.
 export function jumpToMonth(year, month) {
@@ -158,6 +194,7 @@ export function jumpToMonth(year, month) {
   void loadGoogleCalendarMonth(pageState.cursor);
 }
 
+// The weekly reflection's Dictate button.
 export function attachVoiceInput(field, existingButton) {
   if (!field || field.dataset.voice) return;
   field.dataset.voice = "1";
@@ -169,41 +206,49 @@ export function attachVoiceInput(field, existingButton) {
   const label = () => { button.querySelector("span").textContent = button.classList.contains("is-listening") ? languageText("正在听…点按结束", "Listening… tap to stop", "Hört zu … tippen zum Beenden") : languageText("语音输入", "Dictate", "Diktieren"); button.setAttribute("aria-label", button.querySelector("span").textContent); };
   label();
   shell.subscribe(label); // language change (the button lives as long as the page)
-  let recognition = null;
   button.addEventListener("click", () => {
-    if (pageState.voiceReflection) { pageState.voiceReflection.setContext({ date: isoDate(new Date()), isToday: true, disabled: false, terms: [] }); pageState.voiceReflection.open(); voiceTarget = text => appendToField(field, text); return; }
+    if (pageState.voiceReflection) {
+      const write = dictationWriter(field, text => appendToField(field, text));
+      // After the page may have moved to a new week, which gives the dialog the day's context again.
+      pageState.voiceReflection.setContext({ date: isoDate(new Date()), isToday: true, disabled: false, terms: [], write });
+      pageState.voiceReflection.open();
+      return;
+    }
     if (!Speech) { showToast(languageText("这个浏览器不支持语音输入，可用 Safari 或 Chrome", "This browser has no dictation — try Safari or Chrome", "Dieser Browser kann nicht diktieren — Safari oder Chrome versuchen")); return; }
-    if (recognition) { recognition.stop(); return; }
-    recognition = new Speech();
+    if (button.recognition) { button.recognition.press(); return; }
+    const recognition = new Speech();
     recognition.lang = { zh: "zh-CN", de: "de-DE" }[pageState.currentLang] || "en-US";
     recognition.interimResults = false;
     recognition.continuous = true;
-    recognition.onresult = event => { const text = [...event.results].slice(event.resultIndex).filter(r => r.isFinal).map(r => r[0].transcript).join(""); if (text.trim()) appendToField(field, text); };
-    recognition.onerror = event => { if (event.error !== "aborted") showToast(languageText("没有听清，请再试一次", "Didn't catch that — try again", "Nicht verstanden — bitte noch einmal")); };
-    recognition.onend = () => { recognition = null; button.classList.remove("is-listening"); label(); };
-    recognition.start();
-    button.classList.add("is-listening"); label();
+    recognition.onresult = event => { const text = [...event.results].slice(event.resultIndex).filter(r => r.isFinal).map(r => r[0].transcript).join(""); if (text.trim()) write(text); };
+    startDictation(recognition, button, label, () => {
+      endWeekDictation();
+      syncWeekReviewEmptyHint(readData().weeklyOutputs[cardWeek("reflection")] || "");
+    });
+    const write = dictationWriter(field, text => appendToField(field, text), true);
   });
   if (!existingButton) field.after(button);
 }
 
-let pendingVoiceSave = null;
-async function saveVoiceReflection({ date, text }) {
-  if (voiceTarget) { const target = voiceTarget; voiceTarget = null; target(text); return; }
+// Throws when the text was not written on this device. False when it is written but not uploaded yet: the ordinary
+// sync takes it over.
+async function saveVoiceReflection(entry) {
+  const { date, draft: text, write } = entry;
+  if (write) { write(text); return true; }
   if (isFutureDate(date)) throw new Error("Voice reflection cannot be saved to a future date");
-  let pullResult = null;
-  if (pageState.cloudMode && !pageState.coreCloud.authExpired) pullResult = await pullCloudState();
-  if (pageState.cloudMode && (!pageState.coreCloud.syncReady() || pullResult?.outcome === "auth" || pullResult?.outcome === "failure")) throw new Error("Voice reflection sync unavailable");
-  if (!(pendingVoiceSave?.date === date && pendingVoiceSave.text === text && String(getLog(date).note || "").includes(pendingVoiceSave.note))) {
-    const note = appendReflection(getLog(date).note || "", text);
-    updateData(data => { data.logs[date] = { ...getLog(date), note }; }, { skipCloud: true, bumpUpdatedAt: true });
-    pendingVoiceSave = { date, text, note };
-  }
+  // As in the current app: while signed out, saving neither downloads nor uploads; the draft stays.
+  const pullResult = pageState.cloudMode && !pageState.coreCloud.authExpired ? await pullCloudState() : null;
+  if (pageState.cloudMode && (!pageState.coreCloud.syncReady() || pullResult?.outcome === "auth" || pullResult?.outcome === "failure")) throw new Error("Voice reflection sync unavailable", { cause: { signIn: pageState.coreCloud.authExpired } });
+  // A retry after a failed disk write finds the text in memory: it is written again, not added again.
+  const note = String(getLog(date).note || "");
+  const there = entry.written?.text === text && note.includes(entry.written.note);
+  if (!there) entry.written = { text, note: appendReflection(note, text) };
+  updateData(data => { data.logs[date] = { ...getLog(date), note: there ? note : entry.written.note }; }, { skipCloud: true, bumpUpdatedAt: true });
+  const saved = globalThis.LifeLedgerData.saved();
   renderHomeJournal();
   const persistenceError = await pageState.stateStorage.flush?.();
-  if (persistenceError) throw persistenceError;
-  if (pageState.cloudMode && !await pushCloudState({ force: true })) throw new Error("Voice reflection upload failed");
-  pendingVoiceSave = null;
+  if (persistenceError || !saved) throw persistenceError || new Error("Voice reflection was not written");
+  return !pageState.cloudMode || pushCloudState({ force: true });
 }
 
 export function initVoiceReflection() {
@@ -217,7 +262,7 @@ export function initVoiceReflection() {
 }
 // Today's own Quick record button always writes the day note.
 export function openVoiceReflection() {
-  voiceTarget = null;
+  followNewDay(); // midnight may have passed since the last check
   // Back to the selected day: an earlier dictation into another field had switched it to today (M6-3).
   pageState.voiceReflection?.setContext(voiceContext());
   pageState.voiceReflection?.open();
@@ -230,6 +275,7 @@ export function initPhotoMemories() {
     language: pageState.currentLang,
     onToast: showToast,
     onChange: ({ date, photos }) => {
+      void checkSampleUnchanged();
       if (photos) calendarPhotosByDate.set(date, photos); else calendarPhotosByDate.delete(date);
       calendarPhotoLoadedMonths.delete(date.slice(0, 7));
       renderCalendar();
@@ -255,7 +301,7 @@ export async function loadCalendarPhotoMonth(date) {
     photos.forEach(photo => calendarPhotosByDate.set(photo.date, [...(calendarPhotosByDate.get(photo.date) || []), photo]));
     calendarPhotoLoadedMonths.add(key);
     if (monthKey(pageState.cursor) === key) renderCalendar();
-    if (document.querySelector("#timelineView")?.classList.contains("active") && !["weeks", "months", "timeline"].includes(pageState.journalMode)) {
+    if (document.querySelector("#timelineView")?.classList.contains("active") && !["weeks", "years", "yearstats", "timeline"].includes(pageState.journalMode)) {
       renderJournalCalendar();
       setJournalCalendarPaintLoading(false);
     }

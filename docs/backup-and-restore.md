@@ -27,11 +27,15 @@ Keep `.llmedia` files private. They are portable and intentionally readable by L
 4. Check the preview: backup type, number of habits, recorded days, and export time.
 5. Choose **Restore this backup** and confirm.
 
-A complete backup replaces the records in the current browser. A day, week, or month backup merges its records into the current history. Before either operation, Life Ledger keeps the previous state as a safety copy in the same browser; **Undo last restore** restores it.
+A complete backup replaces the records in the current browser. A day, week, or month backup merges its records into the current history. Before either operation, Life Ledger keeps the previous state as a safety copy in the same browser; **Undo last restore** restores it. It asks first: changes made since the restore that you can see on this device are undone too, except a name or photo you changed since then. Restoring, undoing and clearing load the page again when they are done.
+
+In a synced edition a restore waits for a running sync and is not carried out when the sync does not end within ten seconds. The Mac app's cloud window also needs its server for it.
 
 The importer validates the structure before changing anything and accepts both the current versioned backup format and JSON files exported by earlier beta releases. Files larger than 50 MB are rejected in the browser as a safety limit.
 
-For a `.llmedia` restore, use the same Import tab. Life Ledger restores the month's records and then puts the compressed photos back: into your own private R2 bucket in a Cloudflare deployment, or onto the device in the local editions. Re-importing the same media backup is idempotent and does not duplicate photos. Media bundles larger than 160 MB are rejected.
+For a `.llmedia` restore, use the same Import tab. Life Ledger restores the month's records and then puts the compressed photos back: into your own private R2 bucket in a Cloudflare deployment, or onto the device in the local editions. Re-importing the same media backup is idempotent and does not duplicate photos. A `.llmedia` file has no size limit. The Mac app's local workspace writes and reads it in small pieces; the browser editions and the Mac app's cloud window assemble an export in memory, so a very large one needs that much free memory. Mac app 3.3.10 and earlier reject media bundles larger than 160 MB.
+
+When the disk is full, the Mac app says so and leaves the file you were replacing as it was (replacing a backup needs free space for the new file next to the old one). If the app is force-quit or the power fails during a save, a hidden `.life-ledger-backup-*.tmp` file can stay beside it; it is safe to delete.
 
 A `.llmedia` file from the phone app can also contain the pictures and music of its opening quote. They are kept on this device only, apart from the photos of a day, and are not part of a monthly export made here. An app version from before this was added refuses such a file and changes nothing; update it first.
 
@@ -45,4 +49,4 @@ A `.llmedia` file from the phone app can also contain the pictures and music of 
 
 For live cross-device synchronization, deploy Life Ledger to your own Cloudflare or CloudBase account instead. Local backup and restore remains available in those deployments as an additional safeguard.
 
-Photo/video walls are excluded from both backup formats. In-app clear preserves these local databases. External site-data removal, device loss and browser profile removal still lose unexported wall media. Consecutive restores stop while an undo point exists. Undo archives post-restore edits locally before replacement; archive quota/write failure stops undo. The five-snapshot archive is not included in portable backups and currently requires maintainer-assisted extraction before archive maintenance.
+Photo/video walls are excluded from both backup formats. **Clear this device** keeps your photos: day photos, photo walls and insight originals. In a synced edition it only clears this device: the cloud copy comes back with the next sync, changes not uploaded yet are lost. External site-data removal, device loss and browser profile removal still lose unexported wall media. Consecutive restores stop while an undo point exists. Undo archives post-restore edits locally in the same write as the replacement; when that write fails nothing changes. The five-snapshot archive is not included in portable backups and currently requires maintainer-assisted extraction before archive maintenance.

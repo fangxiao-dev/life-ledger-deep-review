@@ -75,16 +75,19 @@ async function pick(page, buffer) {
   await page.evaluate(() => { window.alerts = []; window.appConfirm = async () => true; window.appAlert = async text => { window.alerts.push(text); }; LifeLedgerPage.openBackupDialog("import"); });
   await page.locator("#importFile").setInputFiles({ name: "example.llmedia", mimeType: "application/octet-stream", buffer });
 }
+// A restore and its undo load the page again.
+async function reloadedBy(page, button) {
+  await Promise.all([page.waitForEvent("load"), page.locator(button).click()]);
+  await page.evaluate(() => window.LifeLedgerStateStore?.ready);
+  await page.locator(".main-nav > .nav-item").first().waitFor({ state: "attached" });
+}
 async function restore(page, buffer) {
   await pick(page, buffer);
-  await page.locator("#restoreImport").click();
-  await page.waitForFunction(() => !document.querySelector("#exportDialog").open);
+  await reloadedBy(page, "#restoreImport");
 }
 async function undo(page) {
-  await page.evaluate(() => LifeLedgerPage.openBackupDialog("import"));
-  await page.locator("#undoRestore").click();
-  await page.locator("#undoRestore").waitFor({ state: "hidden" });
-  await page.evaluate(() => document.querySelector("#exportDialog").close());
+  await page.evaluate(() => { window.appConfirm = async () => true; LifeLedgerPage.openBackupDialog("import"); });
+  await reloadedBy(page, "#undoRestore");
 }
 const stored = page => page.evaluate(async () => {
   const media = await import("/test-splash-media.js"), hex = async data => [...new Uint8Array(await crypto.subtle.digest("SHA-256", data))].map(b => b.toString(16).padStart(2, "0")).join("");

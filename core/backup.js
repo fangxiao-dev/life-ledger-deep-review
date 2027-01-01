@@ -1,10 +1,12 @@
 // Life Ledger data core: backup files. Builds an export (whole workspace or one month/week/day), validates and
 // normalises an imported file, merges a partial restore into the current data, and reads/writes the native file
-// bridges (Mac: Tauri frame, Android: chunked document handles). No page code; the backup dialog calls these.
-import { BACKUP_FORMAT, BACKUP_SCHEMA_VERSION, MAX_IMPORT_BYTES, cloneData, seed } from "./config.js";
+// bridges (chunked file handles, the same methods on Android and Mac). No page code; the backup dialog calls these.
+import { BACKUP_FORMAT, BACKUP_SCHEMA_VERSION, MAX_IMPORT_BYTES, STARTER_PACK_VERSION, cloneData, seed } from "./config.js";
 import { backupPreferencesForScope, importedBackupPreferences, backupPrefProfile } from "./preferences.js";
 import { validPlanning } from "./planning.js";
 import { merge as mergeInsights, safeUrl } from "./insights.js";
+import { canonicalJson } from "./parts.js";
+import { writtenReview } from "./reviews.js";
 
 const pad = value => String(value).padStart(2, "0");
 const dayKey = date => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
@@ -66,7 +68,9 @@ export function scopedState(state, range, lang) {
   Object.entries(state.logs || {}).forEach(([key, value]) => { if (withinRange(key, range)) result.logs[key] = value; });
   Object.entries(state.dailyGoals || {}).forEach(([key, value]) => { if (withinRange(key, range)) result.dailyGoals[key] = value; });
   Object.entries(state.reviews || {}).forEach(([key, value]) => {
-    if (range.scope === "all" || (range.start.slice(0, 7) <= key && key <= range.end.slice(0, 7))) result.reviews[key] = value;
+    // Monthly keys are "YYYY-MM"; the year-in-review text is "YYYY" (2026-12-31).
+    const n = /^\d{4}$/.test(key) ? 4 : 7;
+    if (range.scope === "all" || (range.start.slice(0, n) <= key && key <= range.end.slice(0, n))) result.reviews[key] = value;
   });
   for (const part of ["weeklyGoals", "weeklyOutputs", "weeklyReviews"]) {
     Object.entries(state[part] || {}).forEach(([key, value]) => { if (weekOverlaps(key)) result[part][key] = value; });
@@ -152,6 +156,8 @@ export function importedPayload(raw) {
     preferences: modern ? importedBackupPreferences(raw) : null,
     data: {
       ...cloneData(seed),
+      // Without it the next launch takes restored habits for an old untouched starter set and replaces them (#112).
+      meta: { starterPackVersion: STARTER_PACK_VERSION },
       ...(scope === "all" && payload.planning !== undefined ? { planning: cloneData(payload.planning) } : {}),
       habits: cloneData(payload.habits),
       logs: cloneData(payload.logs),
@@ -204,6 +210,30 @@ export function mergeBackupData(current, incoming, lang) {
     for (const [date, log] of Object.entries(backup)) out[date] = mergeDayLog(here[date], log);
     return out;
   }
+  // Goals, plans and reviews are only added to (#134).
+  function mergeTexts(here = {}, backup = {}) {
+    const out = cloneData(here);
+    for (const [key, value] of Object.entries(backup)) {
+      const mine = out[key], own = text => /^\d{4}-\d{2}$/.test(key) ? writtenReview(text) : text; // a month's automatic draft is no text
+      if (typeof mine === "string" && typeof value === "string") {
+        if (own(value).trim()) out[key] = mergeText(own(mine), value);
+      } else if (!String(own(mine) ?? "").trim()) out[key] = cloneData(value);
+    }
+    return out;
+  }
+  function addGoals(here, backup) {
+    // Daily goals are not validated on import: what is no list stays as it is here.
+    if (!Array.isArray(backup) || (here !== undefined && !Array.isArray(here))) return cloneData(here ?? backup);
+    const id = goal => goal?.id ? `#${goal.id}` : canonicalJson(goal);
+    const out = cloneData(here || []), seen = new Set(out.map(id));
+    for (const goal of backup) if (!seen.has(id(goal))) { seen.add(id(goal)); out.push(cloneData(goal)); }
+    return out;
+  }
+  function addGoalLists(here = {}, backup = {}) {
+    const out = cloneData(here);
+    for (const [key, goals] of Object.entries(backup)) out[key] = addGoals(out[key], goals);
+    return out;
+  }
   const habits = new Map((current.habits || []).map(habit => [habit.id, cloneData(habit)]));
   (incoming.habits || []).forEach(habit => {
     const existing = habits.get(habit.id);
@@ -224,12 +254,12 @@ export function mergeBackupData(current, incoming, lang) {
     ...cloneData(current),
     habits: [...habits.values()],
     logs: mergeDayLogs(current.logs || {}, incoming.logs || {}),
-    reviews: { ...(current.reviews || {}), ...(incoming.reviews || {}) },
-    dailyGoals: { ...(current.dailyGoals || {}), ...(incoming.dailyGoals || {}) },
-    weeklyGoals: { ...(current.weeklyGoals || {}), ...(incoming.weeklyGoals || {}) },
-    longTermGoals: [...new Map([...(current.longTermGoals || []), ...(incoming.longTermGoals || [])].map(goal => [goal.id, cloneData(goal)])).values()],
-    weeklyOutputs: { ...(current.weeklyOutputs || {}), ...(incoming.weeklyOutputs || {}) },
-    weeklyReviews: { ...(current.weeklyReviews || {}), ...(incoming.weeklyReviews || {}) },
+    reviews: mergeTexts(current.reviews, incoming.reviews),
+    dailyGoals: addGoalLists(current.dailyGoals, incoming.dailyGoals),
+    weeklyGoals: addGoalLists(current.weeklyGoals, incoming.weeklyGoals),
+    longTermGoals: addGoals(current.longTermGoals || [], incoming.longTermGoals || []),
+    weeklyOutputs: mergeTexts(current.weeklyOutputs, incoming.weeklyOutputs),
+    weeklyReviews: mergeTexts(current.weeklyReviews, incoming.weeklyReviews),
     focusSessions: [...focusSessions.values()].sort((a, b) => Number(a.startedAt || 0) - Number(b.startedAt || 0)),
     focusSettings: { ...(current.focusSettings || seed.focusSettings) },
     ...(ledger ? { ledger } : {}),
@@ -250,21 +280,7 @@ export function base64ToBytes(base64) {
   return out;
 }
 
-// Mac (Tauri) "open backup" frame: [1][name length, u16 LE][name utf-8][file bytes].
-export function decodeNativeOpenBackupPayload(buffer) {
-  const bytes = buffer instanceof ArrayBuffer ? new Uint8Array(buffer) : new Uint8Array(buffer);
-  if (bytes.length < 3 || bytes[0] !== 1) throw new Error("invalid-bridge-frame");
-  const nameLength = bytes[1] | (bytes[2] << 8);
-  const nameStart = 3;
-  const nameEnd = nameStart + nameLength;
-  if (nameLength < 1 || nameEnd > bytes.length) throw new Error("invalid-bridge-frame");
-  const name = new TextDecoder().decode(bytes.subarray(nameStart, nameEnd));
-  const data = bytes.subarray(nameEnd);
-  const type = name.endsWith(".llmedia") ? "application/x-life-ledger-media" : "application/json";
-  return { name, file: new File([data], name, { type }) };
-}
-
-// CRC-32 (IEEE), the same polynomial as java.util.zip.CRC32 that BackupPlugin.kt keeps per handle. Incremental:
+// CRC-32 (IEEE), the polynomial BackupPlugin.kt (java.util.zip.CRC32) and backup_io.rs keep per handle. Incremental:
 // crc32(bytes, previousValue). Returns an unsigned 32-bit number.
 const CRC_TABLE = (() => {
   const table = new Uint32Array(256);
@@ -288,7 +304,7 @@ export function verifyNativeChecksum(result, expected) {
   if (String(reported).trim() !== String(expected >>> 0)) throw new Error("backup-checksum-mismatch");
 }
 
-// Android: a picked document as a byte sink / source over the bridge's base64 chunk calls.
+// A picked file as a byte sink / source over the bridge's chunk calls: base64 on Android, raw bytes on the Mac.
 export async function androidWriteSink(bridge, uri, chunkSize) {
   const { handle } = await bridge.openWrite(uri);
   let closed = false;
@@ -298,7 +314,7 @@ export async function androidWriteSink(bridge, uri, chunkSize) {
       let offset = 0;
       while (offset < chunk.byteLength) {
         const slice = chunk.subarray(offset, offset + chunkSize);
-        await bridge.writeChunk(handle, bytesToBase64(slice));
+        await bridge.writeChunk(handle, bridge.rawBytes ? slice : bytesToBase64(slice));
         crc = crc32(slice, crc);
         offset += slice.byteLength;
       }
@@ -306,8 +322,14 @@ export async function androidWriteSink(bridge, uri, chunkSize) {
     async close() {
       if (closed) return;
       closed = true;
-      verifyNativeChecksum(await bridge.closeWrite(handle), crc);
+      verifyNativeChecksum(await bridge.closeWrite(handle, crc), crc);
     },
+    // Only the Mac has one. There close() replaces the old file, so a failed export must not call it.
+    abort: bridge.abortWrite && (async () => {
+      if (closed) return;
+      closed = true;
+      await bridge.abortWrite(handle);
+    }),
   };
 }
 export async function androidReadSource(bridge, uri) {
@@ -319,16 +341,17 @@ export async function androidReadSource(bridge, uri) {
   return {
     length,
     async read(maxLength) {
-      while (pending.byteLength < maxLength) {
+      // One native chunk is enough: callers ask again. Filling a large request here would copy it over and over.
+      if (pending.byteLength < maxLength) {
         const chunk = await bridge.readChunk(handle, maxLength);
-        if (chunk.done) break;
-        const bytes = base64ToBytes(chunk.data);
-        if (!bytes.byteLength) break;
-        crc = crc32(bytes, crc);
-        const next = new Uint8Array(pending.byteLength + bytes.byteLength);
-        next.set(pending);
-        next.set(bytes, pending.byteLength);
-        pending = next;
+        if (!chunk.done) {
+          const bytes = bridge.rawBytes ? chunk.data : base64ToBytes(chunk.data);
+          crc = crc32(bytes, crc);
+          const next = new Uint8Array(pending.byteLength + bytes.byteLength);
+          next.set(pending);
+          next.set(bytes, pending.byteLength);
+          pending = next;
+        }
       }
       const take = pending.subarray(0, Math.min(maxLength, pending.byteLength));
       pending = pending.subarray(take.byteLength);

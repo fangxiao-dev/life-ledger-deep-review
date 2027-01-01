@@ -2,7 +2,7 @@
 // Was public/ledger-ui.js; the page itself is ui/money-ui.js (globalThis.LifeLedgerMoneyUI) once its scripts load.
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
-import { updateData } from "./data-store.js";
+import { updateData, tidyData } from "./data-store.js";
 import { renderLedger } from "./journal.js";
 import { openImportWizard, ingestImportFiles } from "./money-ui.js";
 
@@ -95,8 +95,10 @@ const t = (zh, en, de) => ctx.text(zh, en, de);
 
 function ledgerState() {
   const data = ctx.state();
-  if (!data.ledger) data.ledger = core().emptyLedger();
-  data.ledger = core().normalize(data.ledger, { lang: ctx.lang?.() || "en" });
+  tidyData("ledger", () => {
+    if (!data.ledger) data.ledger = core().emptyLedger();
+    data.ledger = core().normalize(data.ledger, { lang: ctx.lang?.() || "en" });
+  });
   return data.ledger;
 }
 
@@ -335,6 +337,7 @@ export function focusQuickEntry() {
   input.select?.();
 }
 
+let refreshedState = null;
 let moneyLoading = null;
 function render() {
   if (globalThis.LifeLedgerLoadMoney && (!globalThis.echarts || !globalThis.BRAND_LOGOS || !globalThis.LifeLedgerBankImport)) {
@@ -352,9 +355,20 @@ function render() {
   const today = ctx.iso(new Date());
   if (!viewDay) viewDay = today;
   viewMonth = viewDay.slice(0, 7);
-  const autoPosted = ctx.state()?.meta?.demo?.active
-    ? null
-    : core().autoPostDueMonthlyRecurring(ledger, { lang: ctx.lang?.(), today });
+  // Old imports get today's category and card-repayment rules first: one still in its old category does not count as
+  // paid (#114). Once per state object, as a restore or sync puts another one in place, and again whenever something is
+  // about to be posted: imports and category rules change without a new object.
+  const due = () => ctx.state()?.meta?.demo?.active ? null : core().autoPostDueMonthlyRecurring(ledger, { lang: ctx.lang?.(), today });
+  let autoPosted = due();
+  if (refreshedState !== ctx.state() || autoPosted) {
+    refreshedState = ctx.state();
+    const fix = globalThis.LifeLedgerBankImport?.refreshImportedRows?.(ledger);
+    if (fix?.changed) {
+      commit(fix.ledger);
+      ledger = ledgerState();
+      autoPosted = due();
+    }
+  }
   if (autoPosted) {
     commit(autoPosted.ledger);
     ledger = ledgerState();
