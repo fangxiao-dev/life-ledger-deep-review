@@ -1,7 +1,7 @@
 // The comparisons of scripts/android-upgrade-check.mjs (the emulator steps are run by hand).
 import test from "node:test";
 import assert from "node:assert/strict";
-import { SEED, KEPT_KEYS, PREF_KEYS, appStarted, oldAppStarted, compare, notSeeded } from "../scripts/android-upgrade-check.mjs";
+import { SEED, KEPT_KEYS, PREF_KEYS, appStarted, oldAppStarted, compare, notSeeded, seedFor, STATES } from "../scripts/android-upgrade-check.mjs";
 
 const snapshot = () => structuredClone({ ...SEED, welcome: false, started: true });
 
@@ -22,6 +22,7 @@ test("each kind of loss is reported", () => {
     "life-ledger-language": after => { after.keys["life-ledger-language"] = "en"; },
     "media differs": after => { after.stores.media[0].bytes[0] += 1; },
     "photos differs": after => { after.stores.photos = []; },
+    "insights differs": after => { after.stores.insights = []; },
     "wall2 differs": after => { after.stores.wall2[0].blob.pop(); },
   })) {
     const after = snapshot();
@@ -71,4 +72,38 @@ test("an old build has started only with its own mark, not on a blank or loading
 test("a snapshot without a record proves nothing", () => {
   const empty = { ...snapshot(), record: null };
   assert.ok(compare(empty, structuredClone(empty)).includes("the snapshot has no record"));
+});
+
+test("each state writes what it says", () => {
+  assert.deepEqual(STATES, ["used", "cleared-used", "cleared-media", "cleared-empty"]);
+  for (const state of ["used", "cleared-used"]) assert.equal(seedFor(state, 7).record.meta.updatedAt, 7, state);
+  const media = seedFor("cleared-media");
+  assert.equal(media.record, null);
+  assert.deepEqual(Object.entries(media.stores).map(([name, rows]) => [name, rows.length > 0]).filter(([, any]) => any).map(([name]) => name).sort(),
+    ["insights", "media", "photos", "wall1", "wall2", "wall3"]);
+  const blank = seedFor("cleared-empty");
+  assert.equal(blank.record, null);
+  assert.ok(Object.values(blank.stores).every(rows => rows.length === 0));
+});
+
+test("without a record the candidate must show the welcome screens and keep the media", () => {
+  for (const state of ["cleared-media", "cleared-empty"]) {
+    const before = { ...structuredClone(seedFor(state)), state, welcome: false };
+    const after = () => ({ ...structuredClone(before), welcome: true, started: true });
+    assert.deepEqual(compare(before, after()), [], state);
+    assert.deepEqual(notSeeded(seedFor(state), before), [], state);
+    assert.ok(compare(before, { ...after(), welcome: false }).includes("the welcome screen is not shown"), state);
+    assert.ok(compare(before, { ...after(), record: snapshot().record }).includes("a record appeared"), state);
+  }
+  // The old build made a record of its own, and the candidate kept it: the state proves nothing.
+  for (const state of ["cleared-media", "cleared-empty"]) {
+    const before = { ...structuredClone(seedFor(state)), state, record: snapshot().record };
+    assert.deepEqual(notSeeded(seedFor(state), before), ["a record that must not be there"], state);
+    assert.deepEqual(compare(before, { ...structuredClone(before), welcome: false, started: true }),
+      ["the old build has a record", "the welcome screen is not shown", "a record appeared"], state);
+  }
+  const before = { ...structuredClone(seedFor("cleared-media")), state: "cleared-media" };
+  const lost = { ...structuredClone(before), welcome: true, started: true };
+  lost.stores.wall3 = [];
+  assert.deepEqual(compare(before, lost), ["wall3 differs"]);
 });

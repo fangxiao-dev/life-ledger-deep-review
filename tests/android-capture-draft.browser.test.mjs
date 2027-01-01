@@ -79,7 +79,7 @@ const holdRecord = () => {
 
 const unread = page => page.getByText("上次的草稿没读出来");
 
-// The three states in which nothing but closing works (plus the two buttons of "unread").
+// The three states in which nothing is taken: only closing works (not while saving), and the two buttons of "unread".
 const LOCKED = {
   async reading(page) {
     await leaveDraft(page, "42");
@@ -170,7 +170,6 @@ async function sendWithoutDraft(page) {
   await page.evaluate(() => window.LifeLedgerStateStore.flush());
   await page.evaluate(holdRecord);
   await page.locator("[data-money-save]").click();
-  await closePanel(page);
 }
 
 const refuse = page => page.evaluate(() => { window.__fail = true; window.__hold = false; });
@@ -218,7 +217,8 @@ for (const [state, enter] of Object.entries(LOCKED)) {
         assert.deepEqual(await booked(page), before);
       });
     }
-    await t.test("closing still works", () => closePanel(page));
+    if (state === "saving") await t.test("closing waits for the answer", () => backStays(page));
+    else await t.test("closing still works", () => closePanel(page));
     // Nothing that was tried went in: once it answers, the form is what it was.
     if (state === "reading") {
       await answer(page);
@@ -311,29 +311,29 @@ test("no answer in five seconds is given up, and a late answer is ignored after 
   assert.equal(await amount(page), "7");
 }));
 
-for (const [lang, says] of [["zh", "没有存上，这笔没有保留"], ["en", "this entry was not kept"], ["de", "nicht behalten. Bitte neu erfassen"]]) {
-  test(`an entry without a draft, closed and then not saved, is said to be gone (${lang})`, { skip }, () => onAndroid(async page => {
+// A write under way holds the panel: Android's Back leaves it there.
+const backStays = async page => {
+  assert.equal(await page.evaluate(() => window.pressBack()), "handled");
+  await page.waitForTimeout(600); // past an exit animation
+  assert.equal(await sheet(page).count(), 1);
+};
+
+for (const [lang, says] of [["zh", "内容还在"], ["en", "Your input is kept"], ["de", "Eingaben bleiben"]]) {
+  test(`an entry without a draft that is not saved stays in the panel and says so (${lang})`, { skip }, () => onAndroid(async page => {
     await sendWithoutDraft(page);
+    await backStays(page);
     await refuse(page);
-    await toast(page, says);
+    await page.locator(".ll-money-error").filter({ hasText: says }).waitFor();
+    assert.equal(await amount(page), "7");
+    await closePanel(page);
     await plus(page);
     assert.equal(await amount(page), "42", "the stored draft, never read until now, is as it was");
   }, { lang, init: nativeBridge }));
 }
 
-test("an entry without a draft that fails after the panel is opened again is still there", { skip }, app(async page => {
-  await sendWithoutDraft(page);
-  await plus(page);
-  await refuse(page);
-  await page.locator(".ll-money-error").filter({ hasText: "内容还在" }).waitFor();
-  assert.equal(await amount(page), "7");
-}));
-
-test("a slow save: it says so, closing is all there is, and opening again returns to it", { skip }, app(async page => {
+test("a slow save: it says so, and the panel stays until it is answered", { skip }, app(async page => {
   await LOCKED.saving(page);
-  await closePanel(page);
-  await plus(page);
-  await page.locator(".ll-money-status[role=status]").filter({ hasText: "仍在保存" }).waitFor();
+  await backStays(page);
   assert.equal(await amount(page), "42");
   await page.evaluate(() => { window.__hold = false; });
   await sheet(page).waitFor({ state: "detached" });

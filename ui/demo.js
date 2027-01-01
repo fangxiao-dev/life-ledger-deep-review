@@ -1,11 +1,10 @@
-/* global __LL_ANDROID__ */
 // The fictional sample workspace (?local-preview=demo-showcase-v1 only).
 // Moved from ui/legacy/05-data-load-demo.js (the old public/app.js). Reads and writes the records through the
 // data core's store; device flags through its device prefs.
 import { pageState } from "./page.js";
 import { showToast } from "./toast-store.js";
 import { renderAll } from "./page-render.js";
-import { hasOwnMedia, removeDemoWallPhotos, removeLocalKeys, calendarPhotosByDate } from "./runtime.js";
+import { hasOwnMedia, removeDemoWallPhotos, calendarPhotosByDate } from "./runtime.js";
 import { inTurn, noticeAfterReload, orSayWhy, replaceAndReload } from "./replace-records.js";
 import { isoDate } from "../core/model.js";
 const store = () => globalThis.LifeLedgerCore.store;
@@ -132,22 +131,10 @@ export function stripDemoCalendarPhotos() {
   });
 }
 
-// Android only: the 2001002 release marked "Clear this device" with "wipe" and removed the rest, photos too, at its next
-// start. A clear cut off before that is finished here, before a first record that it would otherwise take along.
-export function finishPendingWipe() {
-  if (localStorage.getItem(pageState.LOCAL_EDITION_KEY) !== "wipe") return;
-  removeLocalKeys();
-  for (const name of ["wall", "wall-2", "wall-3", "photos", "insights"]) indexedDB.deleteDatabase(`life-ledger-${name}`);
-  setFlag(demoDismissedStorageKey(), "1"); // the user chose a blank start
-  setFlag(pageState.LOCAL_EDITION_KEY, pageState.LOCAL_EDITION);
-  store().replaceState(store().loadState());
-}
-
 export function maybeApplyDemoWorkspace() {
   const api = demoWorkspaceApi();
   if (!api) return;
   const showcase = Boolean(api.isPreviewShowcaseEligible?.(pageState.previewName));
-  if (__LL_ANDROID__ && !showcase) finishPendingWipe();
   // No edition shows the fictional sample by itself any more (user 12/01: friends took the sample persona for the
   // owner's own leaked records). It is kept only behind ?local-preview=demo-showcase-v1, in its own storage key.
   // A sample still held outside that link stays until the user clears it: its notice says that it is fictional and points

@@ -101,7 +101,7 @@ const stall = () => new Promise(resolve => {
   };
 });
 
-test("nothing could be stored and the panel was closed during the save: opening shows what was typed", { skip }, app(async page => {
+test("nothing could be stored and the save then failed: the panel stayed for it, and opening again shows what was typed", { skip }, app(async page => {
   await page.evaluate(() => window.LifeLedgerStateStore.flush());
   await plus(page);
   await settled(page);
@@ -110,9 +110,14 @@ test("nothing could be stored and the panel was closed during the save: opening 
   await note(page).fill("Notiz 1");
   await toast(page, "草稿没能存下");
   await page.locator("[data-money-save]").click();
-  await closePanel(page);
+  assert.equal(await page.evaluate(() => window.pressBack()), "handled");
+  await page.locator(".ll-money-status[role=status]").filter({ hasText: "仍在保存" }).waitFor({ timeout: 400 });
+  await page.waitForTimeout(600); // past an exit animation
+  assert.equal(await sheet(page).count(), 1);
   await page.evaluate(() => { window.__full = true; });
-  await toast(page, "没有存上");
+  await page.locator(".ll-money-error").filter({ hasText: "没有存上" }).waitFor();
+  await closePanel(page);
+  assert.equal(await readDraft(page), null, "no draft is on disk");
   await plus(page);
   assert.deepEqual([await amount(page), await note(page).inputValue()], ["45", "Notiz 1"]);
 }));

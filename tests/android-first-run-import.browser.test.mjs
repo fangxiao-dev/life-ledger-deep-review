@@ -141,9 +141,8 @@ test("R3: old starter habits in a backup stay as they are, also after a restart"
   assert.equal((await record(page)).meta.starterPackVersion, 2);
 }));
 
-// A clear that was cut off before its reload (the 2001002 release marks it "wipe"): it must be finished before the
-// first record, not after it, where it would take the imported records and photos along.
-test("R3: a cut-off clear is finished before the import, not after it", { skip }, () => onFirstRun(async page => {
+// The 2001002 release marks a cleared device "wipe": nothing reads the mark, so an import keeps records and photos.
+test("R3: the old \"wipe\" mark takes nothing of an import along", { skip }, () => onFirstRun(async page => {
   await toScreen2(page);
   await pick(page, "full.llmedia", files["j12-full.llmedia"]);
   await confirm(page);
@@ -151,7 +150,7 @@ test("R3: a cut-off clear is finished before the import, not after it", { skip }
   await page.reload();
   await appReady(page);
   assert.deepEqual(await counts(page), [3, 5, 2]);
-  assert.notEqual(await page.evaluate(() => localStorage.getItem("life-ledger-local-edition")), "wipe");
+  assert.equal(await page.evaluate(() => localStorage.getItem("life-ledger-local-edition")), "wipe");
 }, { init: () => {
   if (sessionStorage.getItem("marked")) return;
   sessionStorage.setItem("marked", "1");

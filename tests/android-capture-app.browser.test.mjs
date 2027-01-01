@@ -156,7 +156,7 @@ test("R14: two taps in one frame book one entry", { skip }, app(async page => {
   assert.equal(await hapticCalls(page, "CONFIRM"), 1);
 }));
 
-test("a write that does not answer shows “still saving”, cannot be sent again and survives closing", { skip }, app(async page => {
+test("a write that does not answer shows “still saving”, cannot be sent again and holds the panel until it answers", { skip }, app(async page => {
   await plus(page);
   await page.keyboard.type("6");
   await page.evaluate(() => window.LifeLedgerStateStore.flush());
@@ -165,8 +165,9 @@ test("a write that does not answer shows “still saving”, cannot be sent agai
   await page.locator(".ll-money-status").waitFor({ timeout: 4000 });
   assert.equal(await page.locator(".ll-keypad button:not([disabled])").count(), 0);
   await page.keyboard.press("Enter");
-  await closePanel(page);
-  await plus(page);
+  assert.equal(await back(page), "handled");
+  await page.waitForTimeout(600); // past an exit animation
+  assert.equal(await sheet(page).count(), 1);
   assert.equal(await amount(page), "6");
   assert.equal(await page.locator(".ll-money-status").count(), 1);
   assert.equal(await page.locator(".kit-key-confirm").isDisabled(), true);

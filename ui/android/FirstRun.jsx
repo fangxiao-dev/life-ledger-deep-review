@@ -14,7 +14,6 @@ import { init as initBackup, clearImportSelection, previewImportFile, previewAnd
 import { restoreOnFirstStart } from "../restore-records.js";
 import { clearPending, finishClear } from "../replace-records.js";
 import { initPhotoMemories } from "../today-actions.js";
-import { finishPendingWipe } from "../demo.js";
 import { localStore } from "../photo-media.js";
 import { registerBackLayer, useBackLayer } from "../back-layers.js";
 import { bindAndroidBack } from "../android-back.js";
@@ -84,7 +83,6 @@ export const firstRun = {
     if (clearPending()) await finishClear();
     initRuntime();
     initBackup();
-    finishPendingWipe();
     // No record: a new install, or one cleared in Settings (which reloads into here). No draft may outlive its records.
     draftsCleared = clearDrafts();
     initPhotoMemories();

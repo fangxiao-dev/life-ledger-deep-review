@@ -1,6 +1,6 @@
 // The capture panel: a tall sheet with its three sections. Controlled, like its contents: the mood section takes
 // `mood` (MoodEntry's props), the money form the rest; "focus" opens the focus timer instead of a section.
-import React, { useLayoutEffect, useRef } from "react";
+import React, { useEffect, useLayoutEffect, useRef } from "react";
 import { BottomSheet } from "../../kit/BottomSheet.jsx";
 import { isVirtualPointer } from "../../kit/virtual-events.js";
 import { Segmented } from "../shared/Segmented.jsx";
@@ -10,7 +10,7 @@ import { moneyText } from "./money-text.js";
 import { moodText } from "./mood-text.js";
 import "./capture.css";
 
-export function CaptureSheet({ open, onOpenChange, segment = "money", locked = false, onSegment, onFocusTimer, mood, lang = "zh", ...money }) {
+export function CaptureSheet({ open, onOpenChange, segment = "money", locked = false, onSegment, onBlockedSwitch, onFocusTimer, mood, lang = "zh", ...money }) {
   const t = moneyText[lang] || moneyText.en;
   // The switch is drawn inside each section, so it is a new one after switching, and the sheet's first button would
   // take the focus, where Enter closes the panel. After a touch the focus goes to the panel itself, so that Enter on a
@@ -30,6 +30,16 @@ export function CaptureSheet({ open, onOpenChange, segment = "money", locked = f
     if (to.panel) document.querySelector(".ll-money-sheet [role=dialog]")?.focus({ focusVisible: false });
     else document.querySelector(`.ll-money-sheet .ll-segmented-wide [data-key="${segment}"]`)?.focus(to);
   }, [segment]);
+  // A locked switch is inert and gets no events: a tap where it is lands on the panel, and is told by its place.
+  useEffect(() => {
+    if (!onBlockedSwitch) return undefined;
+    const tap = event => {
+      const box = document.querySelector(".ll-money-sheet .ll-segmented-wide")?.getBoundingClientRect();
+      if (box && event.clientX >= box.left && event.clientX <= box.right && event.clientY >= box.top && event.clientY <= box.bottom) onBlockedSwitch();
+    };
+    document.addEventListener("click", tap, true);
+    return () => document.removeEventListener("click", tap, true);
+  }, [onBlockedSwitch]);
   const choose = key => {
     if (key === "focus") return onFocusTimer();
     refocus.current = { panel: touched.current, focusVisible: Boolean(document.activeElement?.matches(":focus-visible")) };
