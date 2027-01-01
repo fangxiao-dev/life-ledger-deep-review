@@ -134,7 +134,7 @@ const mood = {
     const rules = moodRules({
       data: () => dayRecord(world),
       today: () => world.today,
-      commit: (row, day) => saveDay({ submit: world.submit, data: dayRecord(world), row, day }),
+      commit: row => saveDay({ submit: world.submit, data: dayRecord(world), row }),
     });
     const done = row => world.stalled ? new Promise(resolve => world.checks.push(() => resolve(rules.done(row)))) : rules.done(row);
     return { ...rules, done };

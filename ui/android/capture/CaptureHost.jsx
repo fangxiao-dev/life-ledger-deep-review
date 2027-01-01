@@ -97,7 +97,7 @@ const onScreen = ({ segment, from }, states) => (from && !viewOf(states[segment]
 // MoodEntry's props from its draft and the record of the draft's day.
 function moodProps({ session, rules }, draft) {
   const data = readData(), view = rules.view(draft.row), flags = viewOf(draft);
-  const { write, habits, conflict } = compare(draft.row, data, view.date);
+  const { write, habits, conflict } = compare(draft.row, data);
   const scored = dailyHabitsOn(data, view.date);
   const value = { date: view.date, mood: view.mood, reason: view.reason, completed: view.completed, note: view.note, photos: [] };
   return {
@@ -201,7 +201,7 @@ export function CaptureHost() {
       mood: section("capture", moodRules({
         data: readData,
         today,
-        commit: (row, day) => saveDay({ submit, data: readData(), row, day }),
+        commit: row => saveDay({ submit, data: readData(), row }),
       }), {
         // Closed, a direct input is gone: the message must not say it is still there.
         failed: (error, direct) => (direct ? moodWords().lost : error === "changed" ? moodWords().changed : words().error.save),

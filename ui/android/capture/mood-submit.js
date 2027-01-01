@@ -7,15 +7,16 @@ const any = object => Object.keys(object).length > 0;
 
 /**
  * {ok: true} or {ok: false, error: "changed" | "save"}. "changed": a text was written elsewhere since the user saw
- * it; nothing is written. data: the record now; day: the draft's day; writing goes through submit (commit-entry).
+ * it; nothing is written. data: the record now; writing goes through submit (commit-entry).
  */
-export async function saveDay({ submit, data, row, day }) {
-  const first = compare(row, data, day);
+export async function saveDay({ submit, data, row }) {
+  const day = row.date;
+  const first = compare(row, data);
   if (any(first.conflict)) return { ok: false, error: "changed" };
   if (!any(first.write) && !any(first.habits)) return { ok: true };
   const result = await submit("capture", current => {
     // Again, against the record as it is at this moment.
-    const { write, habits, conflict } = compare(row, current, day);
+    const { write, habits, conflict } = compare(row, current);
     if (any(conflict)) throw new Error("changed"); // submit saves nothing then
     if (!any(write) && !any(habits)) return;
     const log = logOn(current, day);

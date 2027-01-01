@@ -28,7 +28,7 @@ function panel(logs = {}) {
     world.saved += 1;
     return { ok: true };
   };
-  world.rules = moodRules({ data: () => world.data, today: () => world.today, commit: (row, day) => saveDay({ submit, data: world.data, row, day }) });
+  world.rules = moodRules({ data: () => world.data, today: () => world.today, commit: row => saveDay({ submit, data: world.data, row }) });
   world.row = world.rules.fresh();
   world.type = patch => { world.row = world.rules.change(world.row, patch); return world.view(); };
   world.view = () => world.rules.view(world.row);
@@ -231,23 +231,27 @@ test("a habit that is not on that day is left out", async () => {
   assert.equal(world.holds(), false);
 });
 
-test("a time zone gone west by a day: the draft keeps its day, on screen and in the record", async () => {
-  const world = panel();
-  world.type({ mood: "很好", note: "条目", completed: ["h1"] });
-  world.today = OTHER;
-  const view = world.view();
-  assert.deepEqual([view.date, view.mood, view.note, view.completed], [TODAY, "很好", "条目", ["h1"]]);
-  assert.deepEqual(await world.save(), { ok: true });
-  assert.deepEqual(world.data.logs, { [TODAY]: day({ mood: "很好", note: "条目", completed: ["h1"] }) });
-});
+// The clock or the time zone goes back behind the draft: it stays on its day, and that is where it is saved.
+for (const [days, back] of [[1, OTHER], [2, "2026-12-29"]]) {
+  test(`today set back ${days} day(s): the draft keeps its day, on screen and in the record, and today is not touched`, async () => {
+    const logs = { [TODAY]: day({ mood: "平静", completed: ["h2"] }), [back]: day({ mood: "低落", completed: ["h2"], note: "那天" }) };
+    const world = panel(logs);
+    world.type({ mood: "很好", completed: ["h1", "h2"], reason: "原因", note: "条目" });
+    world.today = back;
+    const view = world.view();
+    assert.deepEqual([view.date, view.mood, view.completed, view.reason, view.note], [TODAY, "很好", ["h2", "h1"], "原因", "条目"]);
+    assert.deepEqual(await world.save(), { ok: true });
+    assert.deepEqual(world.data.logs, { [TODAY]: day({ mood: "很好", completed: ["h2", "h1"], moodReason: "原因", note: "条目" }), [back]: logs[back] });
+  });
+}
 
-test("the clock set back further than a day: today, taps stay behind, words go on", () => {
-  const world = panel();
-  world.type({ mood: "很好", note: "条目" });
+test("today set back behind a draft: a mood alone is kept, and “use today” swaps the taps", () => {
+  const world = panel({ "2026-12-29": day({ mood: "低落" }) });
+  world.type({ mood: "很好" });
   world.today = "2026-12-29";
-  assert.deepEqual([world.view().date, world.view().mood, world.view().note], ["2026-12-29", "", "条目"]);
-  world.type({ mood: "平静" });
-  assert.deepEqual([world.row.date, world.view().mood], ["2026-12-29", "平静"]);
+  assert.equal(world.rules.done(world.row), false);
+  const view = world.type({ date: null });
+  assert.deepEqual([view.date, view.mood, view.swapped], ["2026-12-29", "低落", true]);
 });
 
 // The real session over a storage that outlives it: boot() again is an app that kept only what was stored.
@@ -318,16 +322,6 @@ test("only the mood changed on Today: the draft's ticks, reason and note stay, s
   await world.submit();
   assert.deepEqual(world.data.logs[TODAY], day({ mood: "低落", completed: ["h1", "h2"], moodReason: "原因", note: "条目" }));
   assert.equal(world.stored(), undefined);
-});
-
-test("the clock set back two days, a note submitted as it is: written to that today only, no mood or tick changes", async () => {
-  const back = "2026-12-29";
-  const logs = { [TODAY]: day({ mood: "平静", completed: ["h2"] }), [back]: day({ mood: "低落", completed: ["h1"] }) };
-  const world = panel(logs);
-  world.type({ mood: "很好", completed: ["h1", "h2"], note: "条目" });
-  world.today = back;
-  assert.deepEqual(await world.save(), { ok: true });
-  assert.deepEqual(world.data.logs, { [TODAY]: logs[TODAY], [back]: { ...logs[back], note: "条目" } });
 });
 
 // The old writes, copied from the Today page: setMood and toggleHabit (ui/today-actions.js), the reason dialog and the

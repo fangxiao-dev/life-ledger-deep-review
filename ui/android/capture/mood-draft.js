@@ -8,7 +8,6 @@ const TEXTS = ["reason", "note"];
 // The reason is saved trimmed, as the Today page's dialog does (ui/views/DailyToolCard.jsx).
 const clean = (key, text) => (key === "reason" ? text.trim() : text);
 const any = object => Object.keys(object).length > 0;
-const nextDay = day => new Date(Date.parse(`${day}T00:00:00Z`) + 86400_000).toISOString().slice(0, 10);
 
 function recordOf(data, day) {
   const log = logOn(data, day);
@@ -26,17 +25,17 @@ export const withHabits = (completed, changes) => [
  * the draft: nothing to write. Equal to what was seen: write it. Neither: someone wrote since — a tap (mood, habit)
  * gives way (stale), a text stays and is asked about (conflict, with the stored text).
  */
-export function compare(row, data, day) {
+export function compare(row, data) {
+  const day = row.date; // a draft stays on its day, also one the clock has since gone back behind
   const record = recordOf(data, day);
   const write = {}, habits = {}, conflict = {}, stale = { mood: false, habits: [] };
-  const here = day === row.date; // not so once the clock went back behind the draft: taps do not move to another day
   for (const key of ["mood", ...TEXTS]) {
     if (!(key in row.values)) continue;
     const draft = clean(key, row.values[key]), now = clean(key, record[key]), seen = row.seen[key];
     if (draft === now) continue;
     const untouched = typeof seen === "string" && clean(key, seen) === now; // null: a text the user never saw
     if (key === "mood") {
-      if (untouched && here) write.mood = draft;
+      if (untouched) write.mood = draft;
       else stale.mood = true;
     } else if (untouched) write[key] = draft;
     else conflict[key] = record[key];
@@ -44,28 +43,25 @@ export function compare(row, data, day) {
   const active = new Set(activeHabitsOn(data, day).map(habit => habit.id));
   for (const [id, done] of Object.entries(row.values.habits || {})) {
     if (!active.has(id) || done === record.completed.includes(id)) continue;
-    if (here && row.seen.habits?.[id] === record.completed.includes(id)) habits[id] = done;
+    if (row.seen.habits?.[id] === record.completed.includes(id)) habits[id] = done;
     else stale.habits.push(id);
   }
   return { record, write, habits, conflict, stale };
 }
 
 /**
- * data(): the main record. commit(row, day): saves it (./mood-submit.js).
+ * data(): the main record. commit(row): saves it (./mood-submit.js).
  * change takes what the user just changed: mood, reason, note, completed (the whole list), photo (null: removed),
  * date only when the user picked one (null: "use today"), seen (the stored texts the user agreed to replace).
  */
 export function moodRules({ data, today, commit }) {
-  // A day ahead is a time zone gone west, and the draft keeps its day; any further and the clock was wrong: today.
-  const dayOf = row => (row.date > nextDay(today()) ? today() : row.date);
   // Rows a date change just made, for the "taps are now that day's" notice: never stored.
   const swapped = new WeakSet();
 
   const view = row => {
-    const day = dayOf(row);
-    const { record, write, habits, conflict } = compare(row, data(), day);
+    const { record, write, habits, conflict } = compare(row, data());
     return {
-      date: day,
+      date: row.date,
       mood: write.mood ?? record.mood,
       reason: row.values.reason ?? record.reason,
       note: row.values.note ?? record.note,
@@ -77,8 +73,8 @@ export function moodRules({ data, today, commit }) {
   };
 
   const change = (row, patch) => {
-    const day = dayOf(row);
-    const { record, conflict, stale } = compare(row, data(), day);
+    const day = row.date;
+    const { record, conflict, stale } = compare(row, data());
     const shown = view(row);
     const values = { ...row.values }, seen = { ...row.seen, ...patch.seen };
     let ticks = { ...values.habits }, seenTicks = { ...seen.habits };
@@ -143,7 +139,7 @@ export function moodRules({ data, today, commit }) {
   // Once a row is read, a tap that gave way or that the record already says is gone for good: left in the row, it
   // would come back when the day is set back to what it first was. Words stay.
   const prune = row => {
-    const { record, stale } = compare(row, data(), dayOf(row));
+    const { record, stale } = compare(row, data());
     const values = { ...row.values }, seen = { ...row.seen };
     let dropped = false;
     if ("mood" in values && (stale.mood || values.mood === record.mood)) {
@@ -167,7 +163,7 @@ export function moodRules({ data, today, commit }) {
 
   // Something left to write or to ask about, a photo, or a date picked by hand.
   const holds = row => {
-    const { write, habits, conflict } = compare(row, data(), dayOf(row));
+    const { write, habits, conflict } = compare(row, data());
     return any(write) || any(habits) || any(conflict) || Boolean(row.values.photo) || "date" in row.values;
   };
 
@@ -181,6 +177,6 @@ export function moodRules({ data, today, commit }) {
     prune,
     // Asked when a row is read, so the notice of a date change does not outlive the panel.
     done: row => { swapped.delete(row); return !holds(row); },
-    commit: row => commit(row, dayOf(row)),
+    commit,
   };
 }

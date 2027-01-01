@@ -102,3 +102,18 @@ for (const theme of ["light", "dark"]) {
     assert.deepEqual(wide, [0, 0]);
   }, { width: 360, height: 800, theme }));
 }
+
+test("today set back behind a draft: its day is shown, “use today” is offered and the calendar picks a day up to today", { skip }, mood(async page => {
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  await plusMood(page);
+  await card(page, "good").click();
+  await closePanel(page);
+  await page.clock.setFixedTime(new Date("2026-11-23T12:00:00"));
+  await plusMood(page);
+  assert.match(await page.locator(".ll-mood-draft").textContent(), /这是 11月25日 的草稿/);
+  assert.equal(await page.getByRole("button", { name: "改为今天" }).count(), 1);
+  await pickDate(page, "2026-11-23");
+  assert.equal(await page.locator(".ll-mood-draft button").count(), 0);
+  assert.deepEqual(errors, []);
+}));
