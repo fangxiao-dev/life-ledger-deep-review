@@ -1,7 +1,13 @@
 // Upgrade check for the Android package (spec 2.1): records of an old build must read back unchanged in a candidate.
 // Both builds use the test application id and the same signing key, and must be debuggable (WebView devtools).
 //   1. adb install <old.apk>                                    (1c4034e or 6d2c061, built by hand)
-//   2. node scripts/android-upgrade-check.mjs seed <snap.json>  writes made-up data into it and reads it back
+//   2. node scripts/android-upgrade-check.mjs seed <snap.json> [state]
+//      writes made-up data into it, lets the old app save and restart, and reads it back. States (a fresh install each):
+//        used            records, settings and media (default)
+//        cleared-used    "clear local data" of 1c4034e first, then used again
+//        cleared-media   cleared, then photos only: Journal photo, three walls, insight image, quote media
+//        cleared-empty   cleared, nothing added
+//      The last two have no main record: the candidate must show the welcome screens and keep the media (or stay empty).
 //   3. node scripts/android-upgrade-check.mjs check <snap.json> <candidate.apk>
 //                                                               installs over it (data kept), reads again, compares
 // ANDROID_SERIAL picks a device, ADB the adb program, ANDROID_PKG the application id.
@@ -22,6 +28,7 @@ export const PREF_KEYS = ["life-ledger-language", "life-ledger-language-preferen
 const STORES = {
   media: ["life-ledger-splash-media", "media"], // public/android-face.js
   photos: ["life-ledger-photos", "photos", "date"], // public/photo-memories.js
+  insights: ["life-ledger-insights", "images"], // ui/insight-media.js
   wall1: ["life-ledger-wall", "photos"], wall2: ["life-ledger-wall-2", "photos"], wall3: ["life-ledger-wall-3", "photos"], // public/today-widgets.js
 };
 
@@ -50,9 +57,22 @@ export const SEED = {
     media: [media("splash-aud-1", "audio", "audio/mpeg", [73, 68, 51, 4]), media("splash-img-1", "image", "image/jpeg", [255, 216, 1, 255, 217])],
     // The date is filled in with the device's today.
     photos: [{ id: "photo-1", backupId: "photo-1", date: "", bytes: [255, 216, 2, 255, 217], type: "image/jpeg", width: 1, height: 1, createdAt: 1 }],
+    insights: [{ id: "insight-1", type: "image/png", blob: [137, 80, 78, 71, 9] }],
     wall1: [picture("wall-1")], wall2: [picture("wall-2")], wall3: [picture("wall-3")],
   },
 };
+
+export const STATES = ["used", "cleared-used", "cleared-media", "cleared-empty"];
+const NO_RECORD = ["cleared-media", "cleared-empty"];
+const empty = () => Object.fromEntries(Object.keys(STORES).map(name => [name, []]));
+
+// What is written into the old build for one state.
+export function seedFor(state, now = Date.now()) {
+  if (state === "cleared-empty") return { record: null, keys: {}, stores: empty() };
+  if (state === "cleared-media") return { record: null, keys: {}, stores: SEED.stores };
+  // Newer than anything the old build stored itself, so that it is not set aside as an older copy.
+  return { ...SEED, record: { ...SEED.record, meta: { ...SEED.record.meta, updatedAt: now } } };
+}
 
 // Runs in the page: the app of this repository has rendered the welcome screens, or Today with its scripts done.
 // A blank page, or one still loading, has neither.
@@ -73,10 +93,16 @@ export function oldAppStarted() {
 // Every difference between two snapshots, as lines; none means the upgrade kept everything.
 export function compare(before, after) {
   const out = [];
+  const blank = !before.record && NO_RECORD.includes(before.state);
   if (!after.started) out.push("the app did not finish starting");
-  if (!before.record) out.push("the snapshot has no record");
-  if (after.welcome) out.push("the welcome screen is shown");
-  if (!after.record) out.push("no record");
+  if (blank) {
+    if (!after.welcome) out.push("the welcome screen is not shown");
+    if (after.record) out.push("a record appeared");
+  } else {
+    if (!before.record) out.push("the snapshot has no record");
+    if (after.welcome) out.push("the welcome screen is shown");
+    if (!after.record) out.push("no record");
+  }
   for (const key of new Set([...Object.keys(before.record || {}), ...Object.keys(after.record || {})])) {
     if (!isDeepStrictEqual(before.record?.[key], after.record?.[key])) out.push(`record.${key} differs`);
   }
@@ -88,8 +114,8 @@ export function compare(before, after) {
 // What the old build did not take over from the seed: with any of it missing, a later comparison proves nothing.
 export function notSeeded(seed, taken) {
   const out = [];
-  if (!isDeepStrictEqual(taken.record?.habits.map(item => item.id), seed.record.habits.map(item => item.id))) out.push("habits");
-  if (!isDeepStrictEqual(taken.record?.focusSettings?.customTopics, seed.record.focusSettings.customTopics)) out.push("customTopics");
+  if (seed.record && !isDeepStrictEqual(taken.record?.habits.map(item => item.id), seed.record.habits.map(item => item.id))) out.push("habits");
+  if (seed.record && !isDeepStrictEqual(taken.record?.focusSettings?.customTopics, seed.record.focusSettings.customTopics)) out.push("customTopics");
   // The old app may rewrite a value in its own form (the splash marks the day it was shown): it only has to be there.
   for (const key of Object.keys(seed.keys)) if (taken.keys[key] == null) out.push(key);
   for (const name of Object.keys(STORES)) if (!isDeepStrictEqual(taken.stores[name], seed.stores[name])) out.push(name);
@@ -109,7 +135,7 @@ export async function inPage({ seed, keys, recordKey, stores }) {
   };
   const exists = async name => (await indexedDB.databases()).some(db => db.name === name);
   if (seed) {
-    localStorage.setItem(recordKey, JSON.stringify(seed.record));
+    if (seed.record) localStorage.setItem(recordKey, JSON.stringify(seed.record));
     for (const [key, value] of Object.entries(seed.keys)) localStorage.setItem(key, value);
     const today = new Date();
     const day = [today.getFullYear(), today.getMonth() + 1, today.getDate()].map(part => String(part).padStart(2, "0")).join("-");
@@ -152,6 +178,7 @@ export async function inPage({ seed, keys, recordKey, stores }) {
     keys: Object.fromEntries(keys.map(key => [key, localStorage.getItem(key)])),
     stores: found,
     welcome: Boolean(document.querySelector("main.welcome")),
+    marker: localStorage.getItem("life-ledger-local-edition"),
   };
 }
 export const pageArgs = seed => ({ seed, keys: [...KEPT_KEYS, ...PREF_KEYS], recordKey: RECORD_KEY, stores: STORES });
@@ -182,23 +209,39 @@ const read = (page, seed) => page.evaluate(inPage, pageArgs(seed));
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const [command, snapshot, apk] = process.argv.slice(2);
   if (command === "seed" && snapshot) {
-    // Newer than anything the old build stored itself, so that it is not set aside as an older copy.
-    const seed = { ...SEED, record: { ...SEED.record, meta: { ...SEED.record.meta, updatedAt: Date.now() } } };
-    const taken = await withApp(async page => {
-      // Both waits throw, and so fail the seed, when the old build never comes up.
-      await page.waitForFunction(oldAppStarted, null, { timeout: 60_000 });
+    const state = apk || "used";
+    if (!STATES.includes(state)) throw new Error(`unknown state ${state}: ${STATES.join(", ")}`);
+    const seed = seedFor(state);
+    // Both waits throw, and so fail the seed, when the old build never comes up.
+    const started = page => page.waitForFunction(oldAppStarted, null, { timeout: 60_000 });
+    await withApp(async page => {
+      await started(page);
+      if (state !== "used") {
+        // The old build's own "clear local data"; it reloads by itself.
+        const reloaded = page.waitForEvent("load", { timeout: 60_000 });
+        await page.evaluate(() => void setTimeout(() => window.LifeLedgerAndroidCore.clearAllLocalData(), 300));
+        await reloaded;
+        await started(page);
+        await page.waitForTimeout(8000);
+      }
       await read(page, seed);
-      // Read again after a reload: what the old app itself keeps is what the candidate must keep.
+      // Let the old app reload, save what it saves, and go to the background before it is stopped: without this the
+      // main record may not be on disk and the comparison proves nothing.
       await page.reload();
-      await page.waitForFunction(oldAppStarted, null, { timeout: 60_000 });
-      await page.waitForTimeout(2000); // let it write what it writes on a start
-      return read(page);
+      await started(page);
+      await page.waitForTimeout(12_000);
+      adb("shell", "input", "keyevent", "HOME");
+      await page.waitForTimeout(2000);
     });
+    // Read again after a restart: what the old app itself keeps is what the candidate must keep.
+    const taken = { state, ...await withApp(async page => { await started(page); await page.waitForTimeout(2000); return read(page); }) };
     for (const row of taken.stores.photos) row.date = "";
     const missing = notSeeded(seed, taken);
+    if (state !== "used" && taken.marker !== "wipe") missing.push("the wipe mark");
+    if (state === "cleared-empty") missing.push(...Object.keys(taken.stores).filter(name => taken.stores[name].length).map(name => `${name} not empty`));
     if (missing.length) throw new Error(`the old build did not take: ${missing.join(", ")}`);
     await writeFile(snapshot, JSON.stringify(taken, null, 2));
-    console.log(`seeded and saved ${snapshot}`);
+    console.log(`seeded (${state}) and saved ${snapshot}`);
   } else if (command === "check" && snapshot && apk) {
     const before = JSON.parse(await readFile(snapshot, "utf8"));
     adb("install", "-r", apk);
@@ -211,5 +254,5 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     const differences = compare(before, after);
     console.log(differences.length ? differences.join("\n") : "upgrade kept every item");
     process.exit(differences.length ? 1 : 0);
-  } else throw new Error("usage: android-upgrade-check.mjs seed <snap.json> | check <snap.json> <candidate.apk>");
+  } else throw new Error("usage: android-upgrade-check.mjs seed <snap.json> [state] | check <snap.json> <candidate.apk>");
 }
