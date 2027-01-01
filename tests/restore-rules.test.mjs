@@ -83,6 +83,15 @@ test("restoring a day, week or month merges it into the records", () => {
   assert.deepEqual([ids(d).sort(), d.records.logs, d.records.profile.name], [["new", "old"], { ...OLD.logs, ...NEW.logs }, "Example"]);
 });
 
+test("undo after a restore that added goals and reviews returns the records as they were", () => {
+  const texts = text => ({ reviews: { 2026: text }, weeklyOutputs: { "2026-W40": text }, weeklyGoals: { "2026-W40": [text] }, longTermGoals: [{ id: text }] });
+  const d = device({ ...OLD, ...texts("Here") });
+  d.restore(file(null, { scope: "month", data: { ...NEW, ...texts("File") } }));
+  assert.deepEqual([d.records.reviews, d.records.weeklyOutputs, d.records.weeklyGoals, d.records.longTermGoals], [{ 2026: "Here\n\nFile" }, { "2026-W40": "Here\n\nFile" }, { "2026-W40": ["Here", "File"] }, [{ id: "Here" }, { id: "File" }]]);
+  d.undoRestore();
+  assert.deepEqual([d.records.reviews, d.records.weeklyOutputs, d.records.weeklyGoals, d.records.longTermGoals], Object.values(texts("Here")));
+});
+
 test("plans and ledger: from the file, else the current ones, never those of the sample", () => {
   const planning = { phases: [], currentPhaseId: "", note: "here", updatedAt: 12 }, ledger = { transactions: [{ id: "mine" }] };
   const inFile = { planning: { ...planning, note: "file" }, ledger: { transactions: [] } };
@@ -197,10 +206,37 @@ test("undo from the bare copies of early versions: records only, name and settin
 
 test("an unusable undo copy is refused", () => {
   for (const text of ["{broken", "null", "[]", null,
-    JSON.stringify({ version: 1, savedAt: 1, state: OLD, preferences: { version: 1, values: { theme: "neon" } } }),
-    JSON.stringify({ version: 2, savedAt: 1, state: OLD, preferences: { version: 1, values: {} } }),
     JSON.stringify({ version: 1, savedAt: 1 }),
     JSON.stringify({ version: 1, savedAt: 1, state: { habits: "x", logs: {} } })]) assert.throws(() => readUndoCopy(text), text);
+});
+
+const unreadSettings = [
+  { version: 1, preferences: { version: 1, values: { theme: "neon" } } },
+  { version: 2, preferences: { version: 1, values: {} } },
+];
+
+test("settings of an undo copy that cannot be read are dropped, the records stay", () => {
+  for (const more of unreadSettings) {
+    const copy = readUndoCopy(JSON.stringify({ savedAt: 1, state: OLD, ...more }));
+    assert.deepEqual([copy.preferences, copy.savedAt, copy.data.logs], [undefined, 1, OLD.logs]);
+  }
+});
+
+for (const [edition, options] of [["local", {}], ["synced", cloud]]) test(`${edition} edition: undo without readable settings keeps a sensible name and photo`, () => {
+  const now = { "life-ledger-theme": "dark", [NAME]: JSON.stringify(person("Restored", 1000)) };
+  const undo = (before, current = person("Restored", 1000)) => {
+    const d = device({ ...NEW, meta: OLD.meta, ...(options.cloud && { profile: current }) }, { ...now, [NAME]: JSON.stringify(current) }, options);
+    d.now = 2000;
+    d.undo = JSON.stringify({ savedAt: 1000, state: { ...OLD, ...(before && { profile: before }) }, ...unreadSettings[0] });
+    d.undoRestore();
+    assert.deepEqual([ids(d), d.settings()["life-ledger-theme"]], [["old"], "dark"]);
+    return [d.name(), JSON.parse(d.settings()[NAME]).name];
+  };
+  // Only the synced edition keeps the name in the records too, so only it can bring the earlier one back.
+  const back = options.cloud ? "Before" : "Restored";
+  assert.deepEqual(undo(person("Before", 3)), [back, back]);
+  assert.deepEqual(undo(), ["Restored", "Restored"], "no earlier name is known: this one stays");
+  assert.deepEqual(undo(person("Before", 3), person("Changed afterwards", 1500)), ["Changed afterwards", "Changed afterwards"]);
 });
 
 test("what undo replaces is kept among the five newest", () => {
