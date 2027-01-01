@@ -1,7 +1,8 @@
 // From the money form to a ledger entry: what the old entry sheet does on save (ui/views/MoneySheets.jsx), for the
-// Android form. Pure, with core/ functions only (global LifeLedgerLedger); writing goes through the submit function
+// Android form. Building is pure, with core/ functions only (global LifeLedgerLedger); writing goes through the submit function
 // the caller passes in (contract commit-entry).
 import { evaluateExpression } from "../../../core/money-expression.js";
+import { tidyData } from "../../data-store.js";
 
 const core = () => globalThis.LifeLedgerLedger;
 const UNSORTED = "fallback: no matching category rule";
@@ -27,6 +28,12 @@ export function completeLedger(ledger, lang) {
   next.settings.fixedCategoryIds = next.settings.fixedCategoryIds.map(kept);
   return next;
 }
+
+/** Inside a submit: completes the ledger to be written. That is the app's own tidying, not an edit of the user's. */
+export const tidyLedger = (data, lang) => tidyData("ledger", () => { data.ledger = completeLedger(data.ledger, lang); });
+
+/** Stores the completed ledger, so that the default categories keep their ids. */
+export const keepLedger = ({ submit, lang }) => submit("money-setup", data => tidyLedger(data, lang));
 
 /** The typed rate, or 0 when there is none. */
 export const manualRate = text => {
@@ -106,7 +113,8 @@ export async function saveEntry({ submit, ledger, value, recordId, today, lang }
     // Already there: an earlier try reached the disk and only its draft was left.
     if (data.ledger?.transactions?.some(entry => entry.id === recordId)) return;
     // Built from the record as it is now; the form's ledger only checked beforehand.
-    const built = buildEntry(completeLedger(data.ledger, lang), value, { today, lang, id: recordId });
+    tidyLedger(data, lang);
+    const built = buildEntry(data.ledger, value, { today, lang, id: recordId });
     if (!built.ok) throw new Error(built.error);
     data.ledger = built.ledger;
   });

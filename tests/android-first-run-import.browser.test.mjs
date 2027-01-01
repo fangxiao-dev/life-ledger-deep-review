@@ -282,8 +282,8 @@ test("spec 5: a full phone while the photos are written says so, not that the fi
   assert.deepEqual(await counts(page), [3, 5, 2]);
 }, () => ({ ...inApp(), expectErrors: true })));
 
-test("R27: the schema stays 4; a new user's first entry is exported and read back", { skip }, () => onFirstRun(async page => {
-  assert.equal(BACKUP_SCHEMA_VERSION, 4);
+test("R27: the schema is 5; a new user's first entry is exported and read back", { skip }, () => onFirstRun(async page => {
+  assert.equal(BACKUP_SCHEMA_VERSION, 5);
   await welcome(page);
   await button(page, "跳过").click();
   await appReady(page);
@@ -295,5 +295,5 @@ test("R27: the schema stays 4; a new user's first entry is exported and read bac
   await page.waitForFunction(() => window.LifeLedgerData.read().ledger?.transactions.length === 1);
   const exported = await page.evaluate(() => JSON.stringify(window.LifeLedgerCore.backup.createBackup("all", { state: window.LifeLedgerData.read(), storage: localStorage, suffix: "" })));
   const read = importedPayload(JSON.parse(exported)).data;
-  assert.deepEqual([JSON.parse(exported).schemaVersion, read.ledger.transactions.length, read.habits.length], [4, 1, 0]);
+  assert.deepEqual([JSON.parse(exported).schemaVersion, read.ledger.transactions.length, read.habits.length], [5, 1, 0]);
 }));

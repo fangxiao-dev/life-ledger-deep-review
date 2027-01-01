@@ -1,6 +1,6 @@
 // "Clear demo" may only ever remove an unchanged sample. Everything here is fictional.
 import assert from "node:assert/strict";
-import { PHOTO, WRITE, assertKept, base, both, clear, moveToLocalEdition, open, putPhoto, read, reload, showcase, update } from "./helpers/sample-page.mjs";
+import { PHOTO, WRITE, assertKept, base, both, clear, freshSample, moveToLocalEdition, open, putPhoto, read, reload, showcase, update } from "./helpers/sample-page.mjs";
 
 both("one entry within a minute of loading: no button, and the entry survives restarts", async page => {
   await update(page, WRITE);
@@ -12,6 +12,13 @@ both("one entry within a minute of loading: no button, and the entry survives re
   await open(page, `${base}?mode=local`);
   await assertKept(page);
   assert.equal((await read(page)).mine, "My own example");
+});
+
+both("a changed sample opened with demo-reset=1 is still there", async page => {
+  await update(page, WRITE);
+  await page.evaluate(() => LifeLedgerStateStore.flush());
+  await open(page, `${showcase}&demo-reset=1`);
+  assert.deepEqual([(await read(page)).active, (await read(page)).mine], [true, "My own example"]);
 });
 
 both("any other part of the records counts as a change", async page => {
@@ -59,7 +66,7 @@ both("only a day photo added: no button, and the sample is not dropped at start"
 
 both("records changed while the question is open: nothing is cleared", async page => {
   for (const button of ["#clearDemoWorkspace", "#demoPreviewReset"]) {
-    await page.goto(`${showcase}&demo-reset=1`);
+    await freshSample(page);
     await page.locator(button).waitFor({ state: "visible" });
     await page.evaluate(change => { window.appConfirm = async () => { LifeLedgerData.update(new Function("data", change)); return true; }; }, WRITE);
     const { logs } = await read(page);
@@ -72,8 +79,9 @@ both("records changed while the question is open: nothing is cleared", async pag
 
 both("Clear this device in Settings asks first behind the sample link too", async page => {
   await update(page, WRITE);
-  await page.evaluate(() => { window.asked = []; window.appConfirm = async text => { asked.push(text); return false; }; });
+  await page.evaluate(() => { localStorage.setItem("life-ledger-device-profile", '{"name":"Example"}'); window.asked = []; window.appConfirm = async text => { asked.push(text); return false; }; });
   await page.locator("#settingsButton").click();
+  assert.match(await page.locator("#settingsClearHelp").textContent(), /^Removes the sample data .*; name and picture, .* stay$/);
   await page.locator("#settingsClearLocal").click();
   await page.waitForTimeout(300);
   assert.equal((await read(page)).mine, "My own example");
@@ -82,6 +90,7 @@ both("Clear this device in Settings asks first behind the sample link too", asyn
   await Promise.all([page.waitForEvent("load"), page.locator("#settingsClearLocal").click()]);
   await page.waitForFunction(() => window.LifeLedgerData?.read());
   assert.deepEqual(await read(page), { active: false, logs: 0, mine: undefined });
+  assert.equal(await page.evaluate(() => localStorage.getItem("life-ledger-device-profile")), '{"name":"Example"}');
 });
 
 both("a synced workspace is never cleared, with either cloud provider", async page => {

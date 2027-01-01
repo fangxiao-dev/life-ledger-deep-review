@@ -4,6 +4,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { importedPayload } from "../core/backup.js";
 import { draftStorage, earlierRecords, readUndoCopy, restoredRecords, undoneRecords } from "../core/restore.js";
+import { RESTORE_SAFETY_VERSION } from "../core/preferences.js";
+import { decodeSyncConflictRecord } from "../core/sync.js";
+import { snapshot, stamp, timeOf } from "../core/times.js";
 
 const plain = value => JSON.parse(JSON.stringify(value));
 const RECORD = "life-ledger-v1", NAME = "life-ledger-device-profile", CITY = "life-ledger-weather-city";
@@ -81,6 +84,15 @@ test("restoring a day, week or month merges it into the records", () => {
   const d = device({ ...OLD, profile: person("Example", 3) }, {}, cloud);
   d.restore(file(null, { scope: "month" }));
   assert.deepEqual([ids(d).sort(), d.records.logs, d.records.profile.name], [["new", "old"], { ...OLD.logs, ...NEW.logs }, "Example"]);
+});
+
+test("undo after a restore that added goals and reviews returns the records as they were", () => {
+  const texts = text => ({ reviews: { 2026: text }, weeklyOutputs: { "2026-W40": text }, weeklyGoals: { "2026-W40": [text] }, longTermGoals: [{ id: text }] });
+  const d = device({ ...OLD, ...texts("Here") });
+  d.restore(file(null, { scope: "month", data: { ...NEW, ...texts("File") } }));
+  assert.deepEqual([d.records.reviews, d.records.weeklyOutputs, d.records.weeklyGoals, d.records.longTermGoals], [{ 2026: "Here\n\nFile" }, { "2026-W40": "Here\n\nFile" }, { "2026-W40": ["Here", "File"] }, [{ id: "Here" }, { id: "File" }]]);
+  d.undoRestore();
+  assert.deepEqual([d.records.reviews, d.records.weeklyOutputs, d.records.weeklyGoals, d.records.longTermGoals], Object.values(texts("Here")));
 });
 
 test("plans and ledger: from the file, else the current ones, never those of the sample", () => {
@@ -197,10 +209,37 @@ test("undo from the bare copies of early versions: records only, name and settin
 
 test("an unusable undo copy is refused", () => {
   for (const text of ["{broken", "null", "[]", null,
-    JSON.stringify({ version: 1, savedAt: 1, state: OLD, preferences: { version: 1, values: { theme: "neon" } } }),
-    JSON.stringify({ version: 2, savedAt: 1, state: OLD, preferences: { version: 1, values: {} } }),
     JSON.stringify({ version: 1, savedAt: 1 }),
     JSON.stringify({ version: 1, savedAt: 1, state: { habits: "x", logs: {} } })]) assert.throws(() => readUndoCopy(text), text);
+});
+
+const unreadSettings = [
+  { version: 1, preferences: { version: 1, values: { theme: "neon" } } },
+  { version: 2, preferences: { version: 1, values: {} } },
+];
+
+test("settings of an undo copy that cannot be read are dropped, the records stay", () => {
+  for (const more of unreadSettings) {
+    const copy = readUndoCopy(JSON.stringify({ savedAt: 1, state: OLD, ...more }));
+    assert.deepEqual([copy.preferences, copy.savedAt, copy.data.logs], [undefined, 1, OLD.logs]);
+  }
+});
+
+for (const [edition, options] of [["local", {}], ["synced", cloud]]) test(`${edition} edition: undo without readable settings keeps a sensible name and photo`, () => {
+  const now = { "life-ledger-theme": "dark", [NAME]: JSON.stringify(person("Restored", 1000)) };
+  const undo = (before, current = person("Restored", 1000)) => {
+    const d = device({ ...NEW, meta: OLD.meta, ...(options.cloud && { profile: current }) }, { ...now, [NAME]: JSON.stringify(current) }, options);
+    d.now = 2000;
+    d.undo = JSON.stringify({ savedAt: 1000, state: { ...OLD, ...(before && { profile: before }) }, ...unreadSettings[0] });
+    d.undoRestore();
+    assert.deepEqual([ids(d), d.settings()["life-ledger-theme"]], [["old"], "dark"]);
+    return [d.name(), JSON.parse(d.settings()[NAME]).name];
+  };
+  // Only the synced edition keeps the name in the records too, so only it can bring the earlier one back.
+  const back = options.cloud ? "Before" : "Restored";
+  assert.deepEqual(undo(person("Before", 3)), [back, back]);
+  assert.deepEqual(undo(), ["Restored", "Restored"], "no earlier name is known: this one stays");
+  assert.deepEqual(undo(person("Before", 3), person("Changed afterwards", 1500)), ["Changed afterwards", "Changed afterwards"]);
 });
 
 test("what undo replaces is kept among the five newest", () => {
@@ -237,4 +276,138 @@ test("settings are only noted down until they are written, and can be put back",
   assert.deepEqual(d.settings(), { a: "3", c: "4" });
   draft.putBack();
   assert.deepEqual(d.settings(), { a: "1", b: "2" });
+});
+
+// When each record last changed (core/times.js), through the same three ways.
+const D = "2026-09-01", NOTE = ["logs", "2026-09", "-01", "note"], MOOD = ["logs", "2026-09", "-01", "mood"];
+const TICK = ["done", "walk", "2026-09", "-01"], RUN = ["habits", "run"], WALL = ["wallMedia"];
+const habit = id => ({ id, name: id, versions: [] });
+// `records` after a change the user made at minute `minute`.
+const written = (records, minute, change) => {
+  const out = plain(records), before = snapshot(out);
+  change(out);
+  stamp(out, before, minute);
+  return out;
+};
+const day = (note, completed = []) => ({ completed, note, moodReason: "" });
+// Records on a device: everything written at minute 100, and the habit "run" deleted at 110.
+const timed = () => written(written({ habits: [], logs: {}, meta: {} }, 100, s => {
+  s.habits = [habit("walk"), habit("run")];
+  s.logs = { [D]: { ...day("same", ["walk"]), mood: "calm" }, "2026-09-02": day("untouched") };
+  s.reviews = { 2026: "mine" };
+  s.ledger = { accounts: [{ id: "a", name: "Cash" }], transactions: [] };
+  s.wallMedia = { wall2: [{ id: "one", x: 1 }] };
+}), 110, s => { s.habits = [habit("walk")]; });
+// A file whose records say when they were written.
+const timedFile = (data, minute, more) =>
+  [file(null, { schemaVersion: 5, data: { ...data, times: written({ habits: [], logs: {} }, minute, s => Object.assign(s, plain(data))).times }, ...more })];
+
+test("a complete restore keeps the times that fit, and its undo returns every time as it was", () => {
+  const here = timed(), d = device(here);
+  d.restore(...timedFile({ habits: [habit("walk")], logs: { [D]: day("same", ["walk"]) }, reviews: { 2026: "file" } }, 200));
+  assert.equal(timeOf(d.records, NOTE), 200, "the same text was written later in the file");
+  assert.equal(timeOf(d.records, TICK), 200);
+  assert.equal(timeOf(d.records, RUN), 110, "deleted here, not in the file: it was deleted then");
+  assert.equal(timeOf(d.records, MOOD), undefined, "gone with the restore, and never stamped with now");
+  assert.equal(timeOf(d.records, ["ledger", "accounts", "a"]), 100, "stayed from this device");
+  d.undoRestore();
+  assert.deepEqual(d.records.times, here.times);
+});
+
+test("a deleted habit that a file brings back has no time from before", () => {
+  for (const scope of ["all", "day"]) {
+    const d = device(timed());
+    d.restore(file(null, { scope, data: { habits: [habit("walk"), habit("run")], logs: {} } }));
+    assert.deepEqual([ids(d), timeOf(d.records, RUN)], [["walk", "run"], undefined]);
+  }
+});
+
+test("restoring a day: a joined note is unknown, the others keep theirs, and twice is the same as once", () => {
+  const d = device(timed());
+  const [raw] = timedFile({ habits: [], logs: { [D]: day("other"), "2026-09-03": day("new") } }, 200, { scope: "day" });
+  d.restore(raw);
+  assert.equal(d.records.logs[D].note, "same\n\nother");
+  assert.deepEqual([NOTE, TICK, ["logs", "2026-09", "-02", "note"], ["logs", "2026-09", "-03", "note"], RUN].map(path => timeOf(d.records, path)),
+    [undefined, 100, 100, 200, 110]);
+  const once = plain(d.records);
+  d.undo = undefined;
+  d.restore(raw);
+  assert.deepEqual(d.records, once);
+});
+
+test("synced editions: what stays from this device keeps this device's time, also through undo", () => {
+  const here = timed(), d = device(here, {}, cloud);
+  d.restore(file());
+  assert.equal(timeOf(d.records, WALL), 100);
+  d.records = written(d.records, 300, s => { s.wallMedia.wall2[0].x = 2; });
+  d.undoRestore();
+  assert.deepEqual([d.records.wallMedia.wall2[0].x, timeOf(d.records, WALL), timeOf(d.records, NOTE)], [2, 300, 100]);
+  const sample = device(here, {}, cloud);
+  sample.restore(file(null, { scope: "day" }), { sampleShown: true, sampleEnds: true });
+  assert.equal(timeOf(sample.records, WALL), 100);
+});
+
+test("shared choices take the copy's time when they come from the copy, else this device's", () => {
+  const before = written(OLD, 100, s => { s.prefs = { [CITY]: city("Bremen") }; });
+  const time = d => timeOf(d.records, ["prefs"]);
+  const fromCopy = device(before, before.prefs, cloud), stayed = device(before, before.prefs, cloud);
+  fromCopy.restore(file({ weatherCity: JSON.parse(city("Lisbon")) }));
+  assert.deepEqual(fromCopy.records.prefs, { [CITY]: city("Lisbon") });
+  assert.equal(time(fromCopy), undefined);
+  fromCopy.records = written(fromCopy.records, 300, s => { s.prefs = { [CITY]: city("Porto") }; });
+  fromCopy.undoRestore();
+  assert.equal(time(fromCopy), 100);
+  stayed.restore(file());
+  stayed.records = written(stayed.records, 300, s => { s.prefs = { [CITY]: city("Porto") }; });
+  stayed.undo = JSON.stringify({ ...JSON.parse(stayed.undo), preferences: "unreadable" });
+  stayed.undoRestore();
+  assert.deepEqual([stayed.records.prefs, time(stayed)], [{ [CITY]: city("Porto") }, 300]);
+});
+
+test("undo copies of earlier versions still work, and their times are unknown", () => {
+  assert.equal(RESTORE_SAFETY_VERSION, 1, "a higher number would make every copy on a device unreadable, and it is removed then");
+  const state = '{"habits":[{"id":"walk","versions":[]}],"logs":{"2026-09-01":{"completed":["walk"],"note":"before"}},"meta":{"updatedAt":5}}';
+  const copies = {
+    "2.3.10": `{"version":1,"savedAt":500,"state":${state},"preferences":{"version":1,"values":{"theme":"dark"}}}`,
+    "bare records": state,
+    "without settings": `{"version":1,"state":${state}}`,
+  };
+  for (const [name, copy] of Object.entries(copies)) {
+    const d = device(timed(), {}, cloud);
+    d.undo = copy;
+    d.undoRestore();
+    assert.deepEqual([d.records.logs, timeOf(d.records, NOTE), timeOf(d.records, TICK)], [JSON.parse(state).logs, undefined, undefined], name);
+  }
+  const conflict = { version: 1, detectedAt: 5, provider: "cloudflare", baseRevision: 1, remoteRevision: 2,
+    backup: { format: "life-ledger-backup", schemaVersion: 4, scope: "all", data: JSON.parse(state) } };
+  const { backup } = decodeSyncConflictRecord(conflict, { backupFormat: "life-ledger-backup", backupSchemaVersion: 5 });
+  const d = device(timed());
+  d.restore(backup);
+  assert.deepEqual([d.records.logs, timeOf(d.records, NOTE)], [JSON.parse(state).logs, undefined]);
+});
+
+test("broken times in an undo copy leave it usable", () => {
+  for (const times of ["garbage", 7, null, [1], { logs: 7, done: null, habits: "x", wallMedia: {}, prefs: [] }]) {
+    const d = device(OLD, {}, cloud);
+    d.undo = JSON.stringify({ version: 1, savedAt: 500, state: { ...timed(), times }, preferences: { version: 1, values: {} } });
+    d.undoRestore();
+    assert.deepEqual([d.records.logs[D].note, timeOf(d.records, NOTE)], ["same", undefined], JSON.stringify(times));
+    d.records = written(d.records, 300, s => { s.logs[D].note = "next"; });
+    assert.equal(timeOf(d.records, NOTE), 300);
+  }
+});
+
+test("times that cannot be worked out never stop a restore", t => {
+  const warn = t.mock.method(console, "warn", () => {});
+  // Only a file can put such an id into the records.
+  const broken = timed();
+  broken.ledger.accounts[0].id = { toString: 0 };
+  for (const scope of ["all", "day"]) {
+    const d = device(broken);
+    d.restore(file(null, { scope }));
+    assert.equal(d.records.logs["2026-10-01"].note, "new");
+    d.undoRestore();
+    assert.equal(d.records.logs[D].note, "same");
+  }
+  assert.ok(warn.mock.callCount() > 0);
 });
