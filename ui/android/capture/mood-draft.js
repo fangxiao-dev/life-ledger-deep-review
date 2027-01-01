@@ -8,6 +8,7 @@ const TEXTS = ["reason", "note"];
 // The reason is saved trimmed, as the Today page's dialog does (ui/views/DailyToolCard.jsx).
 const clean = (key, text) => (key === "reason" ? text.trim() : text);
 const any = object => Object.keys(object).length > 0;
+const nextDay = day => new Date(Date.parse(`${day}T00:00:00Z`) + 86400_000).toISOString().slice(0, 10);
 
 function recordOf(data, day) {
   const log = logOn(data, day);
@@ -55,7 +56,8 @@ export function compare(row, data, day) {
  * date only when the user picked one (null: "use today"), seen (the stored texts the user agreed to replace).
  */
 export function moodRules({ data, today, commit }) {
-  const dayOf = row => (row.date > today() ? today() : row.date);
+  // A day ahead is a time zone gone west, and the draft keeps its day; any further and the clock was wrong: today.
+  const dayOf = row => (row.date > nextDay(today()) ? today() : row.date);
   // Rows a date change just made, for the "taps are now that day's" notice: never stored.
   const swapped = new WeakSet();
 
@@ -138,6 +140,31 @@ export function moodRules({ data, today, commit }) {
     return next;
   };
 
+  // Once a row is read, a tap that gave way or that the record already says is gone for good: left in the row, it
+  // would come back when the day is set back to what it first was. Words stay.
+  const prune = row => {
+    const { record, stale } = compare(row, data(), dayOf(row));
+    const values = { ...row.values }, seen = { ...row.seen };
+    let dropped = false;
+    if ("mood" in values && (stale.mood || values.mood === record.mood)) {
+      delete values.mood;
+      delete seen.mood;
+      dropped = true;
+    }
+    const ticks = { ...values.habits }, seenTicks = { ...seen.habits };
+    for (const [id, done] of Object.entries(ticks)) {
+      if (!stale.habits.includes(id) && done !== record.completed.includes(id)) continue;
+      delete ticks[id];
+      delete seenTicks[id];
+      dropped = true;
+    }
+    if (!dropped) return row;
+    delete values.habits;
+    delete seen.habits;
+    if (any(ticks)) { values.habits = ticks; seen.habits = seenTicks; }
+    return { date: row.date, values, seen };
+  };
+
   // Something left to write or to ask about, a photo, or a date picked by hand.
   const holds = row => {
     const { write, habits, conflict } = compare(row, data(), dayOf(row));
@@ -151,6 +178,7 @@ export function moodRules({ data, today, commit }) {
     view,
     change,
     holds,
+    prune,
     // Asked when a row is read, so the notice of a date change does not outlive the panel.
     done: row => { swapped.delete(row); return !holds(row); },
     commit: row => commit(row, dayOf(row)),

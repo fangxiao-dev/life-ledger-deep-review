@@ -6,6 +6,7 @@ import "../core/ledger-core.js";
 import { logOn } from "../core/model.js";
 import { moodRules } from "../ui/android/capture/mood-draft.js";
 import { saveDay } from "../ui/android/capture/mood-submit.js";
+import { createDraftSession } from "../ui/android/draft-session.js";
 
 const TODAY = "2026-12-31";
 const OTHER = "2026-12-30";
@@ -230,14 +231,74 @@ test("a habit that is not on that day is left out", async () => {
   assert.equal(world.holds(), false);
 });
 
-test("the clock set back behind the draft: today, taps stay behind, words go on", () => {
+test("a time zone gone west by a day: the draft keeps its day, on screen and in the record", async () => {
+  const world = panel();
+  world.type({ mood: "很好", note: "条目", completed: ["h1"] });
+  world.today = OTHER;
+  const view = world.view();
+  assert.deepEqual([view.date, view.mood, view.note, view.completed], [TODAY, "很好", "条目", ["h1"]]);
+  assert.deepEqual(await world.save(), { ok: true });
+  assert.deepEqual(world.data.logs, { [TODAY]: day({ mood: "很好", note: "条目", completed: ["h1"] }) });
+});
+
+test("the clock set back further than a day: today, taps stay behind, words go on", () => {
   const world = panel();
   world.type({ mood: "很好", note: "条目" });
-  world.today = OTHER;
-  assert.deepEqual([world.view().date, world.view().mood, world.view().note], [OTHER, "", "条目"]);
+  world.today = "2026-12-29";
+  assert.deepEqual([world.view().date, world.view().mood, world.view().note], ["2026-12-29", "", "条目"]);
   world.type({ mood: "平静" });
-  assert.deepEqual([world.row.date, world.view().mood], [OTHER, "平静"]);
+  assert.deepEqual([world.row.date, world.view().mood], ["2026-12-29", "平静"]);
 });
+
+// The real session over a storage that outlives it: boot() again is an app that kept only what was stored.
+function app(logs) {
+  const world = panel(logs);
+  let disk;
+  const store = {
+    read: async () => structuredClone(disk),
+    put: async (form, row) => { disk = structuredClone(row); return true; },
+    remove: async () => { disk = undefined; return true; },
+  };
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  let session;
+  world.boot = () => {
+    session = createDraftSession({ form: "capture", rules: world.rules, store, on: { writeFailed: assert.fail, failed() {}, saved() {} } });
+  };
+  world.open = async () => { session.open(); await settle(); return world.rules.view(session.getState().row); };
+  world.change = async patch => { session.change(patch); await settle(); };
+  world.close = () => session.close();
+  world.submit = async () => { await session.save(); await settle(); };
+  world.stored = () => disk;
+  world.boot();
+  return world;
+}
+
+// The panel picks and writes; the Today page changes the same item, the panel is only looked at, and the Today page
+// changes it back.
+for (const [name, start, patch, changed, back] of [
+  ["a mood that gave way", { mood: "平静" }, { mood: "很好" }, { mood: "低落" }, { mood: "平静" }],
+  ["a mood made the same elsewhere", { mood: "平静" }, { mood: "很好" }, { mood: "很好" }, { mood: "平静" }],
+  ["a habit ticked in both", { completed: [] }, { completed: ["h1"] }, { completed: ["h1"] }, { completed: [] }],
+  ["a habit unticked in both", { completed: ["h1"] }, { completed: [] }, { completed: [] }, { completed: ["h1"] }],
+]) {
+  test(`${name} does not come back once the panel was opened: the Today page's last choice stays`, async () => {
+    const world = app({ [TODAY]: day(start) });
+    await world.open();
+    await world.change(patch);
+    await world.change({ note: "散步" });
+    world.close();
+    world.write(TODAY, changed);
+    await world.open();
+    world.close();
+    assert.deepEqual(world.stored().values, { note: "散步" }, "dropped in storage too, the words kept");
+    world.boot(); // only the storage is left
+    world.write(TODAY, back);
+    await world.open();
+    await world.submit();
+    assert.deepEqual(world.data.logs[TODAY], day({ ...back, note: "散步" }));
+    assert.equal(world.stored(), undefined);
+  });
+}
 
 // The old writes, copied from the Today page: setMood and toggleHabit (ui/today-actions.js), the reason dialog and the
 // day note (ui/views/DailyToolCard.jsx). Each reads logOn(), the getLog() of the page, and writes the whole day back.

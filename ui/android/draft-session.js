@@ -2,6 +2,7 @@
 // state the form is in. One row per form. No UI and no field names; the form's rules say the rest:
 //   fresh(day) -> row            valid(row)            view(row) -> what the form shows
 //   change(row, patch) -> row    holds(row): worth keeping        done(row): its record is saved (may answer later)
+//   prune(row) -> row (optional): a row just read without what it must never bring back; the same object if nothing
 //   commit(row) -> {ok} | {ok: false, error}           error "save": the disk did not take the record
 // closed -> reading -> editing -> saving -> closed. reading -> unread when the row cannot be had: the user retries, or
 // goes on without a draft ("direct"), which leaves the stored row alone and is gone when the panel is closed.
@@ -55,8 +56,9 @@ export function createDraftSession({ form, rules, store, on, timers = globalThis
         void store.remove(form);
         row = null;
       }
-      set({ phase: "editing", row: row || rules.fresh(day), restored: row !== null });
-      if (held) persist(now.row); // once more
+      const kept = row && rules.prune ? rules.prune(row) : row;
+      set({ phase: "editing", row: kept || rules.fresh(day), restored: kept !== null });
+      if (held || kept !== row) persist(now.row); // once more, or without what was pruned
     }).catch(error => {
       console.error("Life Ledger: the draft was not read", error);
       giveUp();

@@ -81,6 +81,7 @@ function elsewhere(world, write) {
   const log = world.logs[date] || {};
   world.logs = { ...world.logs, [date]: { completed: [], mood: "", moodReason: "", note: "", ...log, ...write(log, `e${world.count += 1}`) } };
   const now = recordOn(world, date);
+  world.previous = { ...world.previous, [date]: log };
   for (const key of Object.keys(now)) if (now[key] !== was[key]) world.changedSince.add(`${date} ${key}`);
   if (!watching || state.direct) {
     world.unsure = true;
@@ -90,6 +91,30 @@ function elsewhere(world, write) {
   if (now.mood !== was.mood) assert.equal(after.mood, now.mood, "the pick made later wins");
   for (const key of TEXTS) if (before[key] !== was[key]) assert.equal(after[key], before[key], `typed words stay (${key})`);
   world.want = mood.draft(world, after) ? mood.content(after) : null;
+}
+
+// The other place sets a day back to what it was before. Only with the panel closed: it covers the other pages.
+function elsewhereBack(world) {
+  const [date, log] = Object.entries(world.previous)[0];
+  const was = recordOn(world, date);
+  world.logs = { ...world.logs, [date]: log };
+  delete world.previous[date];
+  const now = recordOn(world, date);
+  for (const key of Object.keys(now)) if (now[key] !== was[key]) world.changedSince.add(`${date} ${key}`);
+  world.unsure = true;
+}
+
+// A mood or tick an opening showed as the record has it stays the record's until it is tapped again.
+const TAPS = ["mood", "ticked"];
+function checkSettled(world, opened) {
+  if (!isEditing(world) || world.session.getState().direct) return;
+  const view = world.rules.view(world.session.getState().row);
+  const shown = fieldsOf(view), record = recordOn(world, view.date);
+  for (const key of TAPS) {
+    const item = `${view.date} ${key}`;
+    if (world.settled.has(item)) assert.equal(shown[key], record[key], `a tap that was dropped does not come back (${key})`);
+    else if (opened && shown[key] === record[key]) world.settled.add(item);
+  }
 }
 
 // Every field is as it was on screen; one written elsewhere since the press keeps what was written there.
@@ -131,6 +156,12 @@ const mood = {
   },
   elsewhereTap: world => elsewhere(world, (log, value) => ({ mood: value, completed: ["h1"] })),
   elsewhereText: world => elsewhere(world, (log, value) => ({ note: value, moodReason: value })),
+  elsewhereBack,
+  tapped(world, patch, date) {
+    if ("mood" in patch) world.settled.delete(`${date} mood`);
+    if ("completed" in patch) world.settled.delete(`${date} ticked`);
+  },
+  checkSettled,
   draft: (world, view) => world.picked || differs(world, view),
   content: view => [view.mood, view.reason, view.note, view.completed.includes("h1"), view.date],
   empty: (view, world) => !differs(world, view), // nothing left over: the day's record, whatever it is
@@ -175,6 +206,7 @@ const mood = {
 function makeWorld(form) {
   const world = {
     today: DAY, count: 0, picked: false, ledger: BOOK, logs: {}, disk: undefined, changedSince: new Set(), saw: new Set(),
+    settled: new Set(), previous: {},
     io: [], commit: null, timers: [], clock: 0, toasts: [], panel: false, stalled: false, checks: [],
     typing: false, mustTell: 0, // writes of typed input that failed or stayed unanswered: the user hears of each
     // The content the next opening must show; unsure: the app was killed with it not yet stored, or an accepted case.
@@ -265,6 +297,7 @@ const input = name => ({
     world.session.change(patch);
     world.typing = false;
     const after = world.session.getState();
+    if (!view.locked) form.tapped?.(world, patch, world.rules.view(after.row).date);
     if (view.locked) {
       assert.equal(after, before, "nothing is taken while the form is disabled");
       assert.equal(world.io.length, sent);
@@ -329,6 +362,10 @@ const ACTIONS = {
   },
   elsewhereTap: { when: (world, form) => Boolean(form.elsewhereTap), run: (world, form) => form.elsewhereTap(world) },
   elsewhereText: { when: (world, form) => Boolean(form.elsewhereText), run: (world, form) => form.elsewhereText(world) },
+  elsewhereBack: {
+    when: (world, form) => Boolean(form.elsewhereBack) && !world.panel && !world.commit && Object.keys(world.previous).length > 0,
+    run: (world, form) => form.elsewhereBack(world),
+  },
   save: {
     when: visible,
     run(world, form) {
@@ -360,6 +397,8 @@ const ACTIONS = {
       // Only what is stored outlives it.
       const row = world.disk && world.rules.holds(world.disk) && !form.booked(world, world.disk) ? world.disk : null;
       if (JSON.stringify(row && form.content(world.rules.view(row))) !== JSON.stringify(world.want)) world.unsure = true;
+      // A dropped tap whose write never got to the storage is still there.
+      if (world.io.some(item => item.kind !== "read") || world.toasts.includes("write")) world.settled.clear();
       world.io = [];
       world.checks = [];
       world.timers = [];
@@ -402,8 +441,10 @@ async function step(world, form, name) {
     assert.notEqual(state.phase, "reading", "a read that does not answer is given up");
     if (state.phase === "saving") assert.equal(view.saving, "slow");
   }
+  const opened = state.phase === "editing" && (before.phase === "reading" || ["open", "openPast", "retry"].includes(name));
+  form.checkSettled?.(world, opened);
   // What only memory has is there at once, within the step that opens.
-  if (state.phase === "editing" && (before.phase === "reading" || ["open", "openPast", "retry"].includes(name))) {
+  if (opened) {
     const shown = world.rules.view(state.row);
     world.picked = Boolean(state.restored) && "date" in state.row.values;
     if (state.restored) assert.ok(!form.booked(world, state.row), "a booked draft does not come back");
@@ -477,6 +518,7 @@ function fingerprint(world) {
     // is read only while that write is under way.
     [...world.saw].map(item => JSON.parse(item)).filter(([date, key, text]) => world.logs[date]?.[key === "reason" ? "moodReason" : key] === text),
     world.commit && [...world.changedSince].map(item => item.split(" ")),
+    [...world.settled].sort(),
     world.ledger.transactions.map(entry => [entry.id, String(Math.abs(entry.amountMinor) / 100), entry.date]),
     newest(world.io, item => [item.kind]), world.io.map(item => [item.typed, Boolean(item.told), Math.min(world.clock - item.at, SLOW_WRITE_MS)]),
     newest(world.timers, timer => [timer.at - world.clock]), world.checks.length, world.commit && [world.commit.ran, world.commit.landed],
@@ -497,7 +539,8 @@ async function exhaust(form, depth) {
     const longer = [];
     for (const { names, next } of level) {
       for (const name of next) {
-        if (name === "note") continue;
+        // Going back takes a draft opened twice, more than five steps: the paths and the random sequences do it.
+        if (name === "note" || name === "elsewhereBack") continue;
         const sequence = { names: [...names, name] };
         let fresh = false;
         const error = await fails(form, sequence.names, (following, world) => {
@@ -585,6 +628,9 @@ const DAY_PATHS = [
   "open ok write save elsewhereText land answer confirm save land answer open ok", // refused, agreed to, saved
   "open ok tick elsewhereTap save open ok", // the same already: nothing is sent
   "open ok tick elsewhereTap tick save land answer open ok", // and ticked off again afterwards
+  // Opened and only looked at, then the other place goes back to what it had.
+  "open ok type write close ok elsewhereTap open ok close ok elsewhereBack open ok save land answer open ok",
+  "open ok tick write close ok elsewhereTap open ok close ok elsewhereBack kill open ok save land answer open ok",
 ];
 
 for (const form of [money, mood]) {
