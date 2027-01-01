@@ -9,7 +9,7 @@ test("the list has the four screens, each with a way in, a ready mark and an app
   for (const screen of androidMatrixScreens) {
     for (const key of ["ready", "root", "primary", "design"]) assert.ok(screen[key], `${screen.id} ${key}`);
     assert.ok(Array.isArray(screen.open) && Array.isArray(screen.ellipsis), screen.id);
-    for (const item of screen.ellipsis) assert.ok(item.selector && item.reason, `${screen.id}: an ellipsis without a reason`);
+    for (const item of [...screen.ellipsis, ...screen.rows]) assert.ok(item.selector && item.reason, `${screen.id}: an exception without a reason`);
     for (const lang of ["zh", "en", "de"]) assert.ok(screen.title(lang), `${screen.id} ${lang}`);
     for (const file of [`screens-png/${screen.design}.png`, `screens-html/${screen.design}.html`]) {
       assert.ok(existsSync(new URL(`../docs/android-design/${file}`, import.meta.url)), file);
@@ -66,6 +66,11 @@ test("text: cut by a parent, off the screen or under a bar is reported; scrolled
   assert.equal(problems({ top: 590, bottom: 620 }, [frame("scroll")]), "");
   assert.equal(problems({ top: 900, bottom: 920 }, [frame("scroll")]), "");
   assert.match(problems({ right: 370 }, [{ ...frame("scroll"), x: "scroll" }]), /cut by its parent/);
+  // A registered row that can be pushed: what is off its edge is not cut, what shows of it still has to be on the screen.
+  const row = { ...frame("scroll"), x: "row", y: "scroll" };
+  assert.equal(problems({ left: 340, right: 420 }, [row]), "");
+  assert.match(problems({ left: 340, right: 420 }, [{ ...row, right: 400 }]), /leaves the screen/);
+  assert.match(problems({ left: 340, right: 420 }, [row, { ...frame("hidden"), right: 350 }]), /cut by its parent/);
   assert.equal(textProblems([{ ...textBox({ right: 370 }, [frame("scroll")]), ellipsis: true }], view, safe).length, 0);
   assert.match(textProblems([textBox()], view, {}).join(), /not read/);
 });

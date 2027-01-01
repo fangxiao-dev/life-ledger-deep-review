@@ -18,5 +18,33 @@
       { "difference":"Spacing around separators and between Chinese and digits, and small glyph shapes, differ from the PNG", "status":"accepted", "reason":"Where glyphs differ the HTML is authoritative (owner answer of 2026-12-29)" },
       { "difference":"The round back button is 48 px, not 44", "status":"accepted", "reason":"Touch targets are at least 48x48 (spec 3.6)" }
     ]
+  },
+  "04": {
+    "reviewed": true,
+    "differences": [
+      { "difference":"The picture shows a filled form, the check an empty one: no mood, habit, note or photo, and the save button is off", "status":"accepted", "reason":"Nothing to save yet, so the button is off (spec 3.4); made-up habits instead of the designed ones" },
+      { "difference":"The date capsule has no clock icon", "status":"accepted", "reason":"Settled with the preview of this screen that was approved on 2026-12-31" },
+      { "difference":"Icons of habits not done yet are grey, not amber or blue", "status":"accepted", "reason":"Settled with the preview of this screen that was approved on 2026-12-31" },
+      { "difference":"Once a mood is picked, a row offers to add a reason", "status":"accepted", "reason":"Settled with the preview of this screen that was approved on 2026-12-31" },
+      { "difference":"The date capsule, habits and photo button are 48 px high", "status":"accepted", "reason":"Touch targets are at least 48x48 (spec 3.6)" },
+      { "difference":"Behind the sheet is the current Today page with the settings button, not the designed page", "status":"accepted", "reason":"The old pages stay until they are rebuilt; the page behind shrinks and rounds off as designed" },
+      { "difference":"Status bar contents, and the sheet starts lower", "status":"accepted", "reason":"The real status bar and its real inset (spec 3.7)" },
+      { "difference":"Spacing around separators and between Chinese and digits, and small glyph shapes, differ from the PNG", "status":"accepted", "reason":"Where glyphs differ the HTML is authoritative (owner answer of 2026-12-29)" }
+    ]
+  },
+  "06": {
+    "reviewed": true,
+    "differences": [
+      { "difference":"The picture shows a filled form, the check an empty one: amount 0, no sum, no category picked", "status":"accepted", "reason":"An entry starts empty" },
+      { "difference":"The three sections (mood, entry, focus) are on top", "status":"accepted", "reason":"Spec 3.4: the sheet has three sections" },
+      { "difference":"The date capsule has no calendar icon", "status":"accepted", "reason":"Settled with the preview of this screen that was approved on 2026-12-31" },
+      { "difference":"The line under the keys about sums and the decimal point is missing", "status":"accepted", "reason":"Settled with the preview of this screen that was approved on 2026-12-31" },
+      { "difference":"Keys are lower than designed", "status":"accepted", "reason":"The row of sections and the 48 px capsules take the height; the keys keep at least 48 px (spec 3.6)" },
+      { "difference":"Capsules are 48 px high", "status":"accepted", "reason":"Touch targets are at least 48x48 (spec 3.6)" },
+      { "difference":"Category names are those of the app (groceries, housing, medical)", "status":"accepted", "reason":"The names of the ledger's own categories" },
+      { "difference":"Behind the sheet is the current Today page with the settings button, not the designed page", "status":"accepted", "reason":"The old pages stay until they are rebuilt; the page behind shrinks and rounds off as designed" },
+      { "difference":"Status bar contents, and the sheet starts lower", "status":"accepted", "reason":"The real status bar and its real inset (spec 3.7)" },
+      { "difference":"Spacing around separators and between Chinese and digits, and small glyph shapes, differ from the PNG", "status":"accepted", "reason":"Where glyphs differ the HTML is authoritative (owner answer of 2026-12-29)" }
+    ]
   }
 }

@@ -29,25 +29,25 @@ export const KILL_CHECKS = ["killed", "state"];
 
 // The screens. `group` says which records the app holds: "welcome" none, "app" an existing user. `ready` marks the
 // screen, `title` is a text it shows in that language, `ellipsis` lists the places where cut-off text is intended
-// ({selector, reason}). `open` goes there from a fresh start of the group. `dirty` types what must survive a kill,
+// ({selector, reason}), `rows` the ones meant to be pushed sideways (same form). `open` goes there from a fresh start of the group. `dirty` types what must survive a kill,
 // and `kept` reads it back. 04 and 06 are driven by the selectors of TKT-31 and TKT-06.
 export const androidMatrixScreens = [
   {
     id: "01", name: "welcome", group: "welcome", design: "01-onboarding-1", ready: "main.welcome .welcome-features", root: "main.welcome",
-    primary: ".welcome-foot .welcome-primary", title: lang => welcomeText[lang].introTitle, ellipsis: [],
+    primary: ".welcome-foot .welcome-primary", title: lang => welcomeText[lang].introTitle, ellipsis: [], rows: [],
     open: [],
     // Contract: nothing was chosen, so a killed app starts on welcome screen 1 again and has written no record.
     afterKill: "01",
   },
   {
     id: "02", name: "start", group: "welcome", design: "02-onboarding-2", ready: "main.welcome .welcome-promises", root: "main.welcome",
-    primary: ".welcome-foot .welcome-primary", title: lang => welcomeText[lang].startTitle, ellipsis: [],
+    primary: ".welcome-foot .welcome-primary", title: lang => welcomeText[lang].startTitle, ellipsis: [], rows: [],
     open: [{ click: ".welcome-foot .welcome-primary" }],
     afterKill: "01",
   },
   {
     id: "04", name: "mood", group: "app", design: "04-capture-sheet", ready: ".ll-mood", root: "[role=dialog]:has(.ll-mood)",
-    primary: ".ll-mood-submit", title: lang => ({ zh: "快速记录", en: "Quick capture", de: "Schnell erfassen" })[lang], ellipsis: [],
+    primary: ".ll-mood-submit", title: lang => ({ zh: "快速记录", en: "Quick capture", de: "Schnell erfassen" })[lang], ellipsis: [], rows: [],
     open: [{ click: ".ll-android-nav .kit-add" }, { segment: ["心情与习惯", "Mood & habits", "Stimmung"], unless: ".ll-mood" }],
     dirty: { click: ".ll-mood-card[data-tone=good]" },
     kept: `document.querySelector(".ll-mood-card[data-tone=good]")?.getAttribute("aria-pressed") === "true"`,
@@ -55,6 +55,7 @@ export const androidMatrixScreens = [
   {
     id: "06", name: "money", group: "app", design: "06-money-keypad", ready: ".ll-money", root: "[role=dialog]:has(.ll-money)",
     primary: ".ll-keypad .kit-key-confirm", title: lang => ({ zh: "记一笔 €", en: "Entry €", de: "Buchung €" })[lang], ellipsis: [],
+    rows: [{ selector: ".ll-money-chips", reason: "the usual categories run off the edge in the approved screen 06 too; all of them are in the picker" }],
     open: [{ click: ".ll-android-nav .kit-add" }, { segment: ["记一笔 €", "Entry €", "Buchung €"], unless: ".ll-money" }],
     dirty: { key: "7" },
     kept: `/7/.test(document.querySelector(".ll-money-stage")?.textContent || "")`,
@@ -95,7 +96,8 @@ const SLACK = 1.5; // CSS pixels: font boxes are a little taller than their line
 const number = Number.isFinite;
 
 // Text that is cut by a parent, leaves the screen or lies under a system bar. What scrolls up and down cuts nothing
-// for good, so such text is only looked at where it shows. No screen scrolls sideways: there, any cut counts.
+// for good, so such text is only looked at where it shows. Sideways any cut counts, except in a registered row that
+// really can be pushed ("row").
 export function textProblems(boxes, view, safe) {
   if (!boxes?.length) return ["no text was read"];
   if (![view?.width, view?.height, safe?.top, safe?.bottom].every(number)) return ["the screen or the bars were not read"];
@@ -107,7 +109,7 @@ export function textProblems(boxes, view, safe) {
       for (const clip of box.clips) {
         for (const [mode, low, high] of [[clip.x, "left", "right"], [clip.y, "top", "bottom"]]) {
           if (!mode) continue;
-          if ((mode === "hidden" || low === "left") && !box.ellipsis && (r[low] < clip[low] - SLACK || r[high] > clip[high] + SLACK)) out.add(`${name} is cut by its parent`);
+          if (mode !== "row" && (mode === "hidden" || low === "left") && !box.ellipsis && (r[low] < clip[low] - SLACK || r[high] > clip[high] + SLACK)) out.add(`${name} is cut by its parent`);
           r[low] = Math.max(r[low], clip[low]);
           r[high] = Math.min(r[high], clip[high]);
         }
@@ -180,7 +182,7 @@ export function summarize(results, screens, conds) {
 // ---- the page side
 
 // Runs in the page: everything judgeReading() needs, from the screen's root element down.
-export function collect({ rootSelector, readySelector, primarySelector, ellipsis, inject }) {
+export function collect({ rootSelector, readySelector, primarySelector, ellipsis, rows, inject }) {
   const top = document.querySelector(rootSelector);
   if (!top || !document.querySelector(readySelector)) return { ready: false };
   if (inject && !document.querySelector("#llInject")) {
@@ -199,12 +201,13 @@ export function collect({ rootSelector, readySelector, primarySelector, ellipsis
     }
     return !shown(element);
   };
+  const isRow = element => rows.some(item => element.matches(item.selector)) && ["auto", "scroll"].includes(getComputedStyle(element).overflowX);
   const clips = element => {
     const out = [];
     for (let at = element; at && at !== document.documentElement; at = at.parentElement) {
       const style = getComputedStyle(at);
       const mode = value => (value === "auto" || value === "scroll" ? "scroll" : value === "visible" ? "" : "hidden");
-      if (mode(style.overflowX) || mode(style.overflowY)) out.push({ ...box(at), x: mode(style.overflowX), y: mode(style.overflowY) });
+      if (mode(style.overflowX) || mode(style.overflowY)) out.push({ ...box(at), x: isRow(at) ? "row" : mode(style.overflowX), y: mode(style.overflowY) });
     }
     return out;
   };
@@ -229,7 +232,7 @@ export function collect({ rootSelector, readySelector, primarySelector, ellipsis
   let overflow = document.documentElement.scrollWidth - innerWidth;
   for (const element of elements) {
     const style = getComputedStyle(element);
-    if (style.overflowX === "auto" || style.overflowX === "scroll") overflow = Math.max(overflow, element.scrollWidth - element.clientWidth);
+    if (!isRow(element) && (style.overflowX === "auto" || style.overflowX === "scroll")) overflow = Math.max(overflow, element.scrollWidth - element.clientWidth);
     const r = box(element);
     for (const clip of clips(element.parentElement)) {
       if (!clip.x) continue;
@@ -431,7 +434,7 @@ async function run({ screens, filter, inject }) {
             throw error;
           }
           const reading = await js(`(${collect})(${JSON.stringify({ rootSelector: screen.root, readySelector: screen.ready,
-            primarySelector: screen.primary, ellipsis: screen.ellipsis, inject })})`);
+            primarySelector: screen.primary, ellipsis: screen.ellipsis, rows: screen.rows, inject })})`);
           const shot = join(OUT, "shots", `${id}.png`);
           rmSync(shot, { force: true });
           const png = adb("exec-out", "screencap", "-p");
