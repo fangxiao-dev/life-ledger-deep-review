@@ -283,7 +283,10 @@ var LifeLedgerCore = (() => {
         kind: "checking",
         icon: "wallet",
         color: "sage",
-        archived: false
+        archived: false,
+        // As normalize() would add them next time, which would then count as an edit of this account.
+        openingBalanceMinor: 0,
+        openingDate: ""
       });
       return ledger;
     }
@@ -5142,8 +5145,8 @@ var LifeLedgerCore = (() => {
     }
     return out;
   }
-  function stamp(state2, before, minute) {
-    const after = snapshot(state2);
+  function stamp(state2, before, minute, part) {
+    const after = part === void 0 ? snapshot(state2) : { parts: new Map(before.parts).set(part, JSON.stringify(state2[part])), days: before.days };
     if (minute === void 0) return after;
     const times = newTimes(before, after, state2.times, minute);
     if (times !== state2.times) {
@@ -5248,15 +5251,28 @@ var LifeLedgerCore = (() => {
   function tidy(part, change) {
     const was = state[part];
     change(state);
-    if (!sameData(was, state[part])) seen = stamp(state, seen, null);
+    if (sameData(was, state[part])) return;
+    try {
+      seen = stamp(state, seen, null, part);
+    } catch (error) {
+      console.warn("Life Ledger: change times were not noted", error);
+    }
   }
   var sameData = (a, b) => a === b || a !== null && b !== null && typeof a === "object" && typeof b === "object" && Object.keys(a).length === Object.keys(b).length && Object.keys(a).every((key) => sameData(a[key], b[key]));
   function writeLocal() {
     stateStorage.setItem(STORAGE_KEY, JSON.stringify(state));
   }
   function writeNoted(minute) {
-    seen = stamp(state, seen, minute);
-    stateStorage.setItem(STORAGE_KEY, joined(seen));
+    let text2;
+    try {
+      seen = stamp(state, seen, minute);
+      text2 = joined(seen);
+    } catch (error) {
+      console.warn("Life Ledger: change times were not noted", error);
+      text2 = JSON.stringify(state);
+      seen = snapshot(state);
+    }
+    stateStorage.setItem(STORAGE_KEY, text2);
   }
   function subscribe(listener) {
     listeners.add(listener);
@@ -5768,9 +5784,16 @@ var LifeLedgerCore = (() => {
     const { times, ...rest } = records;
     return rest;
   }
-  function withTimes(records, sources) {
-    const times = follow(records, sources);
-    return canonicalJson(times) === canonicalJson(records.times) ? records : { ...records, times };
+  function withTimes(records, sources, cloudCopy) {
+    let times = records.times;
+    try {
+      times = follow(records, sources);
+    } catch (error) {
+      console.warn("Life Ledger: change times were not followed", error);
+    }
+    const result = canonicalJson(times) === canonicalJson(records.times) ? records : { ...records, times };
+    const orderOnly = JSON.stringify(result) !== JSON.stringify(cloudCopy) && JSON.stringify(withoutTimes(result)) === JSON.stringify(withoutTimes(cloudCopy)) && canonicalJson(result.times) === canonicalJson(cloudCopy.times);
+    return orderOnly ? cloudCopy : result;
   }
   var SYNC_CONFLICT_STORAGE_KEY = "life-ledger-sync-conflict-v1";
   var SYNC_CONFLICT_RECORD_VERSION = 1;
@@ -5901,7 +5924,7 @@ var LifeLedgerCore = (() => {
     if (!syncIsObject(remote)) return local;
     const here = withoutTimes(local), there = withoutTimes(remote);
     const merged = mergeRecords(withoutTimes(base), here, there);
-    return withTimes(merged === here ? local : merged === there ? remote : merged, [local, remote]);
+    return withTimes(merged === here ? local : merged === there ? remote : merged, [local, remote], remote);
   }
   function mergeRecords(base, local, remote) {
     const [l, r] = [JSON.stringify(local), JSON.stringify(remote)];
@@ -6440,17 +6463,18 @@ var LifeLedgerCore = (() => {
           const latest = getState();
           const records = mergeSyncObject(withoutTimes(losingState), withoutTimes(latest), withoutTimes(adoptedPlan.adoptedState), "always");
           records.meta = { ...records.meta, updatedAt: Math.max(Number(latest.meta?.updatedAt) || 0, Number(adoptedPlan.adoptedState.meta?.updatedAt) || 0) };
-          replaceState(withTimes(records, [latest, adoptedPlan.adoptedState]));
+          const remoteText = JSON.stringify(adoptedPlan.remoteState);
+          replaceState(withTimes(records, [latest, adoptedPlan.adoptedState], adoptedPlan.remoteState));
           writeLocal();
           const persistenceError = await stateStorage.flush?.();
           if (persistenceError) throw persistenceError;
-          writeSyncBase(JSON.stringify(adoptedPlan.remoteState));
+          writeSyncBase(remoteText);
           revisionTracker.noteRemoteBody({ revision: adoptedPlan.remoteRevision });
           hooks.adoptRemote(conflictBody?.payload, { full: true });
           hooks.remoteApplied();
           authExpired = false;
           runtime.afterPushSuccess();
-          if (JSON.stringify(getState()) === JSON.stringify(adoptedPlan.remoteState)) {
+          if (JSON.stringify(getState()) === remoteText) {
             hooks.status("cloud", "save.cloudSaved");
             return true;
           }
@@ -6542,11 +6566,11 @@ var LifeLedgerCore = (() => {
       { base: readSyncBase(), localState: getState() }
     );
     if (pendingResolved) {
+      const remoteText = JSON.stringify(pendingResolved.remoteState);
       replaceState(pendingResolved.adoptedState);
       writeLocal();
       const persistenceError = await stateStorage.flush?.();
       if (persistenceError) throw persistenceError;
-      const remoteText = JSON.stringify(pendingResolved.remoteState);
       writeSyncBase(remoteText);
       if (JSON.stringify(getState()) !== remoteText) runtime.state.dirty = true;
       revisionTracker.noteRemoteBody({ revision: pendingResolved.remoteRevision });
