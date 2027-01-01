@@ -4827,7 +4827,7 @@ var LifeLedgerCore = (() => {
   var CLOUD_API = "./api/state";
   var CLOUD_PARTS = ["ledger", "insights"];
   var NAV_PAGES = ["today", "week", "longrange", "timeline", "insights", "ledger", "review"];
-  var cloneData = (value) => typeof structuredClone === "function" ? structuredClone(value) : JSON.parse(JSON.stringify(value));
+  var cloneData = (value) => typeof structuredClone === "function" ? structuredClone(value) : value === void 0 ? void 0 : JSON.parse(JSON.stringify(value));
   var createId = () => globalThis.crypto?.randomUUID?.() || `ledger-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 9)}`;
   var seedEffectiveDate = (() => {
     const date = /* @__PURE__ */ new Date();
@@ -8901,7 +8901,7 @@ var LifeLedgerCore = (() => {
     for (const id of pages) if (!order.includes(id)) order.push(id);
     return hosted ? order : order.filter((id) => id !== "insights");
   }
-  function phoneTabs(saved, order, defaults) {
+  function phoneTabs(saved, order, defaults = order) {
     return (saved.length ? order : defaults).filter((id) => order.includes(id)).slice(0, 4);
   }
   function move(order, id, step) {

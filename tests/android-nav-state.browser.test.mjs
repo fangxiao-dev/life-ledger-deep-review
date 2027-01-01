@@ -87,26 +87,25 @@ async function assertStays(page, button) {
   assert.deepEqual({ month: await month(page), text: await feed() }, before, button);
 }
 
-test("S7: History's week and month entries and empty buttons stay put", { skip }, () => onAndroid(async (page, { errors }) => {
+test("S7: History's week and year entries and the empty week button stay put", { skip }, () => onAndroid(async (page, { errors }) => {
   await openTab(page, "timeline");
-  for (const [mode, empty] of [["周度", "#journalEmptyOpenWeek"], ["月度", "#journalEmptyOpenReview"]]) {
-    await page.locator("#timelineView").getByText(mode, { exact: true }).click();
-    await page.locator(empty).waitFor();
-    await assertStays(page, empty);
-  }
+  await page.locator("#timelineView").getByText("周度", { exact: true }).click();
+  await page.locator("#journalEmptyOpenWeek").waitFor();
+  await assertStays(page, "#journalEmptyOpenWeek");
   await page.evaluate(() => LifeLedgerData.update(data => {
     const d = new Date(), key = new Date(d.getFullYear(), d.getMonth() - 2, 10, 12).toLocaleDateString("sv");
     const week = LifeLedgerPage.page.selectedWorkspaceWeek;
     data.logs[key] = { completed: [], note: "占位随记" };
-    data.reviews = { ...data.reviews, [key.slice(0, 7)]: "占位月记" };
     data.weeklyOutputs = { ...data.weeklyOutputs, [week]: "占位周记" };
   }));
-  for (const mode of ["周度", "月度"]) {
-    await page.locator("#timelineView").getByText("日度", { exact: true }).click();
-    await page.locator("#timelineView").getByText(mode, { exact: true }).click();
-    await page.locator("[data-feed-open]").first().waitFor();
-    await assertStays(page, "[data-feed-open]");
-  }
+  await page.locator("#timelineView").getByText("日度", { exact: true }).click();
+  await page.locator("#timelineView").getByText("周度", { exact: true }).click();
+  await page.locator("[data-feed-open]").first().waitFor();
+  await assertStays(page, "[data-feed-open]");
+  // A year opens its numbers, which are a part of History and no page of their own.
+  await page.locator("#timelineView").getByText("年度", { exact: true }).click();
+  await page.locator("[data-feed-open]").first().click();
+  await page.locator("#timelineView.active #yearStats").waitFor();
   // renderReview() is still reachable from shared code (e.g. a finished focus session): without its page it must not throw.
   await page.evaluate(() => { LifeLedgerPage.renderReview(); });
   assert.deepEqual(errors, []);
