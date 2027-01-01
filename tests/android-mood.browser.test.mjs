@@ -184,6 +184,15 @@ test("changed note asks first and Back writes nothing; saving locks the panel", 
   await page.close();
 });
 
+test("a restored draft: how many photos the day has is in sight without scrolling", { skip }, async () => {
+  for (const lang of ["zh", "en", "de"]) {
+    const { page } = await show(PORTRAIT, "screen=mood&state=restored", lang);
+    const [line, area] = await page.evaluate(() => [".ll-photo-note", ".ll-mood-scroll"].map(selector => document.querySelector(selector).getBoundingClientRect().bottom));
+    assert.ok(line <= area, `${lang}: the line ends at ${line}, the form at ${area}`);
+    await page.close();
+  }
+});
+
 test("screen readers get a name for every control", { skip }, async () => {
   for (const lang of ["zh", "en", "de"]) {
     const { page, problems } = await show(PORTRAIT, "screen=mood&state=design", lang);

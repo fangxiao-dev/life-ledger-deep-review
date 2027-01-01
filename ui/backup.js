@@ -208,13 +208,15 @@ export async function chooseBackupFile(input) {
   }
   input.click();
 }
-export async function previewAndroidImport() {
+// onPicked: called once the picker has answered with a file, before it is read.
+export async function previewAndroidImport(onPicked) {
   clearImportSelection();
   const mac = Boolean(pageState.desktopBridge);
   let bundle = false; // Mac only: its picker offers two extensions; an Android document may have none
   try {
     const picked = await chunkBridge().pickImport();
     if (picked?.cancelled || !picked?.uri) return;
+    onPicked?.();
     const name = picked.displayName || "life-ledger-backup";
     bundle = mac && /\.llmedia$/i.test(name);
     const source = await androidReadSource(picked.uri);

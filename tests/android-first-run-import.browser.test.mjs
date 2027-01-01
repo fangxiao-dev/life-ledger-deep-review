@@ -258,6 +258,25 @@ test("R3: while an import runs it says so, the buttons wait and system Back chan
   assert.deepEqual(await counts(page), [3, 5, 2]);
 }, inApp));
 
+test("R3: while the chosen file is read it says so, the buttons wait and system Back changes nothing", { skip }, () => onFirstRun(async page => {
+  await toScreen2(page);
+  // Holds the first chunk until released.
+  await page.evaluate(() => {
+    const bridge = window.LifeLedgerAndroidBackup, read = bridge.readChunk, held = new Promise(resolve => { window.release = resolve; });
+    bridge.readChunk = async (...args) => { await held; return read(...args); };
+  });
+  await button(page, "导入备份").click();
+  await page.getByRole("status").filter({ hasText: "正在读取" }).waitFor();
+  for (const name of ["开始使用", "导入备份", "返回"]) assert.equal(await button(page, name).isDisabled(), true, name);
+  await page.waitForFunction(() => window.backListeners() === 1);
+  assert.equal(await page.evaluate(() => window.pressBack()), "handled");
+  await page.waitForTimeout(500);
+  assert.equal(await button(page, "开始使用").count(), 1, "still screen 2");
+  await page.evaluate(() => window.release());
+  await page.getByRole("alertdialog").waitFor();
+  assert.equal(await page.getByText("正在读取").count(), 0);
+}, inApp));
+
 test("spec 5: a full phone while the photos are written says so, not that the file is bad, and a retry works", { skip }, () => onFirstRun(async page => {
   await toScreen2(page);
   await button(page, "导入备份").click();

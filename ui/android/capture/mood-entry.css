@@ -5,6 +5,8 @@
 .ll-mood h2, .ll-mood h3, .ll-mood p { margin: 0; letter-spacing: normal; }
 .ll-mood-scroll { display: flex; flex: 1 1 0; flex-direction: column; gap: var(--space-4); min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-bottom: var(--space-2); }
 .ll-mood-scroll > * { flex-shrink: 0; }
+/* The notice takes a row: the sections move together, so that the line under the photo button stays in sight. */
+.ll-mood-scroll:has(> .ll-mood-draft) { gap: var(--space-2); }
 .ll-mood-head, .ll-mood-section { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
 .ll-mood-head h2 { font-family: var(--font-display); font-size: calc(20px * var(--font-scale)); font-weight: 700; }
 .ll-mood-section { margin-bottom: 10px; }

@@ -3,6 +3,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import "../core/ledger-core.js";
+import { i18n } from "../core/i18n.js";
+import { moodText } from "../ui/android/capture/mood-text.js";
 import { logOn } from "../core/model.js";
 import { moodRules } from "../ui/android/capture/mood-draft.js";
 import { saveDay } from "../ui/android/capture/mood-submit.js";
@@ -373,4 +375,8 @@ test("the same mood, reason, habits and note are written field for field as the 
       assert.deepEqual(world.data.logs, old.logs, `${name}: ${chosen.map(([patch]) => Object.keys(patch)[0]).join(", ")}`);
     }
   }
+});
+
+test("the moods are called what Today calls them", () => {
+  for (const [lang, { picker }] of Object.entries(moodText)) assert.deepEqual(picker.moods, i18n[lang].mood.values, lang);
 });

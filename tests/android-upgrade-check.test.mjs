@@ -1,7 +1,7 @@
 // The comparisons of scripts/android-upgrade-check.mjs (the emulator steps are run by hand).
 import test from "node:test";
 import assert from "node:assert/strict";
-import { SEED, KEPT_KEYS, PREF_KEYS, appStarted, compare, notSeeded } from "../scripts/android-upgrade-check.mjs";
+import { SEED, KEPT_KEYS, PREF_KEYS, appStarted, oldAppStarted, compare, notSeeded } from "../scripts/android-upgrade-check.mjs";
 
 const snapshot = () => structuredClone({ ...SEED, welcome: false, started: true });
 
@@ -50,6 +50,22 @@ test("a blank page or one still loading has not started", () => {
   assert.equal(page({ elements: [".ll-android-nav"], widgets: false }), false, "no page scripts yet");
   assert.equal(page({ elements: [".ll-android-nav"] }), true);
   assert.equal(page({ elements: ["main.welcome"], readyState: "loading", widgets: false }), true);
+});
+
+test("an old build has started only with its own mark, not on a blank or loading page", () => {
+  const page = ({ readyState = "complete", tab, ...globals }) => {
+    globalThis.document = { readyState, querySelector: () => (tab === undefined ? null : { textContent: tab }) };
+    globalThis.window = globals;
+    try { return oldAppStarted(); } finally { delete globalThis.document; delete globalThis.window; }
+  };
+  const widgets = { LifeLedgerTodayWidgets: {} };
+  assert.equal(page({}), false, "blank");
+  assert.equal(page(widgets), false, "no mark of either build");
+  assert.equal(page({ ...widgets, LifeLedgerUI: {} }), true, "6d2c061");
+  assert.equal(page({ ...widgets, LifeLedgerUI: {}, readyState: "loading" }), false);
+  assert.equal(page({ ...widgets, LifeLedgerAndroidCore: {}, tab: "" }), false, "1c4034e behind the launch quote");
+  assert.equal(page({ ...widgets, tab: "今日" }), false, "1c4034e without its core");
+  assert.equal(page({ ...widgets, LifeLedgerAndroidCore: {}, tab: "今日" }), true, "1c4034e");
 });
 
 test("a snapshot without a record proves nothing", () => {
