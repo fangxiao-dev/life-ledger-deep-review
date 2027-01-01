@@ -1,0 +1,67 @@
+/* Mood, habit and photo controls (screen 04). Colour, radius and shadow come from public/tokens.css. */
+@layer components {
+.ll-mood-picker, .ll-habits, .ll-habit-empty, .ll-photos, .ll-mood-sub { font-family: var(--font-body); }
+:is(.ll-mood-picker, .ll-habits, .ll-photos, .ll-mood-sub) *, :is(.ll-mood-picker, .ll-habits, .ll-photos, .ll-mood-sub) *::before { box-sizing: border-box; }
+:is(.ll-mood-card, .ll-mood-reason, .ll-habit, .ll-photo-chip, .ll-photo-thumb, .ll-photo-frame, .ll-mood-primary, .ll-mood-link) {
+  min-width: 48px; min-height: 48px; margin: 0; font-family: var(--font-body); letter-spacing: normal; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+:is(.ll-mood-card, .ll-mood-reason, .ll-habit, .ll-photo-chip, .ll-photo-thumb, .ll-photo-frame, .ll-mood-primary, .ll-mood-link):active { transform: none; }
+:is(.ll-mood-card, .ll-mood-reason, .ll-habit, .ll-photo-chip, .ll-photo-thumb, .ll-mood-primary, .ll-mood-link)[data-pressed] { filter: brightness(0.94); }
+:is(.ll-mood-card, .ll-mood-reason, .ll-habit, .ll-photo-chip, .ll-photo-thumb, .ll-mood-primary, .ll-mood-link)[data-focus-visible],
+.ll-photo-frame:focus-visible, .ll-mood-field:focus-visible { outline: 2px solid var(--accent); }
+:is(.ll-mood-card, .ll-habit, .ll-photo-chip, .ll-mood-reason)[data-disabled] { opacity: 0.5; cursor: default; }
+
+.ll-mood-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.ll-mood-card { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 7px; min-height: 82px; padding: var(--space-2) var(--space-1);
+  border: 1.5px solid var(--line); border-radius: var(--radius-key); background: var(--ll-surface-float); box-shadow: var(--shadow-bubble);
+  color: var(--muted); font-size: calc(13.5px * var(--font-scale)); font-weight: 600; hyphens: auto; overflow-wrap: anywhere; }
+.ll-mood-icon { display: flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: var(--radius-lg); background: var(--tone-soft); color: var(--tone); }
+.ll-mood-icon svg { width: 19px; height: 19px; }
+.ll-mood-card[data-tone="good"] { --tone: var(--good); --tone-soft: var(--good-soft); --tone-fg: var(--good-fg); }
+.ll-mood-card[data-tone="calm"] { --tone: var(--calm); --tone-soft: var(--calm-soft); --tone-fg: var(--calm-fg); }
+.ll-mood-card[data-tone="low"] { --tone: var(--low); --tone-soft: var(--low-soft); --tone-fg: var(--low-fg); }
+.ll-mood-card[data-selected] { background: var(--tone-soft); border-color: var(--tone); color: var(--tone-fg); }
+.ll-mood-card[data-selected] .ll-mood-icon { background: var(--ll-surface-float); }
+.ll-mood-reason { display: block; width: 100%; margin-top: var(--space-2); padding: 0 14px; border: 1px dashed var(--line); border-radius: var(--radius-2xl);
+  background: none; box-shadow: none; color: var(--muted); text-align: start; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  font-size: calc(13px * var(--font-scale)); }
+
+.ll-habits { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.ll-habit-slot { display: inline-flex; max-width: 100%; }
+.ll-habit { display: inline-flex; align-items: center; gap: 7px; max-width: 100%; padding: var(--space-1) 13px; border: 1px solid var(--line); border-radius: 999px;
+  background: var(--ll-surface-float); box-shadow: var(--shadow-bubble); color: var(--ink); text-align: start; font-size: calc(13px * var(--font-scale)); font-weight: 600; }
+.ll-habit > svg { flex-shrink: 0; width: 15px; height: 15px; color: var(--muted); }
+.ll-habit-name { min-width: 0; overflow-wrap: anywhere; }
+.ll-habit-name small { display: block; color: var(--muted); font-size: calc(11px * var(--font-scale)); font-weight: 500; }
+.ll-habit[data-selected] { background: var(--sage-light); border-color: var(--sage); color: var(--sage-dark); }
+.ll-habit-check { display: flex; flex-shrink: 0; align-items: center; justify-content: center; width: 17px; height: 17px; border-radius: 50%; background: var(--sage); color: var(--ll-surface-float); }
+.ll-habit-check svg { width: 10px; height: 10px; }
+.ll-habit-empty { margin: 0; color: var(--muted); font-size: calc(13px * var(--font-scale)); }
+
+.ll-photos { min-width: 0; }
+.ll-photo-row, .ll-photo-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.ll-photo-chip { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 var(--space-3); border: 0; border-radius: var(--radius-2xl);
+  background: var(--paper); box-shadow: none; color: var(--ink); font-size: calc(12.5px * var(--font-scale)); font-weight: 600; }
+.ll-photo-chip svg { flex-shrink: 0; width: 16px; height: 16px; }
+.ll-photo-chip img { width: 32px; height: 32px; border-radius: var(--radius-md); }
+.ll-photo-actions .ll-photo-chip { flex: 1; background: var(--ll-surface-float); border: 1px solid var(--line); }
+.ll-photo-actions .ll-photo-remove { color: var(--coral-text); }
+.ll-photo-thumb { width: 72px; height: 72px; padding: 0; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius-2xl); background: var(--paper-deep); box-shadow: none; }
+.ll-photo-thumb img { width: 100%; height: 100%; }
+.ll-photo-frame { display: block; width: min(100%, 45dvh); aspect-ratio: 1; margin: 0 auto; padding: 0; overflow: hidden; border: 1px solid var(--line);
+  border-radius: var(--radius-card); background: var(--paper-deep); box-shadow: none; touch-action: none; }
+.ll-photo-frame img { width: 100%; height: 100%; pointer-events: none; }
+.ll-photo-note, .ll-photo-error { margin: var(--space-1) 0 0; color: var(--muted); font-size: calc(12px * var(--font-scale)); }
+.ll-photo-error { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); color: var(--coral-text); font-weight: 600; }
+.ll-mood-link { padding: 0 var(--space-1); border: 0; background: none; box-shadow: none; color: inherit; font: inherit; text-decoration: underline; }
+
+/* Sheets opened over the panel: never taller than what the status bar leaves, clear of a side bar. */
+.kit-sheet.ll-mood-sub { max-height: calc(100dvh - var(--ll-safe-top, env(safe-area-inset-top, 0px)) - var(--space-2) + var(--space-6)); overscroll-behavior: contain; }
+.kit-sheet.ll-mood-sub .kit-sheet-body { padding-left: calc(var(--space-sheet-x) + var(--ll-safe-left, env(safe-area-inset-left, 0px)));
+  padding-right: calc(var(--space-sheet-x) + var(--ll-safe-right, env(safe-area-inset-right, 0px))); }
+.ll-mood-help { margin: var(--space-2) 0; color: var(--muted); font-size: calc(12px * var(--font-scale)); }
+.ll-mood-field { display: block; width: 100%; margin: 0; padding: var(--space-3) 14px; border: 1px solid var(--line); border-radius: var(--radius-2xl);
+  background: var(--ll-surface-float); box-shadow: none; color: var(--ink); font-family: var(--font-body); font-size: calc(14px * var(--font-scale)); resize: none; }
+.ll-mood-primary { display: flex; align-items: center; justify-content: center; gap: var(--space-2); width: 100%; margin-top: var(--space-3); padding: 0 var(--space-3);
+  border: 0; border-radius: var(--radius-key); background: var(--brand-ink); box-shadow: var(--shadow-confirm); color: var(--on-brand);
+  font-size: calc(16px * var(--font-scale)); font-weight: 600; }
+}

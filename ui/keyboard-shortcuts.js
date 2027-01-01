@@ -15,6 +15,7 @@ function isGenericTypingTarget(target) {
 }
 
 function shouldIgnoreGlobalKeyboardShortcut() {
+  if (__LL_ANDROID__ && document.querySelector(".kit-sheet")) return true; // the Android panels
   if (document.querySelector("dialog[open], .day-drawer.open")) return true;
   if (document.querySelector(".ledger-edit-popover, .ledger-recurring-popover, .ledger-import-popover")) return true;
   // Money sheets and Today's quick ledger sheet are open layers too (M4-14, M5-30).
@@ -32,6 +33,7 @@ export function bindGlobalKeyboardShortcuts() {
     if (shouldIgnoreGlobalKeyboardShortcut()) return;
     if ((event.key === "m" || event.key === "M") && !isGenericTypingTarget(event.target)) {
       event.preventDefault();
+      if (__LL_ANDROID__) return void focusQuickEntry(); // the panel opens over the current page
       switchToView("ledger");
       requestAnimationFrame(() => requestAnimationFrame(() => focusQuickEntry()));
     }

@@ -7,7 +7,8 @@ import { paintPage } from "./views/MoneyPage.jsx";
 import { ImportSheet, showImport, dropImportRoot, paintImport } from "./views/MoneyImport.jsx";
 import { showSheet, dropSheetRoot, repaintSheet, EntrySheet, EditSheet, RecurringSheet, SettingsSheet, AiPreviewSheet, ReviewSheet, IconPickerDialog, CategorySheet, PickerBody } from "./views/MoneySheets.jsx";
 import { afterRender } from "./motion.js";
-import { updateData } from "./data-store.js";
+import { updateData, tidyData } from "./data-store.js";
+import { openCapture } from "./capture-entry.js";
 const root = globalThis;
 const setPref = (key, value) => root.LifeLedgerCore.devicePrefs.setPref(key, value);
   const FX_API = "https://api.frankfurter.dev/v1/";
@@ -116,7 +117,7 @@ const setPref = (key, value) => root.LifeLedgerCore.devicePrefs.setPref(key, val
   /** After import and once per session: AI fills short names and categories the rules could not, in one cheap pass; each merchant is asked once ever. */
   async function autoTidy() {
     const key = aiKey(), provider = aiProvider(); // one pair for all batches, even if another tab changes it
-    if (!key || aiBusy || !aiAutoEnabled()) return;
+    if (!key || aiBusy || !aiAutoEnabled() || ctx.state().meta?.demo?.active) return; // the sample stays as it is
     const ledger = ledgerState();
     let deviceName = "";
     try { deviceName = JSON.parse(root.localStorage.getItem("life-ledger-device-profile") || "null")?.name || ""; } catch { /* not configured */ }
@@ -237,15 +238,10 @@ const setPref = (key, value) => root.LifeLedgerCore.devicePrefs.setPref(key, val
     return `${FX_API}${core().fxRequestDate(iso)}?base=${currency}&symbols=${target}`;
   }
 
-  let repaired = false, autoTidyQueued = false;
+  let autoTidyQueued = false;
   function ledgerState() {
     const st = ctx.state();
-    st.ledger = core().normalize(st.ledger || core().emptyLedger(), { lang: ctx.lang?.() || "en" });
-    if (!repaired && root.LifeLedgerBankImport?.refreshImportedRows) {
-      repaired = true; // once per session: old imports get today's category and card-repayment rules
-      const fix = root.LifeLedgerBankImport.refreshImportedRows(st.ledger);
-      if (fix.changed) { updateData(data => { data.ledger = fix.ledger; }); st.ledger = fix.ledger; }
-    }
+    tidyData("ledger", () => { st.ledger = core().normalize(st.ledger || core().emptyLedger(), { lang: ctx.lang?.() || "en" }); });
     if (!autoTidyQueued && st.ledger.transactions.length) { autoTidyQueued = true; Promise.resolve().then(autoTidy); }
     return st.ledger;
   }
@@ -1202,6 +1198,7 @@ const setPref = (key, value) => root.LifeLedgerCore.devicePrefs.setPref(key, val
 
 
   function openSheet() {
+    if (__LL_ANDROID__) return openCapture(); // the Money page button and "N"
     closeImportWizard();
     ui.catSheet = null;
     ui.sheetHost = "entry";

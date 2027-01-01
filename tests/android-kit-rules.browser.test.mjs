@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFile, readdir } from "node:fs/promises";
 import test from "node:test";
-import { open, openSheet, root, server, settle, sheetOf, skip } from "./preview/harness.mjs";
+import { open, openSheet, root, server, settle, sheetOf, skip, hasFocus } from "./preview/harness.mjs";
 import { buildUI } from "../scripts/build-ui.mjs";
 import { text } from "./preview/text.js";
 
@@ -30,7 +30,7 @@ for (const lang of ["zh", "en", "de"]) {
     assert.equal(await page.locator(".kit-handle").getAttribute("aria-label"), t.close);
     await page.keyboard.press("Escape");
     await sheetOf(page).waitFor({ state: "detached" });
-    assert.ok(await page.getByRole("button", { name: t.openSheet }).evaluate(node => node === document.activeElement), "focus returns");
+    assert.ok(await hasFocus(page.getByRole("button", { name: t.openSheet })), "focus returns");
 
     const trigger = page.getByRole("button", { name: t.openConfirm });
     const dialog = page.getByRole("alertdialog");
@@ -39,11 +39,11 @@ for (const lang of ["zh", "en", "de"]) {
       await trigger.click();
       await dialog.waitFor();
       await check("dialog");
-      assert.ok(await page.locator("[data-kit=cancel]").evaluate(node => node === document.activeElement), "cancel is focused");
+      assert.ok(await hasFocus(page.locator("[data-kit=cancel]")), "cancel is focused");
       await dismiss();
       await dialog.waitFor({ state: "detached" });
       assert.equal(await presses.textContent(), `${t.presses} 0`, "nothing confirmed");
-      assert.ok(await trigger.evaluate(node => node === document.activeElement), "focus returns");
+      assert.ok(await hasFocus(trigger), "focus returns");
     }
     await trigger.click();
     await page.locator("[data-kit=ok]").click();
@@ -80,6 +80,8 @@ test("R19: every registered screen touches no network, storage or native call", 
     const address = page.url();
     assert.ok(await page.getByText(text.zh.badge).isVisible(), `${screen}: preview-only label`);
     const controls = "button:not([disabled]), a[href], input, select, textarea";
+    // What cannot be seen cannot be pressed: the file input behind the photo button.
+    const shown = scope => scope.locator(controls).filter({ visible: true });
     const layer = page.locator("[role=dialog], [role=alertdialog]");
     const escape = async () => {
       while (await layer.count()) {
@@ -87,22 +89,31 @@ test("R19: every registered screen touches no network, storage or native call", 
         await layer.first().waitFor({ state: "detached" });
       }
     };
-    const total = await page.locator(controls).count();
-    for (let i = 0; i < total; i += 1) {
-      await page.locator(controls).nth(i).click();
+    assert.ok(await shown(page).count() > 0, screen);
+    // Counted each time round here too: removing a photo takes its button away.
+    for (let i = 0; i < await shown(page).count(); i += 1) {
+      await shown(page).nth(i).click();
       if (!await layer.count()) continue;
       // Press what the layer offers, reopening it when a control closed it.
       await settle(page);
-      const inside = await layer.locator(controls).count();
-      for (let j = 0; j < inside; j += 1) {
-        if (!await layer.count()) { await page.locator(controls).nth(i).click(); await settle(page); }
-        const control = layer.locator(controls).nth(j);
+      // Counted each time round: a press may add or remove controls.
+      for (let j = 0; ; j += 1) {
+        if (!await layer.count()) { await shown(page).nth(i).click(); await settle(page); }
+        if (j >= await shown(layer.first()).count()) break;
+        const control = shown(layer.first()).nth(j);
         if (await control.evaluate(node => !node.closest('[style*="width: 1px"]'))) await control.click();
         await settle(page);
+        // A layer over the layer (a picker): press what follows its close handle, then close it.
+        if (await layer.count() < 2) continue;
+        const above = shown(layer.nth(1));
+        if (await above.count() > 1) { await above.nth(1).click(); await settle(page); }
+        while (await layer.count() > 1) {
+          await page.keyboard.press("Escape");
+          await layer.nth(1).waitFor({ state: "detached" });
+        }
       }
       await escape();
     }
-    assert.ok(total > 0, screen);
     assert.deepEqual(await page.evaluate(() => window.__touched), [], screen);
     assert.deepEqual([external, problems, page.url()], [[], [], address], screen);
     await page.close();
@@ -132,8 +143,11 @@ const SHELL_VARIABLES = [
 test("R19: screens come from ui/, and no look is hard-coded", async () => {
   const imports = async file => [...(await readFile(new URL(file, root), "utf8")).matchAll(/^import .*?from "([^"]+)"|^import "([^"]+)"/gm)].map(match => match[1] || match[2]);
   const registry = (await imports("tests/preview/screens.jsx")).filter(from => !from.startsWith("../../ui/"));
-  assert.deepEqual(registry, ["react", "./ComponentsPage.jsx"]);
-  assert.deepEqual((await imports("tests/preview/ComponentsPage.jsx")).filter(from => !from.startsWith("../../ui/")), ["react"]);
+  // mood-screens.jsx only registers placeholder state for screens of ui/, so it is held to the same imports.
+  assert.deepEqual(registry, ["react", "./ComponentsPage.jsx", "./mood-screens.jsx"]);
+  for (const file of ["ComponentsPage.jsx", "mood-screens.jsx"]) {
+    assert.deepEqual((await imports(`tests/preview/${file}`)).filter(from => !from.startsWith("../../ui/")), ["react"], file);
+  }
 
   const tokens = await readFile(new URL("public/tokens.css", root), "utf8");
   const defined = new Set([...tokens.matchAll(/(--[\w-]+)\s*:/g)].map(match => match[1]));

@@ -1,4 +1,5 @@
-// App commands in front of ShellPlugin.kt: haptics, ringer mode, safe-area insets and the system bars' icons.
+// App commands in front of ShellPlugin.kt: haptics, ringer mode, safe-area insets, the system bars' icons and the
+// clipboard's text.
 use serde_json::{json, Value};
 use std::sync::Mutex;
 use tauri::{plugin::PluginHandle, Manager, State, Wry};
@@ -35,6 +36,11 @@ pub async fn android_insets(shell: State<'_, ShellHandle>) -> Result<Value, Stri
 #[tauri::command]
 pub async fn android_system_bars(shell: State<'_, ShellHandle>, dark: bool) -> Result<Value, String> {
     call(shell, "systemBars", json!({ "dark": dark })).await
+}
+
+#[tauri::command]
+pub async fn android_clipboard_text(shell: State<'_, ShellHandle>) -> Result<Value, String> {
+    call(shell, "clipboardText", json!({})).await
 }
 
 pub fn plugin() -> tauri::plugin::TauriPlugin<Wry> {

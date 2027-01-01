@@ -1,6 +1,7 @@
 // S-first-run, R2: an existing user goes straight in with everything as it was; an unreadable store stops the app.
 import test from "node:test";
 import assert from "node:assert/strict";
+import { toMoney } from "./helpers/android-page.mjs";
 import { onFirstRun, skip, appReady, writes, disk, record } from "./helpers/first-run-page.mjs";
 
 const BROKEN = { "the record does not parse": '{"habits":[{"id":"h-a"', "the record has no habits": '{"logs":{}}', "habits is not a list": '{"habits":{"a":1},"logs":{}}' };
@@ -82,10 +83,11 @@ test("R2: an existing user keeps every kept key through the four tabs and one ne
   const splash = await media(page);
   assert.deepEqual(splash.map(row => row.bytes), [[1, 2, 3, 12], [1, 2, 3, 12]]);
   for (const tab of [1, 2, 3, 0]) await page.locator(".ll-android-nav .kit-tab").nth(tab).click();
-  // The old quick entry, which "+" opens.
   await page.locator(".ll-android-nav .kit-add").click();
-  await page.locator(".money-sheet input[name=amount]").fill("12");
-  await page.locator(".money-sheet input[name=amount]").press("Enter");
+  await page.locator(".ll-money-sheet").waitFor();
+  await toMoney(page);
+  await page.keyboard.type("12");
+  await page.keyboard.press("Enter");
   await page.waitForFunction(() => window.LifeLedgerData.read().ledger?.transactions.length === 1);
   await page.evaluate(() => window.LifeLedgerStateStore.flush());
   const before = JSON.parse(OLD), stored = await record(page);

@@ -7,9 +7,12 @@ import { Button } from "react-aria-components";
 import { WelcomeIntro, WelcomeStart } from "./Welcome.jsx";
 import { welcomeText } from "./welcome-text.js";
 import { submit } from "./submit.js";
+import { clearDrafts } from "./drafts.js";
 import { pageState } from "../page.js";
 import { initRuntime } from "../runtime.js";
-import { init as initBackup, clearImportSelection, previewImportFile, previewAndroidImport, restorePendingImport } from "../backup.js";
+import { init as initBackup, clearImportSelection, previewImportFile, previewAndroidImport } from "../backup.js";
+import { restoreOnFirstStart } from "../restore-records.js";
+import { clearPending, finishClear } from "../replace-records.js";
 import { initPhotoMemories } from "../today-actions.js";
 import { finishPendingWipe } from "../demo.js";
 import { localStore } from "../photo-media.js";
@@ -75,10 +78,15 @@ export const firstRun = {
     return new Promise(() => {}); // no further script is loaded
   },
   // In place of the app's start-up: only what saving a first record and reading a backup need.
-  runtime() {
+  async runtime() {
+    // "Clear this device" reloads into here and ends before anything is stored: at a later start it would take the
+    // photos of a first import along with its other stores.
+    if (clearPending()) await finishClear();
     initRuntime();
     initBackup();
     finishPendingWipe();
+    // No record: a new install, or one cleared in Settings (which reloads into here). No draft may outlive its records.
+    draftsCleared = clearDrafts();
     initPhotoMemories();
     bindAndroidBack(); // the app binds it with its page events, which do not run here
     coreReady();
@@ -96,13 +104,17 @@ export function Unreadable() {
 }
 
 // Stores the first record through the one commit entry, which leaves no record behind when that fails.
+let draftsCleared; // set as the welcome page starts; answers within 5 seconds
 async function firstRecord(key, records) {
-  const { config } = window.LifeLedgerCore;
+  // A device that will not clear the old drafts gets a second try, then starts all the same: nothing may keep the app
+  // from being used.
+  if (!await draftsCleared) await clearDrafts();
+  const { config, store } = window.LifeLedgerCore;
   const result = await submit(key, data => {
     const next = config.cloneData(records(data));
     next.meta = { ...data.meta, ...next.meta }; // a backup carries no meta (starterPackVersion)
-    for (const name of Object.keys(data)) delete data[name];
-    Object.assign(data, next);
+    // Replaced as a whole, not copied key by key: what a file brings is not an edit made now. `data` is gone after this.
+    store.replaceState(next);
   });
   return result.ok;
 }
@@ -188,7 +200,7 @@ function FirstRun() {
       const commit = records => firstRecord("first-import", () => withLedger(records, lang));
       // What an earlier, failed import wrote goes first: another backup must not inherit it.
       await markPhotos().then(dropImportedPhotos);
-      const result = await restorePendingImport({ commit, unsaved: t.unsaved });
+      const result = await restoreOnFirstStart({ commit, unsaved: t.unsaved });
       if (!result?.ok) return setNotice(result?.message || t.failed);
       setPref(PHOTOS_BEFORE, null);
       location.reload();

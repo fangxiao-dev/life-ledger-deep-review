@@ -6,7 +6,7 @@ import { createBackup, importedPayload } from "../core/backup.js";
 import { BACKUP_SCHEMA_VERSION } from "../core/config.js";
 import { onFirstRun, skip, welcome, appReady, disk, record } from "./helpers/first-run-page.mjs";
 import { oldStarterBackup, OLD_IDS } from "./helpers/starter-backup.mjs";
-import { nativeBridge } from "./helpers/android-page.mjs";
+import { nativeBridge, toMoney } from "./helpers/android-page.mjs";
 
 let files;
 before(async () => {
@@ -158,6 +158,23 @@ test("R3: a cut-off clear is finished before the import, not after it", { skip }
   localStorage.setItem("life-ledger-local-edition", "wipe");
 } }));
 
+// "Clear this device" in Settings reloads into the welcome screens with its mark still set: the clear has to end there.
+// At a later start it would take the settings of the imported backup with it.
+test("R3: a clear from Settings ends on the welcome screens, before the import", { skip }, () => onFirstRun(async page => {
+  await toScreen2(page);
+  await pick(page, "reminder.json", JSON.stringify({ ...JSON.parse(files["j2-three-habits.json"]), preferences: { version: 1, values: { reminder: { enabled: false, time: "07:30" } } } }));
+  await confirm(page);
+  await appReady(page);
+  await page.reload();
+  await appReady(page);
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("life-ledger-reminder"))?.time), "07:30");
+  assert.equal(await page.evaluate(() => window.LifeLedgerStateStore.getItem("life-ledger-clearing")), null);
+}, { init: () => {
+  if (sessionStorage.getItem("marked")) return;
+  sessionStorage.setItem("marked", "1");
+  localStorage.setItem("life-ledger-clearing", "1");
+} }));
+
 test("R3: starting empty after a failed import drops the photos that import wrote, and only those", { skip }, () => onFirstRun(async page => {
   await toScreen2(page);
   await pick(page, "full.llmedia", files["j12-full.llmedia"]);
@@ -284,16 +301,18 @@ test("spec 5: a full phone while the photos are written says so, not that the fi
   assert.deepEqual(await counts(page), [3, 5, 2]);
 }, () => ({ ...inApp(), expectErrors: true })));
 
-test("R27: the schema stays 4; a new user's first entry is exported and read back", { skip }, () => onFirstRun(async page => {
-  assert.equal(BACKUP_SCHEMA_VERSION, 4);
+test("R27: the schema is 5; a new user's first entry is exported and read back", { skip }, () => onFirstRun(async page => {
+  assert.equal(BACKUP_SCHEMA_VERSION, 5);
   await welcome(page);
   await button(page, "跳过").click();
   await appReady(page);
   await page.locator(".ll-android-nav .kit-add").click();
-  await page.locator(".money-sheet input[name=amount]").fill("12");
-  await page.locator(".money-sheet input[name=amount]").press("Enter");
+  await page.locator(".ll-money-sheet").waitFor();
+  await toMoney(page);
+  await page.keyboard.type("12");
+  await page.keyboard.press("Enter");
   await page.waitForFunction(() => window.LifeLedgerData.read().ledger?.transactions.length === 1);
   const exported = await page.evaluate(() => JSON.stringify(window.LifeLedgerCore.backup.createBackup("all", { state: window.LifeLedgerData.read(), storage: localStorage, suffix: "" })));
   const read = importedPayload(JSON.parse(exported)).data;
-  assert.deepEqual([JSON.parse(exported).schemaVersion, read.ledger.transactions.length, read.habits.length], [4, 1, 0]);
+  assert.deepEqual([JSON.parse(exported).schemaVersion, read.ledger.transactions.length, read.habits.length], [5, 1, 0]);
 }));

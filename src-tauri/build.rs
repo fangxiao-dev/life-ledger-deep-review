@@ -8,8 +8,14 @@ const COMMANDS: &[&str] = &[
     "switch_workspace",
     "save_backup_json",
     "open_backup_json",
-    "save_backup_binary",
-    "open_backup_file",
+    "backup_pick_import",
+    "backup_pick_export",
+    "backup_write_chunk",
+    "backup_close_write",
+    "backup_abort_write",
+    "backup_open_read",
+    "backup_read_chunk",
+    "backup_close_read",
     "ask_confirm",
     "show_alert",
     "set_menu_language",
@@ -30,6 +36,7 @@ const COMMANDS: &[&str] = &[
     "android_ringer_mode",
     "android_insets",
     "android_system_bars",
+    "android_clipboard_text",
 ];
 
 fn main() {

@@ -2,9 +2,10 @@
 // Was public/ledger-ui.js; the page itself is ui/money-ui.js (globalThis.LifeLedgerMoneyUI) once its scripts load.
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
-import { updateData } from "./data-store.js";
+import { updateData, tidyData } from "./data-store.js";
 import { renderLedger } from "./journal.js";
 import { openImportWizard, ingestImportFiles } from "./money-ui.js";
+import { openCapture } from "./capture-entry.js";
 
 const core = () => globalThis.LifeLedgerLedger;
 let ctx = null;
@@ -34,6 +35,7 @@ function bindLedgerShortcuts() {
     if (document.body.dataset.activeView !== "ledger") return;
     if (document.querySelector(".ledger-edit-popover, .ledger-recurring-popover, .ledger-import-popover")) return;
     // "N" inside an open sheet must not reopen (and reset) it (M4-14).
+    if (__LL_ANDROID__ && document.querySelector(".kit-sheet")) return;
     if (document.querySelector("#moneySheetRoot.money-open, #moneyImportSheetRoot.money-open")) return;
     if (event.metaKey || event.ctrlKey || event.altKey) return;
     const typing = isLedgerTypingTarget(event.target);
@@ -95,8 +97,10 @@ const t = (zh, en, de) => ctx.text(zh, en, de);
 
 function ledgerState() {
   const data = ctx.state();
-  if (!data.ledger) data.ledger = core().emptyLedger();
-  data.ledger = core().normalize(data.ledger, { lang: ctx.lang?.() || "en" });
+  tidyData("ledger", () => {
+    if (!data.ledger) data.ledger = core().emptyLedger();
+    data.ledger = core().normalize(data.ledger, { lang: ctx.lang?.() || "en" });
+  });
   return data.ledger;
 }
 
@@ -323,6 +327,7 @@ function submitQuickEntry(rawText, anchorDay, options = {}) {
 }
 
 export function focusQuickEntry() {
+  if (__LL_ANDROID__) return openCapture();
   // Money scripts still loading (first seconds after start): open the sheet once the page exists.
   if (moneyLoading) { moneyLoading.then(focusQuickEntry); return; }
   if (globalThis.LifeLedgerMoneyUI?.openSheet && $("#ledgerView .money-page")) {
@@ -335,6 +340,7 @@ export function focusQuickEntry() {
   input.select?.();
 }
 
+let refreshedState = null;
 let moneyLoading = null;
 function render() {
   if (globalThis.LifeLedgerLoadMoney && (!globalThis.echarts || !globalThis.BRAND_LOGOS || !globalThis.LifeLedgerBankImport)) {
@@ -352,9 +358,20 @@ function render() {
   const today = ctx.iso(new Date());
   if (!viewDay) viewDay = today;
   viewMonth = viewDay.slice(0, 7);
-  const autoPosted = ctx.state()?.meta?.demo?.active
-    ? null
-    : core().autoPostDueMonthlyRecurring(ledger, { lang: ctx.lang?.(), today });
+  // Old imports get today's category and card-repayment rules first: one still in its old category does not count as
+  // paid (#114). Once per state object, as a restore or sync puts another one in place, and again whenever something is
+  // about to be posted: imports and category rules change without a new object.
+  const due = () => ctx.state()?.meta?.demo?.active ? null : core().autoPostDueMonthlyRecurring(ledger, { lang: ctx.lang?.(), today });
+  let autoPosted = due();
+  if (refreshedState !== ctx.state() || autoPosted) {
+    refreshedState = ctx.state();
+    const fix = globalThis.LifeLedgerBankImport?.refreshImportedRows?.(ledger);
+    if (fix?.changed) {
+      commit(fix.ledger);
+      ledger = ledgerState();
+      autoPosted = due();
+    }
+  }
   if (autoPosted) {
     commit(autoPosted.ledger);
     ledger = ledgerState();

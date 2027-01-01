@@ -38,9 +38,21 @@ const leaves = async page => {
   assert.equal(await page.evaluate(() => pressBack()), "exit");
 };
 
+const addEntry = () => window.LifeLedgerData.update(data => {
+  const core = window.LifeLedgerLedger;
+  const ledger = core.normalize(data.ledger || core.emptyLedger(), { lang: "zh" });
+  const category = ledger.categories.find(item => item.kind === "expense" && !item.isGroup);
+  const today = new Date().toLocaleDateString("sv-SE");
+  data.ledger = core.addTransaction(ledger, { accountId: ledger.accounts[0].id, categoryId: category.id, amountMinor: -100, date: today, note: "Lidl" }).ledger;
+});
+
 test("#107: category picker over the Money sheet, three presses in a row, then the system default", { skip }, () => android(async page => {
   await openTab(page, "ledger");
-  await page.locator("#ledgerView [data-money-add]").click();
+  await page.evaluate(addEntry);
+  await page.evaluate(() => LifeLedgerLoadMoney());
+  await openTab(page, "today");
+  await openTab(page, "ledger");
+  await page.locator("#ledgerView [data-tx-row]").first().click(); // editing still uses the old sheet
   await shown(page, "#moneySheetRoot.money-open .money-sheet");
   await page.locator("#moneySheetRoot [data-picker-btn]").first().click();
   await shown(page, "#moneyPickerPanel");
@@ -81,12 +93,9 @@ test("Money: the import wizard and the merchant icon chooser", { skip }, () => a
   await shown(page, "#moneyImportSheetRoot.money-open .money-sheet");
   await press(page);
   await page.waitForFunction(() => !document.querySelector("#moneyImportSheetRoot.money-open"));
-  await page.locator("#ledgerView [data-money-add]").click();
-  const sheet = page.locator("#moneySheetRoot");
-  await sheet.locator('input[name="amount"]').fill("1");
-  await sheet.locator('input[name="note"]').fill("Lidl");
-  await sheet.locator('button[type="submit"]').first().click();
-  await page.waitForFunction(() => !document.querySelector("#moneySheetRoot.money-open"));
+  await page.evaluate(addEntry);
+  await openTab(page, "today");
+  await openTab(page, "ledger");
   await page.locator("#ledgerView [data-tx-row]").first().click();
   await page.locator("#moneySheetRoot.money-open [data-icon-note]").click(); // the chooser over the edit sheet
   await shown(page, "#moneyIconPicker");
@@ -134,10 +143,9 @@ test("Today: library over card edit mode, the spending sheet, a reason dialog ov
   await leaves(page);
   await page.evaluate(() => LifeLedgerTodayCards.show("spending"));
   await page.locator('[data-card="spending"] .tc-card-hit').click({ position: { x: 60, y: 16 } });
-  await shown(page, "#todayLedgerSheet.is-open");
+  await shown(page, ".ll-money-sheet");
   await press(page);
-  // Its own style sheet overrides [hidden], so the class is what tells.
-  await page.waitForFunction(() => !document.querySelector("#todayLedgerSheet.is-open"));
+  await page.locator(".ll-money-sheet").waitFor({ state: "detached" });
   await page.evaluate(() => LifeLedgerData.update(data => { data.logs["2026-01-02"] = { completed: [], note: "placeholder", mood: "很好" }; }));
   await openTab(page, "timeline");
   await page.locator("[data-feed-open]").first().click();

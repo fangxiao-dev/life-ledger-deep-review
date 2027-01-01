@@ -57,14 +57,14 @@ const DIALOGS = [
   ["#modeDialog", "today", async page => { await press(page, ".ll-android-gear"); await press(page, "#settingsSwitchMode"); }],
   ...["#profileDialog", "#dayPlanDialog", "#calendarSettingsDialog", "#voiceReflectionDialog", "#cloudbaseAuthDialog"]
     .map(selector => [selector, "today", show(selector)]),
-  ["#moneySheetRoot .money-sheet", "ledger", page => press(page, "#ledgerView [data-money-add]")],
+  // The entry sheet is replaced by the capture panel; the settings sheet uses the same container.
+  ["#moneySheetRoot .money-sheet", "ledger", page => press(page, "#ledgerView [data-money-settings]")],
   ["#moneyImportSheetRoot .money-sheet", "ledger", page => press(page, "#ledgerView [data-money-import]")],
   // The wide form of the import sheet appears once a file is read; the same rules apply from the class alone.
   ["#moneyImportSheetRoot .money-sheet-wide", "ledger", async page => {
     await press(page, "#ledgerView [data-money-import]");
     await page.locator("#moneyImportSheetRoot .money-sheet").evaluate(node => node.classList.add("money-sheet-wide"));
   }],
-  [".today-ledger-sheet-panel", "today", page => press(page, '#todayView [data-card="spending"] .tc-card-hit')],
 ];
 
 // [width, height, bottom inset, right inset] per size.

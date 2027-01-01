@@ -16,7 +16,9 @@ function attachCore() {
 }
 const subscribe = listener => { attachCore(); listeners.add(listener); return () => listeners.delete(listener); };
 // The core may load after the first render subscribed; reading attaches it then (idempotent).
+// Also for whoever keeps something worked out from the data: it moves with every save.
 const read = () => { attachCore(); return revision; };
+export const dataRevision = read;
 
 export function notifyData() {
   attachCore();
@@ -59,6 +61,9 @@ export const dataReady = () => Boolean(globalThis.LifeLedgerData?.read);
 // The core store directly until the data bridge is connected (page code that runs earlier in the start-up).
 export const readData = () => (globalThis.LifeLedgerData?.read ?? globalThis.LifeLedgerCore.store.getState)();
 export const updateData = (change, options) => globalThis.LifeLedgerData.update(change, options);
+// For the app's own tidying of the records in memory, which is not a change of the user's (core/store.js, tidy). A
+// core from before it, which a cache can still serve, just runs the change.
+export const tidyData = (part, change) => (globalThis.LifeLedgerData?.tidy ?? globalThis.LifeLedgerCore?.store?.tidy ?? ((_, run) => run()))(part, change);
 
 // "--a:1;object-fit:cover" (old style strings) → React style object (custom properties kept, others camelCased).
 export function cssVars(text) {

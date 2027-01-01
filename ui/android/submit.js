@@ -34,7 +34,12 @@ async function commit(change) {
       store.notify();
       return { ok: false, error };
     }
-    const error = await write(store);
+    const writing = write(store);
+    // save() has run by now. Only the times it wrote join `after`, to be taken back with the change: whatever a
+    // subscriber put into the records during save() is not part of it. Such a write loses its time, not its content.
+    const { times } = store.getState();
+    if (times) after.times = config.cloneData(times);
+    const error = await writing;
     if (!error) return { ok: true };
     const untouched = same({ ...store.getState(), meta: null }, { ...after, meta: null }); // save() stamps meta
     store.replaceState(revert(before, after, store.getState()));

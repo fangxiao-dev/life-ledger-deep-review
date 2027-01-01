@@ -3,7 +3,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { BottomSheet } from "../../ui/kit/BottomSheet.jsx";
 import { Card } from "../../ui/kit/Card.jsx";
 import { ConfirmDialog } from "../../ui/kit/ConfirmDialog.jsx";
-import { Key } from "../../ui/kit/Key.jsx";
+import { CalcKeypad } from "../../ui/android/shared/CalcKeypad.jsx";
 import { ListRow } from "../../ui/kit/ListRow.jsx";
 import { Pill } from "../../ui/kit/Pill.jsx";
 import { TabBar } from "../../ui/kit/TabBar.jsx";
@@ -12,7 +12,6 @@ import { MOTION, animate, haptic, runMotion } from "../../ui/kit/motion.js";
 
 const icon = d => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>;
 const CHECK = "M5 13l4 4L19 7";
-const BACKSPACE = "M21 5H9l-6 7 6 7h12zM17 9l-5 6M12 9l5 6";
 const NAV = [
   ["today", "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2v2M12 20v2M2 12h2M20 12h2"],
   ["money", "M3 6h18v12H3zM3 10h18"],
@@ -21,20 +20,13 @@ const NAV = [
 ];
 
 function Keypad({ t }) {
-  const [typed, setTyped] = useState("12" + t.decimal + "34");
-  const press = value => () => setTyped(current => current + value);
-  const digit = value => <Key key={value} onPress={press(value)}>{value}</Key>;
-  const op = (value, label) => <Key variant="op" label={label} onPress={press(value)}>{value}</Key>;
+  const [typed, setTyped] = useState("12.34");
   return (
     <>
-      <output className="preview-amount">{typed}</output>
+      <output className="preview-amount">{typed.replaceAll(".", t.decimal)}</output>
       <div className="preview-keypad">
-        {["7", "8", "9"].map(digit)}
-        <Key variant="op" label={t.backspace} onPress={() => setTyped(current => current.slice(0, -1))}>{icon(BACKSPACE)}</Key>
-        {["4", "5", "6"].map(digit)}{op("+", t.plus)}
-        {["1", "2", "3"].map(digit)}{op("−", t.minus)}
-        {[t.decimal, "0", "00"].map(digit)}
-        <Key variant="confirm" onPress={() => { setTyped(""); haptic(MOTION.keypad.haptic.commit); }}>{icon(CHECK)}<span>{t.save}</span></Key>
+        <CalcKeypad value={typed} onChange={setTyped} currency="EUR" decimal={t.decimal} labels={t}
+          confirm={{ label: t.save, onPress: () => { setTyped(""); haptic(MOTION.keypad.haptic.commit); } }} />
       </div>
     </>
   );

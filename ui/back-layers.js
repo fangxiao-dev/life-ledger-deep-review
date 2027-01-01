@@ -5,7 +5,8 @@ import { useEffect, useRef } from "react";
 const layers = new Set();
 const listeners = new Set();
 let opened = 0;
-const changed = () => listeners.forEach(listener => listener());
+// added: a layer was registered, so Back has to count from now on. A removal can wait for the next frame.
+const changed = added => listeners.forEach(listener => listener(added));
 
 // level: "picker" (also menus) | "dialog" | "sheet" (also lightboxes) | "page". Register when the layer opens and
 // call the returned function as soon as it starts to leave, not after its animation.
@@ -13,7 +14,7 @@ export function registerBackLayer(level, close) {
   const layer = { level, close, registered: true, seq: ++opened };
   layer.key = layer;
   layers.add(layer);
-  changed();
+  changed(true);
   return () => { if (layers.delete(layer)) changed(); };
 }
 

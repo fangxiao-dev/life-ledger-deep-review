@@ -1,4 +1,4 @@
-/* Bookkeeping core: integer minor units, ISO dates; only explicit AI tidy uses network. MIT — Life Ledger project. */
+/* Bookkeeping core: integer minor units, ISO dates; only explicit AI tidy uses network. FSL-1.1-MIT — Life Ledger project. */
 (function (root) {
   const LEDGER_VERSION = 1;
   const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -252,6 +252,9 @@
       icon: "wallet",
       color: "sage",
       archived: false,
+      // As normalize() would add them next time, which would then count as an edit of this account.
+      openingBalanceMinor: 0,
+      openingDate: "",
     });
     return ledger;
   }

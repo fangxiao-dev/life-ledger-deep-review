@@ -49,8 +49,9 @@ test("each tab has one screen-reader heading naming it, in the current language,
   }
 });
 
-test("“+” opens the old quick entry on the Money page", { skip }, () => onAndroid(async (page, { errors }) => {
+test("“+” opens the capture panel over the current page", { skip }, () => onAndroid(async (page, { errors }) => {
   await page.locator(".ll-android-nav .kit-add").click();
-  await page.waitForFunction(() => document.body.dataset.activeView === "ledger" && document.querySelector("#moneySheetRoot.money-open"));
+  await page.locator(".ll-money-sheet").waitFor();
+  assert.equal(await page.evaluate(() => document.body.dataset.activeView), "today");
   assert.deepEqual(errors, []);
 }));

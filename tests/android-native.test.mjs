@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { haptic, onInsets, ringerMode, startNative } from "../ui/android/native.js";
+import { readFileSync, readdirSync } from "node:fs";
+import { clipboardText, haptic, onInsets, ringerMode, startNative } from "../ui/android/native.js";
 import { MOTION } from "../ui/kit/motion.js";
 import { barContrast, quickTileIcon, systemBarFrames, systemUiCentre, windowAppearance } from "../scripts/android-window-flags.mjs";
 
@@ -260,4 +260,47 @@ test("R15: from Android 10 a navigation mode that cannot be switched to fails th
   const overlay = "com.android.internal.systemui.navbar.gestural";
   assert.equal(missingNavbar(`[ ] ${overlay}`, overlay, 35), null);
   for (const [list, sdk, want] of [["", 35, "fail"], ["", 29, "fail"], ["", 28, "note"]]) assert.equal(missingNavbar(list, overlay, sdk), want);
+});
+
+test("the clipboard is read only when asked; anything but a text is empty", async () => {
+  const calls = [];
+  let answer = { text: "12.34" };
+  fakePage(async command => { calls.push(command); return command === "android_clipboard_text" ? answer : INSETS; });
+  startNative();
+  await tick();
+  assert.ok(!calls.includes("android_clipboard_text"), "not at start");
+  assert.equal(await clipboardText(), "12.34");
+  for (answer of [{ text: 5 }, {}, null]) assert.equal(await clipboardText(), "");
+  for (const invoke of [undefined, () => Promise.reject(new Error("denied"))]) {
+    fakePage(invoke);
+    assert.equal(await clipboardText(), "");
+  }
+});
+
+test("the plugin hands out plain text only, cut short, on demand", () => {
+  const kotlin = file("src-tauri/android/src/main/java/ShellPlugin.kt");
+  assert.equal(kotlin.match(/CLIPBOARD_SERVICE/g).length, 1);
+  const read = kotlin.slice(kotlin.indexOf("fun clipboardText(")).split("\n    }")[0];
+  assert.match(read, /hasMimeType\("text\/\*"\)/);
+  assert.match(read, /getItemAt\(0\)\?\.text\?/);
+  assert.match(read, /\.trim\(\)\.take\(64\)/);
+  assert.doesNotMatch(kotlin, /coerceToText|addPrimaryClipChangedListener|Log\.|Logger\./);
+  assert.match(file("src-tauri/src/mobile/shell.rs"), /call\(shell, "clipboardText", json!\(\{\}\)\)/);
+});
+
+// A class renamed in the app would leave the device check waiting for nothing.
+test("every class the device check looks for is in the app's sources, and the old money form is not looked for", () => {
+  const script = file("scripts/android-native-check.mjs");
+  const sources = ["ui", "public"].flatMap(folder => readdirSync(new URL(`../${folder}`, import.meta.url), { recursive: true })
+    .filter(name => /\.(jsx?|css|html)$/.test(name) && !/vendor|^core\.js$|^ui[\\/]/.test(name))
+    .map(name => file(`${folder}/${name}`))).join("\n");
+  const classes = [...new Set([...script.matchAll(/\.((?:ll|kit)-[a-z]+(?:-[a-z]+)*)/g)].map(match => match[1]))];
+  assert.ok(classes.length > 8, classes.join(" "));
+  for (const name of classes) {
+    // kit-tab-bar style names are written whole or built as `kit-key-${variant}`.
+    const built = name.startsWith("kit-key-") && sources.includes("kit-key-${variant}");
+    assert.ok(built || new RegExp(`(?<![\\w-])${name}(?![\\w-])`).test(sources), name);
+  }
+  assert.doesNotMatch(script, /#moneySheetRoot|data-money-add|data-picker-btn|data-money-amount|data-money-paste/);
+  assert.match(script, /import \{ draftKey \} from "\.\.\/ui\/android\/drafts\.js"/);
 });
