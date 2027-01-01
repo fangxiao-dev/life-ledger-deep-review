@@ -175,3 +175,30 @@ for (const [edition, open] of [["Cloudflare", cloudflare], ["CloudBase", cloudba
     await everywhere(cloud, a, b, expected);
   });
 }
+
+// A media backup adds rows to the cloud photo walls in the same write as the records (CloudBase takes no media files).
+test("Cloudflare: the wall rows a restore adds stay, whether the other device's list is older or newer", async () => {
+  const row = n => ({ id: `00000000-0000-4000-8000-00000000000${n}`, name: `w${n}`, type: "image/jpeg", created: n, x: 50, y: 50 });
+  const walls = state => Object.fromEntries(Object.entries(state.wallMedia).map(([wall, rows]) => [wall, rows.map(item => item.id.at(-1)).sort().join("")]));
+  const addFile = (d, wallRows) => d.replace(place => {
+    const next = d.core.restore.restoredRecords({ ...place, picked: d.core.backup.importedPayload(FILE), lang: "en", blank: { habits: [], logs: {} }, wallRows });
+    return { [UNDO]: JSON.stringify(next.undoCopy), [RECORD]: JSON.stringify(next.records) };
+  });
+  for (const newer of [false, true]) {
+    const cloud = cloudflare(), a = device(cloud), b = device(cloud);
+    await a.sync();
+    a.edit(data => { data.wallMedia = { wall: [row(1)] }; });
+    await a.sync();
+    await b.sync();
+    // Newer: B has added a photo, and uploaded it, that A has not seen. Older: B only has the list from before.
+    if (newer) { b.edit(data => { data.wallMedia.wall = [...data.wallMedia.wall, row(4)]; }); await b.sync(); }
+    await addFile(a, { wall: [row(2)], wall2: [row(3)] });
+    assert.deepEqual(walls(a.read()), { wall: "12", wall2: "3" });
+    if (!newer) b.edit(data => { data.logs["2026-03-25"] = { completed: [], note: "B's day" }; });
+    await a.sync();
+    await b.sync();
+    await a.sync();
+    const expected = { wall: newer ? "124" : "12", wall2: "3" };
+    assert.deepEqual([walls(a.read()), walls(b.read()), walls(await cloud.stored())], [expected, expected, expected], `newer ${newer}`);
+  }
+});

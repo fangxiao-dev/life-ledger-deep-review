@@ -4144,10 +4144,18 @@ var LifeLedgerCore = (() => {
     const MAGIC_TEXT = "LIFELEDGERMEDIA1\n";
     const MAGIC = new TextEncoder().encode(MAGIC_TEXT);
     const FORMAT = "life-ledger-media-backup";
-    const VERSION = 1;
+    const VERSION = 2;
+    const WALL = "__wall__", INSIGHT = "__insight__";
+    const MARK_TYPES = { __splash_image__: ["image/"], __splash_audio__: ["audio/"], [WALL]: ["image/", "video/"], [INSIGHT]: ["image/"] };
+    const WALLS = ["wall", "wall2", "wall3"];
+    const MISSING_KINDS = ["day", "wall", "insight", "splash"];
+    const MEDIA_ID2 = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
     const STREAM_CHUNK_BYTES = 64 * 1024;
-    const MAX_MANIFEST_BYTES = 10 * 1024 * 1024;
+    const MAX_V1_MANIFEST_BYTES = 10 * 1024 * 1024;
+    const MAX_MANIFEST_BYTES = 64 * 1024 * 1024;
     const MAX_PHOTO_BYTES = 12e5;
+    const MAX_MEDIA_BYTES = 50 * 1024 * 1024;
+    const DAY_TYPE = /^(image\/[^\s\/;]+|application\/octet-stream)(\s*;.*)?$/i;
     function uint32(value) {
       const bytes = new Uint8Array(4);
       new DataView(bytes.buffer).setUint32(0, value, true);
@@ -4165,29 +4173,77 @@ var LifeLedgerCore = (() => {
       }
       return out;
     }
-    function validatePhotoMeta(photo, fileSize, offset) {
-      const size = Number(photo.size);
-      if (!Number.isInteger(size) || size < 1 || size > MAX_PHOTO_BYTES || offset + size > fileSize) {
+    const markOf = (photo) => typeof photo?.date === "string" && Object.hasOwn(MARK_TYPES, photo.date) ? photo.date : "";
+    const isSplashEntry = (photo) => markOf(photo).startsWith("__splash_");
+    function isRealDate(value) {
+      if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+      const time2 = Date.parse(`${value}T00:00:00Z`);
+      return !Number.isNaN(time2) && new Date(time2).toISOString().startsWith(value);
+    }
+    const optional = (value, type) => value === void 0 || value === null || typeof value === type;
+    const optionalNumbers = (photo) => ["width", "height", "createdAt"].every((key) => optional(photo[key], "number"));
+    const text2 = (value) => typeof value === "string" && value !== "";
+    const focus = (value) => typeof value === "number" && value >= 0 && value <= 100;
+    function validateEntries(photos, version) {
+      const seen2 = /* @__PURE__ */ new Set(), files = /* @__PURE__ */ new Map();
+      const invalid = () => {
         throw new Error("Invalid media record");
+      };
+      const once = (key) => {
+        if (seen2.has(key)) invalid();
+        seen2.add(key);
+      };
+      for (const photo of photos) {
+        const mark = markOf(photo), size = version === 1 ? Number(photo?.size) : photo?.size;
+        if (!Number.isInteger(size) || size < 1 || size > (mark ? MAX_MEDIA_BYTES : MAX_PHOTO_BYTES)) invalid();
+        if (!mark) {
+          if (version === 1) continue;
+          const key = photo.backupId || photo.id;
+          if (!isRealDate(photo.date) || ![photo.id, key].every((id2) => text2(id2) && id2.trim()) || !optionalNumbers(photo) || !(text2(photo.contentType) && DAY_TYPE.test(photo.contentType))) invalid();
+          once(`day ${photo.date} ${key}`);
+          continue;
+        }
+        const type = typeof photo.contentType === "string" ? photo.contentType.toLowerCase() : "";
+        if (!MARK_TYPES[mark].some((prefix) => type.startsWith(prefix)) || !optional(photo.name, "string") || !optionalNumbers(photo)) invalid();
+        if (isSplashEntry(photo)) {
+          if (typeof photo.backupId !== "string" || !photo.backupId.trim()) invalid();
+          once(`splash ${photo.backupId}`);
+          continue;
+        }
+        if (version === 1 || typeof photo.id !== "string" || !MEDIA_ID2.test(photo.id)) invalid();
+        const id = photo.id.toLowerCase(), file = `${size} ${type}`;
+        if (mark === WALL && !(WALLS.includes(photo.wall) && focus(photo.x) && focus(photo.y))) invalid();
+        once(`${mark === WALL ? photo.wall : mark} ${id}`);
+        if (files.has(id) && files.get(id) !== file) invalid();
+        files.set(id, file);
       }
-      return size;
     }
     function validateManifest(manifest) {
-      if (manifest?.format !== FORMAT || manifest?.version !== VERSION || !Array.isArray(manifest.photos) || !manifest.backup) {
+      if (manifest?.format === FORMAT && Number.isInteger(manifest.version) && manifest.version > VERSION) throw new Error("unsupported-media-version");
+      if (manifest?.format !== FORMAT || ![1, VERSION].includes(manifest?.version) || !Array.isArray(manifest.photos) || !manifest.backup) {
         throw new Error("Unsupported media backup");
       }
+      const { missing } = manifest;
+      if (missing !== void 0 && !(manifest.version === VERSION && missing && typeof missing === "object" && !Array.isArray(missing) && Object.entries(missing).every(([kind, count]) => MISSING_KINDS.includes(kind) && Number.isInteger(count) && count > 0))) {
+        throw new Error("Invalid media manifest");
+      }
+      validateEntries(manifest.photos, manifest.version);
     }
-    function photoManifestEntry(photo, blob) {
-      if (blob.size > MAX_PHOTO_BYTES) throw new Error("Invalid media record");
+    function photoManifestEntry(photo, size, type) {
+      if (!Number.isInteger(size) || photo.read && !text2(photo.contentType)) throw new Error("Invalid media record");
       return {
         id: photo.id,
         backupId: photo.backupId || photo.id,
         date: photo.date,
-        contentType: photo.contentType || blob.type || "application/octet-stream",
-        size: blob.size,
+        contentType: photo.contentType || type || "application/octet-stream",
+        size,
         width: photo.width || 0,
         height: photo.height || 0,
-        createdAt: photo.createdAt || 0
+        createdAt: photo.createdAt || 0,
+        ...isSplashEntry(photo) && photo.name ? { name: String(photo.name).slice(0, 80) } : {},
+        // A wall item's name is its file name and comes back exactly.
+        ...photo.date === WALL && photo.name !== void 0 ? { name: photo.name } : {},
+        ...photo.date === WALL ? { wall: photo.wall, x: photo.x, y: photo.y } : {}
       };
     }
     async function readPhoto(photo, fetcher) {
@@ -4195,37 +4251,52 @@ var LifeLedgerCore = (() => {
       if (!response.ok || response.redirected) throw new Error(`Unable to read photo ${photo.id}`);
       const blob = await response.blob();
       const type = String(response.headers?.get?.("content-type") || blob.type || "").toLowerCase();
-      if (type && !type.startsWith("image/") && !type.startsWith("application/octet-stream")) throw new Error(`Unable to read photo ${photo.id}`);
+      const allowed = [...MARK_TYPES[markOf(photo)] || ["image/"], "application/octet-stream"];
+      if (type && !allowed.some((prefix) => type.startsWith(prefix))) throw new Error(`Unable to read photo ${photo.id}`);
       return blob;
     }
-    async function inspectPhoto(photo, fetcher = fetch) {
-      return photoManifestEntry(photo, await readPhoto(photo, fetcher));
+    async function readEntry(photo, fetcher) {
+      if (!photo.read) return readPhoto(photo, fetcher);
+      const blob = await photo.read();
+      if (blob?.size !== photo.size) throw new Error(`Invalid media record for photo ${photo.id}`);
+      return blob;
     }
-    async function writeBundle(sink, backup, photos, fetcher = fetch) {
-      const photoMeta = [];
-      for (const photo of photos) {
-        photoMeta.push(await inspectPhoto(photo, fetcher));
-      }
+    function bundleHeader(backup, photoMeta, missing) {
+      const lost = Object.fromEntries(Object.entries(missing || {}).filter(([, count]) => count !== 0));
       const manifest = {
         format: FORMAT,
-        version: VERSION,
+        version: photoMeta.some(markOf) || Object.keys(lost).length ? VERSION : 1,
         exportedAt: (/* @__PURE__ */ new Date()).toISOString(),
         backup,
-        photos: photoMeta
+        photos: photoMeta,
+        ...Object.keys(lost).length ? { missing: lost } : {}
       };
-      const manifestBytes = new TextEncoder().encode(JSON.stringify(manifest));
-      if (!manifestBytes.length || manifestBytes.length > MAX_MANIFEST_BYTES) throw new Error("Invalid media manifest");
-      await sink.write(MAGIC);
-      await sink.write(uint32(manifestBytes.length));
-      await sink.write(manifestBytes);
+      const encode = () => new TextEncoder().encode(JSON.stringify(manifest));
+      let manifestBytes = encode();
+      if (manifest.version === 1 && manifestBytes.length > MAX_V1_MANIFEST_BYTES) {
+        manifest.version = VERSION;
+        manifestBytes = encode();
+      }
+      if (manifestBytes.length > MAX_MANIFEST_BYTES) throw new Error("Invalid media manifest");
+      if (!photoMeta.every((photo) => markOf(photo) || isRealDate(photo.date))) throw new Error("Invalid media record");
+      validateManifest(manifest);
+      return [MAGIC, uint32(manifestBytes.length), manifestBytes];
+    }
+    async function writeBundle(sink, backup, photos, fetcher = fetch, missing) {
+      const photoMeta = [];
+      for (const photo of photos) {
+        if (photo.read) photoMeta.push(photoManifestEntry(photo, photo.size));
+        else {
+          const blob = await readPhoto(photo, fetcher);
+          photoMeta.push(photoManifestEntry(photo, blob.size, blob.type));
+        }
+      }
+      for (const part of bundleHeader(backup, photoMeta, missing)) await sink.write(part);
       for (let index = 0; index < photos.length; index += 1) {
         const photo = photos[index];
-        const blob = await readPhoto(photo, fetcher);
-        try {
-          if (blob.size !== photoMeta[index].size) throw new Error(`Invalid media record for photo ${photo.id}`);
-          await copyBlobInChunks(blob, sink);
-        } finally {
-        }
+        const blob = await readEntry(photo, fetcher);
+        if (blob.size !== photoMeta[index].size) throw new Error(`Invalid media record for photo ${photo.id}`);
+        await copyBlobInChunks(blob, sink);
       }
     }
     async function copyBlobInChunks(blob, sink) {
@@ -4237,28 +4308,50 @@ var LifeLedgerCore = (() => {
         offset += bytes.byteLength;
       }
     }
-    async function createBundle(backup, photos, fetcher = fetch) {
-      const chunks = [];
-      await writeBundle({ write: async (chunk) => chunks.push(chunk) }, backup, photos, fetcher);
-      return new Blob(chunks, { type: "application/x-life-ledger-media" });
+    async function createBundle(backup, photos, fetcher = fetch, missing) {
+      const blobs = [], photoMeta = [];
+      for (const photo of photos) {
+        const blob = await readEntry(photo, fetcher);
+        blobs.push(blob);
+        photoMeta.push(photoManifestEntry(photo, blob.size, blob.type));
+      }
+      return new Blob([...bundleHeader(backup, photoMeta, missing), ...blobs], { type: "application/x-life-ledger-media" });
     }
     async function isBundle(file) {
       if (!(file instanceof Blob) || file.size < MAGIC.length + 4) return false;
       const bytes = new Uint8Array(await file.slice(0, MAGIC.length).arrayBuffer());
       return bytes.every((byte, index) => byte === MAGIC[index]);
     }
+    const inBundle = (error) => {
+      if (error && typeof error === "object") error.inBundle = true;
+      throw error;
+    };
     async function parseBundleHeader(source, fileSize) {
       const magic = await readExact(source, MAGIC.length);
       if (!magic.every((byte, index) => byte === MAGIC[index])) throw new Error("Invalid Life Ledger media backup");
-      const lengthBytes = await readExact(source, 4);
-      const manifestLength = new DataView(lengthBytes.buffer).getUint32(0, true);
-      if (!manifestLength || manifestLength > MAX_MANIFEST_BYTES) throw new Error("Invalid media manifest");
-      const manifestBytes = await readExact(source, manifestLength);
-      const manifest = JSON.parse(new TextDecoder().decode(manifestBytes));
-      validateManifest(manifest);
-      const headerEnd = MAGIC.length + 4 + manifestLength;
-      if (headerEnd > fileSize) throw new Error("Invalid media manifest");
-      return { manifest, headerEnd };
+      try {
+        const lengthBytes = await readExact(source, 4);
+        const manifestLength = new DataView(lengthBytes.buffer).getUint32(0, true);
+        if (!manifestLength || manifestLength > MAX_MANIFEST_BYTES) throw new Error("Invalid media manifest");
+        const manifestBytes = await readExact(source, manifestLength);
+        const manifest = JSON.parse(new TextDecoder().decode(manifestBytes));
+        if (manifest?.version === 1 && manifestLength > MAX_V1_MANIFEST_BYTES) throw new Error("Invalid media manifest");
+        validateManifest(manifest);
+        const headerEnd = MAGIC.length + 4 + manifestLength;
+        if (headerEnd > fileSize) throw new Error("Invalid media manifest");
+        let end = headerEnd;
+        for (const photo of manifest.photos) {
+          end += Number(photo.size);
+          if (end > fileSize) throw new Error("Invalid media record");
+        }
+        if (end !== fileSize) throw new Error("Unexpected media backup content");
+        return { manifest, headerEnd };
+      } catch (error) {
+        return inBundle(error);
+      }
+    }
+    async function parseBundleManifest(source, fileSize) {
+      return (await parseBundleHeader(source, fileSize)).manifest;
     }
     async function parseBundle(file) {
       if (!await isBundle(file)) throw new Error("Invalid Life Ledger media backup");
@@ -4273,31 +4366,25 @@ var LifeLedgerCore = (() => {
       };
       const { manifest, headerEnd } = await parseBundleHeader(source, file.size);
       let offset = headerEnd;
-      const entries = [];
-      for (const photo of manifest.photos) {
-        const size = validatePhotoMeta(photo, file.size, offset);
-        entries.push({ photo, blob: file.slice(offset, offset + size, photo.contentType) });
-        offset += size;
-      }
-      if (offset !== file.size) throw new Error("Unexpected media backup content");
+      const entries = manifest.photos.map((photo) => {
+        const blob = file.slice(offset, offset += Number(photo.size), photo.contentType);
+        return { photo, blob };
+      });
       return { manifest, entries };
     }
     async function parseBundleStream(source, fileSize) {
       const { manifest, headerEnd } = await parseBundleHeader({ read: (length) => source.read(length) }, fileSize);
-      let offset = headerEnd;
-      const entries = [];
-      for (const photo of manifest.photos) {
-        const size = validatePhotoMeta(photo, fileSize, offset);
-        offset += size;
-        entries.push({
-          photo,
-          async readBlob() {
-            const bytes = await readExact(source, size);
-            return new Blob([bytes], { type: photo.contentType || "application/octet-stream" });
-          }
-        });
-      }
-      if (offset !== fileSize) throw new Error("Unexpected media backup content");
+      let next = 0;
+      const entries = manifest.photos.map((photo, index) => ({
+        photo,
+        async readBlob() {
+          if (index !== next) throw new Error("Media entries must be read in order, each once");
+          next = -1;
+          const bytes = await readExact(source, Number(photo.size)).catch(inBundle);
+          next = index + 1;
+          return new Blob([bytes], { type: photo.contentType || "application/octet-stream" });
+        }
+      }));
       return { manifest, entries };
     }
     async function parseBundlePreview(source, fileSize) {
@@ -4315,7 +4402,9 @@ var LifeLedgerCore = (() => {
       parseBundle,
       parseBundleStream,
       parseBundlePreview,
-      isBundle
+      parseBundleManifest,
+      isBundle,
+      isSplashEntry
     };
   })(window);
 
@@ -5404,16 +5493,20 @@ var LifeLedgerCore = (() => {
     BACKUP_PREFERENCES_MIN_SCHEMA: () => BACKUP_PREFERENCES_MIN_SCHEMA,
     BACKUP_PREFERENCES_VERSION: () => BACKUP_PREFERENCES_VERSION,
     BACKUP_PREFERENCE_FIELDS: () => BACKUP_PREFERENCE_FIELDS,
+    BACKUP_PREF_ANDROID_CARDS: () => BACKUP_PREF_ANDROID_CARDS,
     BACKUP_PREF_CALENDAR_VIEWS: () => BACKUP_PREF_CALENDAR_VIEWS,
     BACKUP_PREF_CARD_SIZES: () => BACKUP_PREF_CARD_SIZES,
     BACKUP_PREF_FONTS: () => BACKUP_PREF_FONTS,
     BACKUP_PREF_LANGUAGES: () => BACKUP_PREF_LANGUAGES,
     BACKUP_PREF_PALETTES: () => BACKUP_PREF_PALETTES,
+    BACKUP_PREF_SPLASH_FREQUENCIES: () => BACKUP_PREF_SPLASH_FREQUENCIES,
     BACKUP_PREF_THEMES: () => BACKUP_PREF_THEMES,
     BACKUP_PREF_WALL_FITS: () => BACKUP_PREF_WALL_FITS,
     BACKUP_PREF_WEEK_MODULES: () => BACKUP_PREF_WEEK_MODULES,
     RESTORE_SAFETY_VERSION: () => RESTORE_SAFETY_VERSION,
     applyBackupPreferences: () => applyBackupPreferences,
+    backupPrefAndroidDisplay: () => backupPrefAndroidDisplay,
+    backupPrefAndroidSplash: () => backupPrefAndroidSplash,
     backupPrefBoolean: () => backupPrefBoolean,
     backupPrefChoice: () => backupPrefChoice,
     backupPrefEffectiveReminder: () => backupPrefEffectiveReminder,
@@ -5431,6 +5524,7 @@ var LifeLedgerCore = (() => {
     backupPrefTodayCards: () => backupPrefTodayCards,
     backupPrefWallPrefs: () => backupPrefWallPrefs,
     backupPrefWeatherCity: () => backupPrefWeatherCity,
+    backupPrefWriteAndroidSplash: () => backupPrefWriteAndroidSplash,
     backupPreferenceStorageKey: () => backupPreferenceStorageKey,
     backupPreferencesForScope: () => backupPreferencesForScope,
     createRestoreSafetySnapshot: () => createRestoreSafetySnapshot,
@@ -5562,6 +5656,25 @@ var LifeLedgerCore = (() => {
     }
     return Object.keys(result).length ? result : void 0;
   }
+  var BACKUP_PREF_ANDROID_CARDS = Object.freeze(["quote", "weather", "mood", "habits", "focusSpend", "wall", "rhythm"]);
+  var BACKUP_PREF_SPLASH_FREQUENCIES = Object.freeze(["daily", "always", "off"]);
+  function backupPrefAndroidDisplay(value) {
+    if (!backupPrefIsRecord(value)) return void 0;
+    return { fontScale: value.fontScale === "large" ? "large" : "normal", reducedMotion: value.reducedMotion === true };
+  }
+  function backupPrefAndroidSplash(value) {
+    if (!backupPrefIsRecord(value)) return void 0;
+    return {
+      frequency: BACKUP_PREF_SPLASH_FREQUENCIES.includes(value.frequency) ? value.frequency : "daily",
+      musicEnabled: value.musicEnabled === true,
+      activeImageId: backupPrefText(value.activeImageId, 120),
+      activeAudioId: backupPrefText(value.activeAudioId, 120)
+    };
+  }
+  function backupPrefWriteAndroidSplash(value, currentRaw) {
+    const shown = backupPrefRawJson(currentRaw)?.lastShownDate;
+    return JSON.stringify({ ...value, lastShownDate: /^\d{4}-\d{2}-\d{2}$/.test(shown) ? shown : "" });
+  }
   var backupPrefJson = (value) => JSON.stringify(value);
   var BACKUP_PREFERENCE_FIELDS = Object.freeze([
     { name: "language", key: "life-ledger-language", parse: backupPrefRawText, clean: backupPrefChoice(BACKUP_PREF_LANGUAGES), write: String },
@@ -5581,7 +5694,10 @@ var LifeLedgerCore = (() => {
     { name: "wallPrefs1", key: "life-ledger-wall-prefs", suffixed: true, parse: backupPrefRawJson, clean: backupPrefWallPrefs, write: backupPrefJson },
     { name: "wallPrefs2", key: "life-ledger-wall-prefs-2", suffixed: true, parse: backupPrefRawJson, clean: backupPrefWallPrefs, write: backupPrefJson },
     { name: "wallPrefs3", key: "life-ledger-wall-prefs-3", suffixed: true, parse: backupPrefRawJson, clean: backupPrefWallPrefs, write: backupPrefJson },
-    { name: "photoFrames", key: "life-ledger-photo-frames", parse: backupPrefRawJson, clean: backupPrefPhotoFrames, write: backupPrefJson }
+    { name: "photoFrames", key: "life-ledger-photo-frames", parse: backupPrefRawJson, clean: backupPrefPhotoFrames, write: backupPrefJson },
+    { name: "androidTodayCards", key: "life-ledger-android-today-cards-v1", keepIfAbsent: true, parse: backupPrefRawJson, clean: backupPrefList(BACKUP_PREF_ANDROID_CARDS), write: backupPrefJson },
+    { name: "androidDisplay", key: "life-ledger-android-display-v1", keepIfAbsent: true, parse: backupPrefRawJson, clean: backupPrefAndroidDisplay, write: backupPrefJson },
+    { name: "androidSplash", key: "life-ledger-android-splash-v1", keepIfAbsent: true, parse: backupPrefRawJson, clean: backupPrefAndroidSplash, write: backupPrefWriteAndroidSplash }
   ]);
   function backupPreferenceStorageKey(field, suffix = "") {
     return field.key + (field.suffixed ? suffix : "");
@@ -5626,7 +5742,7 @@ var LifeLedgerCore = (() => {
     if (raw?.format !== BACKUP_FORMAT || !(Number(raw.schemaVersion) >= BACKUP_PREFERENCES_MIN_SCHEMA) || raw.scope !== "all") return null;
     return decodeBackupPreferences(raw.preferences);
   }
-  function applyBackupPreferences(storage2, envelope, { suffix = "", permission, keepMissing = false } = {}) {
+  function applyBackupPreferences(storage2, envelope, { suffix = "", permission, keepMissing = false, keepAbsent = false, covered } = {}) {
     const decoded = decodeBackupPreferences(envelope);
     if (!decoded || !storage2 || typeof storage2.setItem !== "function") return false;
     for (const field of BACKUP_PREFERENCE_FIELDS) {
@@ -5641,10 +5757,10 @@ var LifeLedgerCore = (() => {
           continue;
         }
         try {
-          storage2.setItem(key, field.write(value));
+          storage2.setItem(key, field.write(value, storage2.getItem(key)));
         } catch {
         }
-      } else if (!keepMissing) {
+      } else if (!keepMissing && (!(keepAbsent && field.keepIfAbsent) || Array.isArray(covered) && covered.includes(field.name))) {
         try {
           storage2.removeItem?.(key);
         } catch {
@@ -5654,7 +5770,7 @@ var LifeLedgerCore = (() => {
     return true;
   }
   function restoreBackupPreferences(storage2, snapshot2, options = {}) {
-    return applyBackupPreferences(storage2, snapshot2, options);
+    return applyBackupPreferences(storage2, snapshot2, { ...options, keepAbsent: true });
   }
   var RESTORE_SAFETY_VERSION = 1;
   function createRestoreSafetySnapshot(currentState, storage2, { suffix = "" } = {}) {
@@ -5662,7 +5778,8 @@ var LifeLedgerCore = (() => {
       version: RESTORE_SAFETY_VERSION,
       savedAt: Date.now(),
       state: cloneData(currentState),
-      preferences: encodeBackupPreferences(storage2, { suffix })
+      preferences: encodeBackupPreferences(storage2, { suffix }),
+      coveredPreferences: BACKUP_PREFERENCE_FIELDS.filter((field) => field.keepIfAbsent).map((field) => field.name)
     };
   }
 
@@ -7300,6 +7417,27 @@ var LifeLedgerCore = (() => {
         mediaInvalid: "\u65E0\u6CD5\u8BFB\u53D6\u8FD9\u4E2A\u7167\u7247\u5907\u4EFD\u3002\u8BF7\u9009\u62E9 Life Ledger \u5BFC\u51FA\u7684 .llmedia \u6587\u4EF6\u3002",
         diskFull: "\u78C1\u76D8\u7A7A\u95F4\u4E0D\u8DB3\uFF0C\u6CA1\u6709\u4FDD\u5B58\u3002",
         deviceFull: "\u672C\u673A\u7A7A\u95F4\u4E0D\u8DB3\uFF0C\u8BB0\u5F55\u6CA1\u6709\u6539\u52A8\u3002",
+        kinds: { day: "\u65E5\u8BB0\u7167\u7247 {n} \u5F20", wall: "\u7167\u7247\u5899 {n} \u9879", insight: "\u6D1E\u89C1\u56FE\u7247 {n} \u5F20", splash: "\u540D\u8A00\u56FE\u7247\u548C\u97F3\u4E50 {n} \u4E2A" },
+        mediaHolds: "\u6587\u4EF6\u91CC\u6709\uFF1A{list}",
+        mediaLacks: "\u6587\u4EF6\u91CC\u7F3A\u5C11\uFF1A{list}",
+        mediaNoRoom: "\u6709 {n} \u5F20\u65E5\u8BB0\u7167\u7247\u653E\u4E0D\u4E0B\uFF08\u6BCF\u5929\u6700\u591A 3 \u5F20\uFF09\u3002",
+        mediaAlsoUpload: "\u8FD9\u53F0\u8BBE\u5907\u7167\u7247\u5899\u4E0A\u7684 {n} \u9879\u4E5F\u4F1A\u4E00\u8D77\u4E0A\u4F20\u5230\u4E91\u7AEF\u3002",
+        mediaWallConflict: "\u8FD9\u53F0\u8BBE\u5907\u7167\u7247\u5899\u4E0A\u7684\u201C{name}\u201D\uFF0C\u5728\u4E91\u7AEF\u540C\u4E00\u7F16\u53F7\u4E0B\u662F\u53E6\u4E00\u4E2A\u6587\u4EF6\uFF0C\u6240\u4EE5\u6062\u590D\u505C\u6B62\u4E86\u3002\u8BB0\u5F55\u6CA1\u6709\u6539\u52A8\u3002",
+        mediaTypeAsk: "\u6709 {n} \u9879\u7167\u7247\u5899\u6216\u6D1E\u89C1\u56FE\u7247\u7684\u683C\u5F0F\u8FD9\u91CC\u5B58\u4E0D\u4E86\uFF0C\u4E0D\u4F1A\u6062\u590D\u3002",
+        mediaNoCheck: "\u6CA1\u6CD5\u6838\u5BF9\u8FD9\u91CC\u5DF2\u7ECF\u6709\u54EA\u4E9B\u7167\u7247\uFF0C\u6240\u4EE5\u6CA1\u6709\u6062\u590D\u3002\u8BB0\u5F55\u6CA1\u6709\u6539\u52A8\u3002\u8BF7\u5237\u65B0\u9875\u9762\u540E\u518D\u8BD5\u3002",
+        mediaChecking: "\u6B63\u5728\u68C0\u67E5\u5907\u4EFD\u6587\u4EF6\u2026\u2026",
+        mediaProgress: "\u6B63\u5728\u6062\u590D\u7B2C {i} / {n} \u9879\u2026\u2026",
+        mediaOwnProgress: "\u6B63\u5728\u4E0A\u4F20\u672C\u673A\u7167\u7247\u5899\u7684\u7B2C {i} / {n} \u9879\u2026\u2026",
+        mediaDayLeft: "\u6709 {n} \u5F20\u7167\u7247\u6CA1\u6709\u6062\u590D\uFF1A\u90A3\u4E00\u5929\u5DF2\u7ECF\u6709 3 \u5F20\u7167\u7247\u3002",
+        mediaDifferent: "\u6709 {n} \u9879\u6CA1\u6709\u6062\u590D\uFF1A\u8FD9\u91CC\u5DF2\u7ECF\u6709\u540C\u4E00\u7F16\u53F7\u4F46\u5185\u5BB9\u4E0D\u540C\u7684\u6587\u4EF6\uFF0C\u4FDD\u7559\u4E86\u539F\u6765\u7684\u3002",
+        mediaTypeLeft: "\u6709 {n} \u9879\u6CA1\u6709\u6062\u590D\uFF1A\u8FD9\u91CC\u5B58\u4E0D\u4E86\u5B83\u7684\u683C\u5F0F\u3002",
+        mediaBroken: "\u8FD9\u4E2A\u7167\u7247\u5907\u4EFD\u8BFB\u4E0D\u51FA\u6765\uFF0C\u6216\u5728\u4F60\u786E\u8BA4\u4E4B\u540E\u53D8\u8FC7\u3002\u8BB0\u5F55\u6CA1\u6709\u6539\u52A8\u3002\u8BF7\u91CD\u65B0\u9009\u62E9\u6587\u4EF6\u3002",
+        mediaCloudFull: "\u4E91\u7AEF\u7167\u7247\u7A7A\u95F4\u6216\u672C\u6708\u989D\u5EA6\u5DF2\u7ECF\u7528\u5B8C\uFF0C\u6062\u590D\u505C\u6B62\u4E86\u3002\u8BB0\u5F55\u6CA1\u6709\u6539\u52A8\u3002",
+        mediaSignedOut: "\u767B\u5F55\u5DF2\u8FC7\u671F\uFF0C\u6062\u590D\u505C\u6B62\u4E86\u3002\u8BB0\u5F55\u6CA1\u6709\u6539\u52A8\u3002\u8BF7\u5237\u65B0\u9875\u9762\u91CD\u65B0\u767B\u5F55\u540E\u518D\u8BD5\u3002",
+        mediaOffline: "\u8FDE\u4E0D\u4E0A\u7F51\u7EDC\uFF0C\u6062\u590D\u505C\u6B62\u4E86\u3002\u8BB0\u5F55\u6CA1\u6709\u6539\u52A8\u3002\u8BF7\u8054\u7F51\u540E\u518D\u8BD5\u3002",
+        mediaWallFirst: "\u7167\u7247\u5899\u8FD8\u6CA1\u6709\u540C\u6B65\u597D\uFF0C\u6216\u672C\u673A\u7167\u7247\u8BFB\u4E0D\u51FA\u6765\uFF0C\u6240\u4EE5\u6CA1\u6709\u6062\u590D\u3002\u8BB0\u5F55\u6CA1\u6709\u6539\u52A8\u3002\u8BF7\u5237\u65B0\u9875\u9762\uFF0C\u7B49\u540C\u6B65\u5B8C\u6210\u540E\u518D\u8BD5\u3002",
+        mediaStopped: "\u6062\u590D\u6CA1\u6709\u5B8C\u6210\uFF0C\u8BB0\u5F55\u6CA1\u6709\u6539\u52A8\u3002\u8BF7\u518D\u8BD5\u4E00\u6B21\u3002",
+        mediaKept: "\u5DF2\u7ECF\u5B58\u8FDB\u53BB\u7684\u56FE\u7247\u4F1A\u4FDD\u7559\uFF0C\u518D\u8BD5\u4E00\u6B21\u4E0D\u4F1A\u91CD\u590D\u3002",
         summary: "{scope} \xB7 {habits} \u4E2A\u4E60\u60EF \xB7 {days} \u5929\u8BB0\u5F55 \xB7 \u5BFC\u51FA\u4E8E {date}",
         scopeAll: "\u5B8C\u6574\u5907\u4EFD",
         scopePartial: "\u90E8\u5206\u5907\u4EFD",
@@ -8107,6 +8245,27 @@ var LifeLedgerCore = (() => {
         mediaInvalid: "This photo backup could not be read. Choose a .llmedia file exported by Life Ledger.",
         diskFull: "The disk is full. Nothing was saved.",
         deviceFull: "This device is out of space. Your records were not changed.",
+        kinds: { day: "day photos: {n}", wall: "photo wall items: {n}", insight: "insight pictures: {n}", splash: "quote pictures and music: {n}" },
+        mediaHolds: "In the file: {list}",
+        mediaLacks: "Missing from the file: {list}",
+        mediaNoRoom: "{n} day photo(s) will not fit: a day holds three.",
+        mediaAlsoUpload: "{n} photo wall item(s) already on this device will be uploaded to the cloud too.",
+        mediaWallConflict: "\u201C{name}\u201D on this device's photo wall has a different file under the same ID in the cloud, so the restore stopped. Your records are unchanged.",
+        mediaTypeAsk: "{n} photo wall or insight item(s) have a format that cannot be stored here and will not be restored.",
+        mediaNoCheck: "The photos already here could not be checked, so nothing was restored. Your records are unchanged. Reload the page and try again.",
+        mediaChecking: "Checking the backup file\u2026",
+        mediaProgress: "Restoring item {i} of {n}\u2026",
+        mediaOwnProgress: "Uploading this device's wall item {i} of {n}\u2026",
+        mediaDayLeft: "{n} photo(s) were not restored: that day already has three photos.",
+        mediaDifferent: "{n} item(s) were not restored: a different file with the same ID is already here and was kept.",
+        mediaTypeLeft: "{n} item(s) were not restored: their format cannot be stored here.",
+        mediaBroken: "This photo backup could not be read, or it changed after you confirmed. Your records are unchanged. Choose the file again.",
+        mediaCloudFull: "The cloud photo space or this month's allowance is used up, so the restore stopped. Your records are unchanged.",
+        mediaSignedOut: "Your sign-in has expired, so the restore stopped. Your records are unchanged. Reload the page, sign in and try again.",
+        mediaOffline: "There is no connection, so the restore stopped. Your records are unchanged. Try again when you are online.",
+        mediaWallFirst: "A photo wall has not synced yet, or the photos on this device could not be read, so nothing was restored. Your records are unchanged. Reload the page, wait for the sync and try again.",
+        mediaStopped: "The restore did not finish. Your records are unchanged. Try again.",
+        mediaKept: "Pictures already stored stay; trying again adds none twice.",
         summary: "{scope} \xB7 {habits} habits \xB7 {days} recorded days \xB7 exported {date}",
         scopeAll: "Complete backup",
         scopePartial: "Partial backup",
@@ -8914,6 +9073,27 @@ var LifeLedgerCore = (() => {
         mediaInvalid: "Diese Fotosicherung konnte nicht gelesen werden. W\xE4hle eine von Life Ledger exportierte .llmedia-Datei.",
         diskFull: "Nicht genug Speicherplatz auf dem Datentr\xE4ger. Es wurde nichts gespeichert.",
         deviceFull: "Nicht genug Speicherplatz auf diesem Ger\xE4t. Deine Eintr\xE4ge wurden nicht ge\xE4ndert.",
+        kinds: { day: "Tagesfotos: {n}", wall: "Fotowand-Eintr\xE4ge: {n}", insight: "Einblick-Bilder: {n}", splash: "Bilder und Musik zum Spruch: {n}" },
+        mediaHolds: "In der Datei: {list}",
+        mediaLacks: "Fehlt in der Datei: {list}",
+        mediaNoRoom: "{n} Tagesfoto(s) passen nicht: Ein Tag fasst drei.",
+        mediaAlsoUpload: "{n} Fotowand-Element(e) dieses Ger\xE4ts werden ebenfalls in die Cloud hochgeladen.",
+        mediaWallConflict: "\u201E{name}\u201C auf der Fotowand dieses Ger\xE4ts hat in der Cloud unter derselben Kennung eine andere Datei, daher wurde die Wiederherstellung angehalten. Deine Eintr\xE4ge sind unver\xE4ndert.",
+        mediaTypeAsk: "{n} Fotowand- oder Einblick-Element(e) haben ein Format, das hier nicht gespeichert werden kann, und werden nicht wiederhergestellt.",
+        mediaNoCheck: "Die vorhandenen Fotos konnten nicht gepr\xFCft werden, daher wurde nichts wiederhergestellt. Deine Eintr\xE4ge sind unver\xE4ndert. Bitte Seite neu laden und erneut versuchen.",
+        mediaChecking: "Sicherungsdatei wird gepr\xFCft \u2026",
+        mediaProgress: "Element {i} von {n} wird wiederhergestellt \u2026",
+        mediaOwnProgress: "Wandelement {i} von {n} dieses Ger\xE4ts wird hochgeladen \u2026",
+        mediaDayLeft: "{n} Foto(s) nicht wiederhergestellt: Der Tag hat bereits drei Fotos.",
+        mediaDifferent: "{n} Element(e) nicht wiederhergestellt: Hier liegt bereits eine andere Datei mit derselben Kennung; sie bleibt.",
+        mediaTypeLeft: "{n} Element(e) nicht wiederhergestellt: Ihr Format kann hier nicht gespeichert werden.",
+        mediaBroken: "Diese Fotosicherung ist nicht lesbar oder wurde nach deiner Best\xE4tigung ge\xE4ndert. Deine Eintr\xE4ge sind unver\xE4ndert. Bitte die Datei erneut w\xE4hlen.",
+        mediaCloudFull: "Der Cloud-Fotospeicher oder das Monatskontingent ist aufgebraucht, die Wiederherstellung wurde angehalten. Deine Eintr\xE4ge sind unver\xE4ndert.",
+        mediaSignedOut: "Deine Anmeldung ist abgelaufen, die Wiederherstellung wurde angehalten. Deine Eintr\xE4ge sind unver\xE4ndert. Bitte neu laden, anmelden und erneut versuchen.",
+        mediaOffline: "Keine Verbindung, die Wiederherstellung wurde angehalten. Deine Eintr\xE4ge sind unver\xE4ndert. Bitte online erneut versuchen.",
+        mediaWallFirst: "Eine Fotowand ist noch nicht synchronisiert oder die Fotos auf diesem Ger\xE4t sind nicht lesbar, daher wurde nichts wiederhergestellt. Deine Eintr\xE4ge sind unver\xE4ndert. Bitte neu laden, die Synchronisierung abwarten und erneut versuchen.",
+        mediaStopped: "Die Wiederherstellung wurde nicht abgeschlossen. Deine Eintr\xE4ge sind unver\xE4ndert. Bitte erneut versuchen.",
+        mediaKept: "Bereits gespeicherte Bilder bleiben; ein neuer Versuch f\xFCgt keines doppelt hinzu.",
         summary: "{scope} \xB7 {habits} Gewohnheiten \xB7 {days} Tage mit Eintr\xE4gen \xB7 exportiert {date}",
         scopeAll: "Vollst\xE4ndige Sicherung",
         scopePartial: "Teilsicherung",
@@ -9836,6 +10016,20 @@ ${b}`;
     restoredRecords: () => restoredRecords,
     undoneRecords: () => undoneRecords
   });
+
+  // core/wall-media.js
+  function appendWallRows(wallMedia, added) {
+    const out = { ...wallMedia };
+    for (const [wall, rows] of Object.entries(added)) {
+      const have = Array.isArray(out[wall]) ? out[wall] : [];
+      const ids = new Set(have.map((row) => row.id));
+      const fresh = rows.filter((row) => !ids.has(row.id) && ids.add(row.id)).map(({ blob, size, local, ...row }) => row);
+      if (fresh.length) out[wall] = [...have, ...fresh];
+    }
+    return out;
+  }
+
+  // core/restore.js
   function draftStorage(storage2) {
     const changes2 = /* @__PURE__ */ new Map();
     let before = [];
@@ -9878,7 +10072,7 @@ ${b}`;
     for (const part of ["profile", "prefs"]) if (out[part] === void 0) delete out[part];
     return out;
   }
-  function restoredRecords({ picked, current, storage: storage2, suffix = "", cloud = false, now = Date.now(), lang, sampleShown = false, sampleEnds = false, blank }) {
+  function restoredRecords({ picked, current, storage: storage2, suffix = "", cloud = false, now = Date.now(), lang, sampleShown = false, sampleEnds = false, blank, wallRows = {} }) {
     const complete = picked.scope === "all", settings = draftStorage(storage2);
     const undoCopy = undoCopyOf(current, storage2, { suffix, now });
     const records = complete ? cloneData(picked.data) : mergeBackupData(sampleEnds ? blank : current, picked.data, lang);
@@ -9888,7 +10082,7 @@ ${b}`;
       }
       records.profile ??= cloneData(current.profile);
       records.prefs = cloneData(current.prefs);
-      if (picked.preferences && applyBackupPreferences(settings, picked.preferences, { suffix })) {
+      if (picked.preferences && applyBackupPreferences(settings, picked.preferences, { suffix, keepAbsent: true })) {
         const name = storedName(settings);
         if (hasName(name)) setName(settings, { ...name, updatedAt: now });
         else setName(settings, storedName(storage2));
@@ -9899,6 +10093,7 @@ ${b}`;
       }
     }
     const next = finished(records, current, { cloud, now, demo: sampleEnds ? void 0 : current.meta?.demo });
+    if (Object.keys(wallRows).length) next.wallMedia = appendWallRows(next.wallMedia, wallRows);
     return { records: keepTimes(next, [next, current]), undoCopy, settings };
   }
   function readUndoCopy(text2) {
@@ -9908,13 +10103,13 @@ ${b}`;
     const readable = !bare && copy.version === RESTORE_SAFETY_VERSION && decodeBackupPreferences(copy.preferences);
     const preferences = readable ? copy.preferences : void 0;
     const stored = bare ? copy : copy.state;
-    return { stored, data: importedPayload(stored).data, preferences, savedAt: bare ? void 0 : copy.savedAt };
+    return { stored, data: importedPayload(stored).data, preferences, covered: readable ? copy.coveredPreferences : void 0, savedAt: bare ? void 0 : copy.savedAt };
   }
   function undoneRecords({ copy, archive = [], current, storage: storage2, suffix = "", cloud = false, now = Date.now() }) {
     if (!Array.isArray(archive)) throw new Error("invalid-restore-history");
     const settings = draftStorage(storage2), records = copy.data;
     const kept = [...archive.slice(-4), undoCopyOf(current, storage2, { suffix, now })];
-    if (copy.preferences) applyBackupPreferences(settings, copy.preferences, { suffix });
+    if (copy.preferences) applyBackupPreferences(settings, copy.preferences, { suffix, keepAbsent: true, covered: copy.covered });
     const name = cloud ? current.profile && readProfile(current.profile) : storedName(storage2);
     const known = copy.savedAt !== void 0 && (copy.preferences || cloud && copy.stored.profile);
     let after = name;

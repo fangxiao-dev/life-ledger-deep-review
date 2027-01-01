@@ -279,6 +279,54 @@ test("settings are only noted down until they are written, and can be put back",
   assert.deepEqual(d.settings(), { a: "1", b: "2" });
 });
 
+// The phone app's own settings: absent from a file means "says nothing", absent from an undo copy means "was not set".
+const CARDS = "life-ledger-android-today-cards-v1", DISPLAY = "life-ledger-android-display-v1", SPLASH = "life-ledger-android-splash-v1";
+const PHONE = {
+  [CARDS]: "[]",
+  [DISPLAY]: JSON.stringify({ fontScale: "large", reducedMotion: false }),
+  [SPLASH]: JSON.stringify({ frequency: "off", musicEnabled: true, activeImageId: "mine", activeAudioId: "", lastShownDate: "2026-10-05" }),
+};
+const parsedPhone = settings => [CARDS, DISPLAY, SPLASH].map(key => settings[key] === undefined ? null : JSON.parse(settings[key]));
+
+test("phone settings: a file without them, or with unreadable ones, leaves this device's values alone; undo keeps them too", () => {
+  for (const values of [{ theme: "dark" }, { theme: "dark", androidTodayCards: "all", androidDisplay: 7, androidSplash: ["x"] }]) {
+    const d = device(OLD, PHONE);
+    d.restore(file(values));
+    assert.deepEqual([d.settings()["life-ledger-theme"], parsedPhone(d.settings())], ["dark", parsedPhone(PHONE)]);
+    d.undoRestore();
+    assert.deepEqual(d.settings(), PHONE);
+  }
+});
+
+test("phone settings in a file replace this device's, wrong parts fall back to the default, and the last shown date stays local", () => {
+  const d = device(OLD, PHONE);
+  d.restore(file({
+    androidTodayCards: ["wall", "junk", "wall", "quote"], androidDisplay: { fontScale: "huge", reducedMotion: true },
+    androidSplash: { frequency: "hourly", musicEnabled: "yes", activeImageId: "theirs", activeAudioId: 5, lastShownDate: "2020-01-01" },
+  }));
+  assert.deepEqual(parsedPhone(d.settings()), [
+    ["wall", "quote"], { fontScale: "normal", reducedMotion: true },
+    { frequency: "daily", musicEnabled: false, activeImageId: "theirs", activeAudioId: "", lastShownDate: "2026-10-05" },
+  ]);
+  d.undoRestore();
+  assert.deepEqual(parsedPhone(d.settings()), parsedPhone(PHONE));
+});
+
+test("phone settings that were not set before a restore are removed again by undo", () => {
+  const d = device(OLD);
+  d.restore(file({ androidTodayCards: ["wall"], androidDisplay: { fontScale: "large" }, androidSplash: { frequency: "off" } }));
+  assert.equal(JSON.parse(d.settings()[SPLASH]).lastShownDate, "");
+  d.undoRestore();
+  assert.deepEqual(d.settings(), {});
+});
+
+test("an undo copy from an older build never looked at phone settings, so undoing with it keeps them", () => {
+  const d = device(NEW, { "life-ledger-theme": "dark", "life-ledger-font": "serif", ...PHONE });
+  d.undo = JSON.stringify({ version: 1, savedAt: 1, state: OLD, preferences: { version: 1, values: { theme: "light" } } });
+  d.undoRestore();
+  assert.deepEqual(d.settings(), { "life-ledger-theme": "light", ...PHONE });
+});
+
 // When each record last changed (core/times.js), through the same three ways.
 const D = "2026-09-01", NOTE = ["logs", "2026-09", "-01", "note"], MOOD = ["logs", "2026-09", "-01", "mood"];
 const TICK = ["done", "walk", "2026-09", "-01"], RUN = ["habits", "run"], WALL = ["wallMedia"];

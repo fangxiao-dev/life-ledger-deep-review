@@ -32,7 +32,7 @@ export async function readRemote(url, absent, type) {
 }
 export const readCloudMedia = async id => readRemote(wallUrl(id), ["WALL_NOT_FOUND"], /^(image|video)\//);
 
-async function sameBytes(a, b) {
+export async function sameBytes(a, b) {
   if (a.size !== b.size) return false;
   const [x, y] = await Promise.all([a, b].map(async blob => new Uint8Array(await blob.arrayBuffer())));
   return x.every((byte, i) => byte === y[i]);

@@ -37,7 +37,7 @@ test("Clear this device says what goes, behind the sample link and in the ordina
     "Löscht die Beispieldaten und was du darin erfasst hast; Name und Bild, Tagesfotos, Fotowände, Originale der Einblicke und Darstellung bleiben",
   ]);
   const [zh, en, de] = ["zh", "en", "de"].map(next => help(undefined, next));
-  assert.match(zh, /^删除.*名字头像.*；日期照片/);
-  assert.match(en, /^Removes.*name and picture.*; day photos/);
-  assert.match(de, /^Löscht.*Name und Bild.*; Tagesfotos/);
+  assert.match(zh, /^删除.*名字头像.*；日期照片.*名言图片和音乐.*保留$/);
+  assert.match(en, /^Removes.*name and picture.*; day photos.*opening quote&#x27;s pictures and music.* stay$/);
+  assert.match(de, /^Löscht.*Name und Bild.*; Tagesfotos.*Bilder und Musik zum Startzitat.* bleiben$/);
 });

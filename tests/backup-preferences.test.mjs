@@ -95,7 +95,7 @@ const SAFE_KEYS = [
   "life-ledger-sidebar-collapsed", "life-ledger-calendar-view", "life-ledger-reminder", "life-ledger-device-profile",
   "life-ledger-nav-order", "life-ledger-web-today-cards-v4", "life-ledger-weather-city", "life-ledger-heatmap-palette",
   "life-ledger-freq-habit", "life-ledger-week-collapsed", "life-ledger-wall-prefs", "life-ledger-wall-prefs-2", "life-ledger-wall-prefs-3",
-  "life-ledger-photo-frames",
+  "life-ledger-photo-frames", "life-ledger-android-today-cards-v1", "life-ledger-android-display-v1", "life-ledger-android-splash-v1",
 ];
 const STORED = {
   "life-ledger-language": "de",
@@ -119,6 +119,9 @@ const STORED = {
   "life-ledger-wall-prefs-2": JSON.stringify({ fit: "cover" }),
   "life-ledger-wall-prefs-3": JSON.stringify({ auto: true }),
   "life-ledger-photo-frames": JSON.stringify({ "local-a1-b2": { x: 30, y: 70, fit: "contain" }, bad: { x: 500, y: 1 } }),
+  "life-ledger-android-today-cards-v1": JSON.stringify(["mood", "quote", "mood", "nope"]),
+  "life-ledger-android-display-v1": JSON.stringify({ fontScale: "large", reducedMotion: true, x: 1 }),
+  "life-ledger-android-splash-v1": JSON.stringify({ frequency: "always", lastShownDate: "2026-10-01", musicEnabled: true, activeImageId: "img-1", activeAudioId: "aud-1", x: 1 }),
 };
 const EXPECTED_VALUES = {
   language: "de",
@@ -139,6 +142,9 @@ const EXPECTED_VALUES = {
   wallPrefs2: { fit: "cover" },
   wallPrefs3: { auto: true },
   photoFrames: { "local-a1-b2": { x: 30, y: 70, fit: "contain" } },
+  androidTodayCards: ["mood", "quote"],
+  androidDisplay: { fontScale: "large", reducedMotion: true },
+  androidSplash: { frequency: "always", musicEnabled: true, activeImageId: "img-1", activeAudioId: "aud-1" },
 };
 const FORBIDDEN = {
   "life-ledger-cloud-url": "SECRET-cloud-url",
@@ -165,7 +171,7 @@ test("schema version is 5 and the codec exposes exactly the approved settings", 
   assert.deepEqual(plain(api.fields.map(field => field.name)), [
     "language", "languageExplicit", "theme", "font", "sidebarCollapsed", "calendarView", "reminder", "deviceProfile",
     "navOrder", "todayCards", "weatherCity", "heatmapPalette", "frequencyHabit", "weekCollapsed", "wallPrefs1", "wallPrefs2", "wallPrefs3",
-    "photoFrames",
+    "photoFrames", "androidTodayCards", "androidDisplay", "androidSplash",
   ]);
   assert.doesNotMatch(block, /Object\.(?:keys|entries)\(localStorage\)|localStorage\.key\(|localStorage\.length/, "no generic key iteration");
 });

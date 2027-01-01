@@ -4,6 +4,9 @@ import { pageState } from "./page.js";
 import { NS } from "./views/today-prefs.js";
 import { addCloudMedia, addLocal, isMediaId, readCloudMedia } from "./media-store.js";
 
+// The cloud record has been read: a pull brought it (the flag), or found a new account and this device's copy went up.
+const cloudRead = () => globalThis.LifeLedgerCloudPulled || globalThis.LifeLedgerCore?.cloud?.syncReady();
+
 function wallStore(id, suffix) {
   // Local edition: a tiny IndexedDB store per wall.
   const local = (() => {
@@ -87,7 +90,7 @@ function wallStore(id, suffix) {
     // is missing is listed too; a caller that writes the list must leave out items whose read() returns null.
     async list() {
       if (!cloudOn()) return { seeding: false, items: (await local.entries()).filter(shown) };
-      if (!globalThis.LifeLedgerCloudPulled) throw Object.assign(new Error("wall not read from the cloud yet"), { code: "WALL_NOT_PULLED" });
+      if (!cloudRead()) throw Object.assign(new Error("wall not read from the cloud yet"), { code: "WALL_NOT_PULLED" });
       const rows = cloud.list();
       // `local` says "read from this device" and only the cursor above may set it, never a synced record.
       if (rows) return { seeding: false, items: rows.filter(shown).map(({ local: _, ...row }) => row) };

@@ -50,7 +50,7 @@ const failFirstTry = async (page, buffer) => {
     document.querySelector("#restoreImport").click();
   });
   await page.waitForFunction(() => window.said && !document.body.inert);
-  assert.match(await page.evaluate(() => window.said), /your records are unchanged/);
+  assert.match(await page.evaluate(() => window.said), /Your records are unchanged[\s\S]*Pictures already stored stay/);
   assert.deepEqual(await photoDays(page, "life-ledger-photos-preview-demo-showcase-v1"), ["2020-02-02"]);
 };
 

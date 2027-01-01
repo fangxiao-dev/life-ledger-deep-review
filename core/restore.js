@@ -9,6 +9,7 @@ import { importedPayload, isRecord, mergeBackupData } from "./backup.js";
 import { applyBackupPreferences, createRestoreSafetySnapshot, decodeBackupPreferences, encodeBackupPreferences, RESTORE_SAFETY_VERSION } from "./preferences.js";
 import { PROFILE_KEY, profileUpdatedAt, readProfile, SYNCED_PREF_KEYS } from "./profile.js";
 import { keepTimes } from "./times.js";
+import { appendWallRows } from "./wall-media.js";
 
 // Changes to a storage that are only noted down: write() makes them, putBack() returns what was there.
 export function draftStorage(storage) {
@@ -47,8 +48,9 @@ function finished(records, current, { cloud, now, demo, meta = current.meta }) {
 }
 
 // picked: importedPayload() of the file. sampleShown: the fictional sample is open. sampleEnds: it is replaced and not
-// merged into. blank: an empty workspace. Returns { records, undoCopy, settings }.
-export function restoredRecords({ picked, current, storage, suffix = "", cloud = false, now = Date.now(), lang, sampleShown = false, sampleEnds = false, blank }) {
+// merged into. blank: an empty workspace. wallRows: rows for the cloud photo walls whose files a media backup has just
+// stored. Returns { records, undoCopy, settings }.
+export function restoredRecords({ picked, current, storage, suffix = "", cloud = false, now = Date.now(), lang, sampleShown = false, sampleEnds = false, blank, wallRows = {} }) {
   const complete = picked.scope === "all", settings = draftStorage(storage);
   const undoCopy = undoCopyOf(current, storage, { suffix, now });
   const records = complete ? cloneData(picked.data) : mergeBackupData(sampleEnds ? blank : current, picked.data, lang);
@@ -57,7 +59,7 @@ export function restoredRecords({ picked, current, storage, suffix = "", cloud =
     if (!sampleShown) for (const part of ["planning", "ledger"]) if (records[part] === undefined && current[part] !== undefined) records[part] = cloneData(current[part]);
     records.profile ??= cloneData(current.profile);
     records.prefs = cloneData(current.prefs);
-    if (picked.preferences && applyBackupPreferences(settings, picked.preferences, { suffix })) {
+    if (picked.preferences && applyBackupPreferences(settings, picked.preferences, { suffix, keepAbsent: true })) {
       const name = storedName(settings);
       if (hasName(name)) setName(settings, { ...name, updatedAt: now });
       else setName(settings, storedName(storage)); // a file without a name or photo keeps this one (M2-25)
@@ -68,6 +70,8 @@ export function restoredRecords({ picked, current, storage, suffix = "", cloud =
     }
   }
   const next = finished(records, current, { cloud, now, demo: sampleEnds ? undefined : current.meta?.demo });
+  // Added at the end of the list as it is now; without new rows the list is not touched.
+  if (Object.keys(wallRows).length) next.wallMedia = appendWallRows(next.wallMedia, wallRows);
   // The records bring the file's times; what stayed from this device keeps its own.
   return { records: keepTimes(next, [next, current]), undoCopy, settings };
 }
@@ -81,7 +85,7 @@ export function readUndoCopy(text) {
   const readable = !bare && copy.version === RESTORE_SAFETY_VERSION && decodeBackupPreferences(copy.preferences);
   const preferences = readable ? copy.preferences : undefined;
   const stored = bare ? copy : copy.state;
-  return { stored, data: importedPayload(stored).data, preferences, savedAt: bare ? undefined : copy.savedAt };
+  return { stored, data: importedPayload(stored).data, preferences, covered: readable ? copy.coveredPreferences : undefined, savedAt: bare ? undefined : copy.savedAt };
 }
 
 // Returns { records, archive, settings }; archive: the records Undo replaces, kept among the five newest.
@@ -89,7 +93,7 @@ export function undoneRecords({ copy, archive = [], current, storage, suffix = "
   if (!Array.isArray(archive)) throw new Error("invalid-restore-history");
   const settings = draftStorage(storage), records = copy.data;
   const kept = [...archive.slice(-4), undoCopyOf(current, storage, { suffix, now })];
-  if (copy.preferences) applyBackupPreferences(settings, copy.preferences, { suffix });
+  if (copy.preferences) applyBackupPreferences(settings, copy.preferences, { suffix, keepAbsent: true, covered: copy.covered });
   const name = cloud ? current.profile && readProfile(current.profile) : storedName(storage);
   // Without readable settings only a name in the stored records says what was there before.
   const known = copy.savedAt !== undefined && (copy.preferences || (cloud && copy.stored.profile));

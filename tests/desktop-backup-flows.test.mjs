@@ -22,7 +22,7 @@ const flows = (await build({
   plugins: [{
     name: "stubs",
     setup(b) {
-      b.onResolve({ filter: /^\.\.?\// }, args => args.importer.includes("ui") && !/\/(backup|restore-records)\.js$/.test(args.path) ? { path: "stubs", namespace: "stubs" } : undefined);
+      b.onResolve({ filter: /^\.\.?\// }, args => args.importer.includes("ui") && !/\/(backup|restore-records|media-restore)\.js$/.test(args.path) ? { path: "stubs", namespace: "stubs" } : undefined);
       b.onLoad({ filter: /./, namespace: "stubs" }, () => ({ contents: "module.exports = __stubs;" }));
     },
   }],
@@ -109,23 +109,25 @@ const backupFile = () => ({
 });
 
 // One page: the flows, a Mac (or Android) bridge, and what the user would see.
-function page({ mac, android, restorePhoto, photoCount = 3, saveBackupJson } = {}) {
-  const seen = { alerts: [], toasts: [], notices: [], written: null };
+function page({ mac, android, restorePhoto, listEntries, wallAdd, dialog, photoCount = 3, saveBackupJson } = {}) {
+  const seen = { alerts: [], toasts: [], notices: [], questions: [], written: null, wallRows: null };
   if (mac && saveBackupJson) mac.saveBackupJson = saveBackupJson;
   const pageState = {
     desktopBridge: mac || null, desktopNativeBackup: Boolean(mac), androidNativeBackup: Boolean(android),
     photosEnabled: true, currentLang: "en", i18n: { en: { locale: "en" } }, MAX_IMPORT_BYTES: 50 * MIB,
     stateStorage: { getItem: () => null }, RESTORE_SAFETY_KEY: "safety", STORAGE_KEY: "records",
-    photoMemories: { listRange: async () => photos(photoCount), restorePhoto: restorePhoto || (async () => {}) },
+    photoMemories: { listRange: async () => photos(photoCount), listEntries: listEntries || (async () => []), restorePhoto: restorePhoto || (async () => {}) },
   };
   const window = {
     LifeLedgerViews: { render() {} }, LifeLedgerMediaBackup: mediaBackup(), LifeLedgerAndroidBackup: android,
-    LifeLedgerCore: { backup: { ...core, createBackup: () => backupFile() }, restore: { restoredRecords: () => ({ settings: {}, undoCopy: {}, records: {} }) } },
-    appAlert: async message => seen.alerts.push(message), appConfirm: async () => true,
+    LifeLedgerCore: { backup: { ...core, createBackup: () => backupFile() }, restore: { restoredRecords: ({ wallRows }) => { seen.wallRows = wallRows; return { settings: {}, undoCopy: {}, records: {} }; } } },
+    appAlert: async message => seen.alerts.push(message), appConfirm: async question => { seen.questions.push(question); return true; },
   };
   const stubs = {
-    pageState, tr: key => key, languageText: zh => zh, $: () => null, $$: () => [], readData: () => ({}),
+    pageState, tr: key => key, languageText: zh => zh, $: () => dialog || null, $$: () => [], readData: () => ({}),
     showToast: message => seen.toasts.push(message), isoDate: () => "2026-04-01",
+    // The wall and insight stores; the hosted edition's walls are tried in media-restore.test.mjs.
+    wallStores: { wall: { cloudOn: () => false, add: wallAdd || (async () => "added") } }, MAX_PER_DAY: 3,
     checkSampleUnchanged: async () => true, sampleRecordsUnchanged: () => true, isDemoWorkspaceActive: () => false, cleanStarterWorkspaceBase: () => ({}),
     orSayWhy: work => work.catch(error => seen.notices.push(error.notice)),
     replaceAndReload: async ({ prepare, build: records }) => { seen.written = records(await prepare()); },
@@ -304,4 +306,114 @@ test("a file from a newer version is named as that, in the web picker and throug
     native.close();
     for (const { pageState } of [web, mac]) assert.deepEqual(pageState.backupImportView, { error: "backup.newerVersion" }, path);
   }
+}));
+
+// A hand-made bundle: the magic, then this manifest and its entries' bytes.
+function handMade(manifest, ...content) {
+  const json = Buffer.from(JSON.stringify({ format: "life-ledger-media-backup", backup: backupFile(), photos: [], ...manifest })), length = Buffer.alloc(4);
+  length.writeUInt32LE(json.length);
+  return Buffer.concat([Buffer.from(mediaBackup().MAGIC_TEXT), length, json, ...content]);
+}
+const androidWith = bytes => {
+  let at = 0;
+  return {
+    pickImport: async () => ({ uri: "content://x", displayName: "12345" }), documentLength: async () => ({ length: bytes.length }),
+    openRead: async () => { at = 0; return { handle: 1 }; },
+    readChunk: async () => { if (at) return { done: true, data: "" }; at = 1; return { done: false, data: bytes.toString("base64") }; },
+    closeRead: async () => ({}),
+  };
+};
+
+test("a newer bundle is named as that everywhere, and a broken one is never tried as JSON", async t => {
+  quiet(t);
+  for (const [version, shown] of [[3, "backup.newerVersion"], ["x", "backup.mediaInvalid"]]) {
+    const bytes = handMade({ version });
+    const web = page();
+    await web.backup.previewImportFile(Object.assign(new Blob([bytes]), { name: "a.llmedia" }));
+    const android = page({ android: androidWith(bytes) });
+    await android.backup.chooseBackupFile(null);
+    for (const { pageState } of [web, android]) assert.deepEqual(pageState.backupImportView, { error: shown });
+  }
+});
+
+const DAY = { id: "p1", date: "2026-03-01", contentType: "image/png", size: 1 };
+const WALL_ITEM = { id: "00000000-0000-4000-8000-000000000001", date: "__wall__", wall: "wall", name: "w.png", x: 50, y: 50, contentType: "image/png", size: 1 };
+const opened = async (app, bytes, native) => {
+  if (native) await app.backup.chooseBackupFile(null);
+  else await app.backup.previewImportFile(Object.assign(new Blob([bytes]), { name: "a.llmedia" }));
+};
+
+test("a file with wall media is restored, and the records are written once after it", async () => {
+  const bytes = handMade({ version: 2, photos: [DAY, WALL_ITEM], missing: { wall: 2 } }, Buffer.alloc(2));
+  for (const native of [false, true]) {
+    const restored = [], app = page({
+      android: native ? androidWith(bytes) : undefined,
+      restorePhoto: async photo => restored.push(photo.id), wallAdd: async row => { restored.push(row.id); return "added"; },
+    });
+    await opened(app, bytes, native);
+    assert.deepEqual(app.pageState.backupImportView.contents, ["backup.mediaHolds", "backup.mediaLacks"]);
+    await app.restore.restorePendingImport();
+    assert.deepEqual(restored, ["p1", WALL_ITEM.id]);
+    assert.deepEqual([app.seen.notices, Boolean(app.seen.written)], [[], true]);
+  }
+});
+
+test("a restore that stops half way writes no record and says what stays", async t => {
+  quiet(t);
+  const bytes = handMade({ version: 2, photos: [DAY, WALL_ITEM] }, Buffer.alloc(2));
+  const app = page({ wallAdd: async () => { throw new Error("no"); } });
+  await opened(app, bytes);
+  await app.restore.restorePendingImport();
+  assert.deepEqual([app.seen.notices, app.seen.written], [["backup.mediaStopped\nbackup.mediaKept"], null]);
+});
+
+test("photos that do not fit are said in the question; without knowing that there is no restore", async t => {
+  quiet(t);
+  const bytes = handMade({ version: 2, photos: [DAY] }, Buffer.alloc(1));
+  const full = page({ listEntries: async () => [1, 2, 3].map(n => ({ date: DAY.date, backupId: `here-${n}` })) });
+  await opened(full, bytes);
+  await full.restore.restorePendingImport();
+  assert.match(full.seen.questions[0], /\n\nbackup\.mediaNoRoom$/);
+  const blind = page({ listEntries: async () => { throw new Error("offline"); } });
+  await opened(blind, bytes);
+  await blind.restore.restorePendingImport();
+  assert.deepEqual([blind.seen.alerts, blind.seen.questions, blind.seen.written], [["backup.mediaNoCheck"], [], null]);
+  const offline = page({ listEntries: async () => { throw new TypeError("Failed to fetch"); } });
+  offline.pageState.cloudMode = true;
+  await opened(offline, bytes);
+  await offline.restore.restorePendingImport();
+  assert.deepEqual([offline.seen.alerts, offline.seen.written], [["backup.mediaOffline"], null]);
+});
+
+test("a file picked or a dialog closed while the check runs ends the restore without a word", async t => {
+  quiet(t);
+  const bytes = handMade({ version: 2, photos: [DAY] }, Buffer.alloc(1));
+  const ways = {
+    "another file": app => opened(app, bytes),
+    "dialog closed by its button": app => app.backup.clearImportSelection(),
+    "dialog closed by Escape": (app, dialog) => { dialog.open = false; },
+  };
+  for (const [way, act] of Object.entries(ways)) for (const fails of [false, true]) {
+    const dialog = { open: true };
+    let answer;
+    const app = page({ dialog, listEntries: () => new Promise((resolve, reject) => { answer = fails ? () => reject(new Error("no")) : () => resolve([]); }) });
+    await opened(app, bytes);
+    const restoring = app.restore.restorePendingImport();
+    await act(app, dialog);
+    answer();
+    await restoring;
+    assert.deepEqual([app.seen.questions, app.seen.alerts, app.seen.written], [[], [], null], `${way}, check ${fails ? "failed" : "answered"}`);
+  }
+});
+
+test("picking a file in the Mac app reads its manifest, not its photos", t => withDir(async dir => {
+  withPhotos(t, photoBytes(1_000_000));
+  const made = fakeNative(dir);
+  await page({ mac: macBridge(made.invoke) }).backup.exportBackup({ scope: "month", month: "2026-03", includePhotos: true });
+  made.close();
+  const native = fakeNative(dir), app = page({ mac: macBridge(native.invoke) });
+  await app.backup.chooseBackupFile(null);
+  assert.equal(app.pageState.backupImportView.badge, "MEDIA");
+  assert.ok(native.sizes.read.reduce((sum, n) => sum + n, 0) < 10_000, "no photo was read");
+  native.close();
 }));

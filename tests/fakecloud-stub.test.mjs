@@ -18,6 +18,8 @@ test("fakecloud stub ships QA state API and revision schema", () => {
   // The QA cloud runs the production state code, never a hand-kept copy.
   assert.ok(!fs.existsSync(join(stub, "functions/_state.js")));
   assert.match(shell, /cp "\$ROOT\/src\/state-store\.js" "\$DIR\/functions\/_state\.js"/);
+  assert.match(shell, /cp "\$ROOT\/src\/photos\.js" "\$ROOT\/src\/wall\.js" "\$DIR\/functions\/_lib\/"/);
+  assert.match(shell, /cat "\$STUB\/schema-qa\.sql" "\$ROOT\/migrations\/0005_photo_attachments\.sql"/);
 });
 
 test("fakecloud.sh falls back to the bundled stub when repo functions missing", () => {

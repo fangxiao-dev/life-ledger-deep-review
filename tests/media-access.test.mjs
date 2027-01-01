@@ -306,8 +306,11 @@ test("the cloud photo list is complete or an error", async () => {
   answers = [server({ photos: [photo] })];
   assert.equal("url" in (await store.entries())[0], false);
   assert.match(calls.at(-1), /from=0000-01-01&to=9999-12-31/);
-  answers = [server("<html>", { type: "text/html" })];
-  await assert.rejects(store.entries(), { code: "PHOTO_LIST_INCOMPLETE" });
+  // The sign-in page, answering in place or by a redirect.
+  for (const signIn of [server("<html>", { type: "text/html" }), { type: "opaqueredirect", redirected: false, ok: false, status: 0 }]) {
+    answers = [signIn];
+    await assert.rejects(store.entries(), { code: "MEDIA_REDIRECTED" });
+  }
 });
 
 test("cloud photo read: present, really absent, and everything else throws", async () => {

@@ -4,6 +4,7 @@ All notable changes are documented here.
 
 ## [Unreleased]
 
+- Backup: restoring a `.llmedia` file now also brings back the photo walls and insight pictures it holds (in the hosted edition the walls then show on your other devices too). Before confirming you see what is in the file and what will not fit; pictures are only added, and when a restore stops your records stay as they were.
 - Photos (hosted edition): an upload the server did not confirm, for example after the sign-in expired, is now reported as failed. Before, a restore could count such a photo as stored and replace the records.
 - Photos: a photo restored from a backup keeps the time it was added, so the photos of a day come back in the order they had. Before, each got the time of the restore and the order followed the file. The hosted edition sets the time on the server, as before.
 - Insights: screenshots of insights deleted over 30 days ago are not removed while "Undo last restore" is still possible, so undoing does not bring back an insight without its picture.
@@ -28,6 +29,8 @@ All notable changes are documented here.
 - "Clear this device": behind the sample link it asks first and leads to a blank workspace. It also takes the archive of earlier undos and a copy that an early version left behind, and is finished at the next start if it was cut off. Its texts now say what stays: your photos.
 - Backup: "Undo last restore" asks first and keeps a name or photo that was changed after the restore. A restored name counts as the newest on all devices. A complete backup without a name or photo keeps the current one. In a synced edition a restore waits for a running sync, so that a late upload cannot delete again what the file brought back.
 - Settings: "Restore earlier records" can be undone including the settings, does not replace a waiting undo copy, and says so.
+- Backup: `.llmedia` files can carry the pictures and music of the phone app's opening quote (media bundle version 2; files without them stay version 1, byte for byte). Full backups also carry three phone-only settings; restoring a file without them keeps the ones on the device. "Clear this device" keeps the quote's pictures and music, and says so.
+- Quotes: the mode "Mixed" (built-in and own quotes in turn), chosen on the phone, is shown on web and Mac and no longer lost when Settings are saved.
 
 ## [2.3.10] - 2026-12-31 (Mac 3.3.10)
 
