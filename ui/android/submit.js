@@ -23,10 +23,8 @@ async function commit(change) {
     const { store, config } = globalThis.LifeLedgerCore;
     const before = config.cloneData(store.getState());
     const existed = store.stateStorage.getItem(config.STORAGE_KEY) != null;
-    let after;
     try {
       change(store.getState());
-      after = config.cloneData(store.getState());
     } catch (error) {
       // Nothing is saved yet, so the whole copy taken a moment ago drops whatever change() left half done.
       store.replaceState(before);
@@ -34,7 +32,11 @@ async function commit(change) {
       store.notify();
       return { ok: false, error };
     }
-    const error = await write(store);
+    // write() runs save() before it first waits: this copy has what save() itself wrote into the records, and
+    // nothing that is changed elsewhere during the wait.
+    const writing = write(store);
+    const after = config.cloneData(store.getState());
+    const error = await writing;
     if (!error) return { ok: true };
     const untouched = same({ ...store.getState(), meta: null }, { ...after, meta: null }); // save() stamps meta
     store.replaceState(revert(before, after, store.getState()));

@@ -39,7 +39,9 @@ test("raw storage writes stay where they already were", () => {
 // everything in one step and loads the page again. What still sets the state directly: the sample writing or adjusting
 // itself and the parked "load sample"; in the data core, taking in a cloud copy. Android's commit entry takes its own
 // change back when the write failed, and in demo.js it reads the records again after finishing an old "wipe" mark.
-const REPLACES = { "demo.js": 4, "profile-settings.js": 1, "android/submit.js": 2 };
+// Android's first start puts the first records in place of the blank ones inside its commit entry: copied over key by
+// key, what a backup brings would look edited now.
+const REPLACES = { "demo.js": 4, "profile-settings.js": 1, "android/submit.js": 2, "android/FirstRun.jsx": 1 };
 test("the whole records are replaced in one place", () => {
   for (const name of modules) {
     const count = pattern => (source(name).match(pattern) || []).length;
