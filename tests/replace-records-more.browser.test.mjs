@@ -29,6 +29,52 @@ both("a month with photos over an unchanged sample: the sample gives way, the ph
   assert.deepEqual(await photoDays(page, "life-ledger-photos-preview-demo-showcase-v1"), ["2020-02-02"]);
 });
 
+// A month file with a photo over the unchanged sample, chosen the way a user does it.
+const choose = async (page, buffer) => {
+  await page.evaluate(() => { window.appConfirm = async () => true; document.querySelector("#settingsButton").click(); });
+  await page.locator("#settingsBackup").click();
+  await page.locator("#backupImportTab").click();
+  await page.locator("#importFile").setInputFiles({ name: "backup.llmedia", mimeType: "application/octet-stream", buffer });
+  await page.locator("#restoreImport").waitFor();
+};
+// The first try writes the photo and then fails to write the records; the message is read and dismissed.
+const failFirstTry = async (page, buffer) => {
+  await choose(page, buffer);
+  await page.evaluate(() => {
+    window.appAlert = async text => { window.said = text; };
+    const { put } = IDBObjectStore.prototype;
+    IDBObjectStore.prototype.put = function (...args) {
+      if (this.transaction.db.name !== "life-ledger-store") return put.apply(this, args);
+      IDBObjectStore.prototype.put = put;
+      this.transaction.abort();
+    };
+    document.querySelector("#restoreImport").click();
+  });
+  await page.waitForFunction(() => window.said && !document.body.inert);
+  assert.match(await page.evaluate(() => window.said), /your records are unchanged/);
+  assert.deepEqual(await photoDays(page, "life-ledger-photos-preview-demo-showcase-v1"), ["2020-02-02"]);
+};
+
+both("a photo restore tried again over the unchanged sample: the sample still gives way", async page => {
+  const buffer = Buffer.from(await mediaFile(page));
+  await failFirstTry(page, buffer);
+  await choose(page, buffer);
+  await replaces(page, () => page.locator("#restoreImport").click());
+  assert.deepEqual([await read(page), await noteOn(page, "2020-02-02")], [{ active: false, logs: 1, mine: undefined }, "From the backup"]);
+  assert.deepEqual(await photoDays(page, "life-ledger-photos-preview-demo-showcase-v1"), ["2020-02-02"]);
+});
+
+both("an entry written into the sample between two tries keeps the sample, and the file is merged in", async page => {
+  const buffer = Buffer.from(await mediaFile(page));
+  await failFirstTry(page, buffer);
+  await update(page, WRITE);
+  await choose(page, buffer);
+  await replaces(page, () => page.locator("#restoreImport").click());
+  const { active, mine } = await read(page);
+  assert.deepEqual([active, mine, await noteOn(page, "2020-02-02")], [true, "My own example", "From the backup"]);
+  assert.deepEqual(await photoDays(page, "life-ledger-photos-preview-demo-showcase-v1"), ["2020-02-02"]);
+});
+
 both("Clear this device keeps day photos", async page => {
   await open(page, LOCAL);
   await update(page, WRITE);
@@ -77,6 +123,28 @@ both("an older data core from a cache: undo and clearing change nothing and ask 
   assert.equal((await read(page)).mine, "My own example");
 });
 
+both("a restore and its undo keep when each record changed, also after the reload", async page => {
+  await open(page, LOCAL);
+  // Written long ago, so that anything stamped with now would show.
+  await page.evaluate(change => {
+    const { now } = Date;
+    Date.now = () => Date.parse("2025-01-01T10:00:00Z");
+    LifeLedgerData.update(new Function("data", change));
+    Date.now = now;
+  }, WRITE);
+  const times = () => page.evaluate(() => LifeLedgerData.read().times);
+  const before = await times();
+  assert.ok(before.logs["2020-01"]["-01"].note);
+  const same = { "2020-01-01": { completed: [], note: "My own example" } };
+  await restoreFile(page, { scope: "all", data: { habits: [], logs: { ...same, ...DAY_FILE.data.logs } } });
+  await reload(page);
+  const restored = await times();
+  assert.deepEqual([restored.logs["2020-01"], restored.logs["2020-02"]], [before.logs["2020-01"], undefined]);
+  await undoRestore(page);
+  await reload(page);
+  assert.deepEqual(await times(), before);
+});
+
 both("Undo asks and does nothing on no; when its write fails, the settings are back too", async page => {
   await open(page, LOCAL);
   await update(page, WRITE);
@@ -107,6 +175,29 @@ both("Undo asks and does nothing on no; when its write fails, the settings are b
   assert.deepEqual([await page.evaluate(() => localStorage.getItem("life-ledger-theme")), (await read(page)).mine], ["dark", "My own example"]);
 });
 
+both("an undo copy that cannot be read is removed only on yes", async page => {
+  await open(page, LOCAL);
+  await update(page, WRITE);
+  await page.evaluate(async () => {
+    LifeLedgerStateStore.setItem("life-ledger-restore-safety-v1", "{broken");
+    await LifeLedgerStateStore.flush();
+  });
+  const press = answer => page.evaluate(answer => {
+    window.asked = [];
+    window.appConfirm = async text => { asked.push(text); return answer; };
+    LifeLedgerPage.openBackupDialog("import");
+    document.querySelector("#undoRestore").click();
+  }, answer);
+  const copy = () => page.evaluate(() => LifeLedgerStateStore.getItem("life-ledger-restore-safety-v1"));
+  await press(false);
+  await page.waitForTimeout(300);
+  assert.match(await page.evaluate(() => asked.join()), /cannot be read.*current records stay.*restore again only after/);
+  assert.equal(await copy(), "{broken");
+  await press(true);
+  await page.locator("#undoRestore").waitFor({ state: "hidden" });
+  assert.deepEqual([await copy(), (await read(page)).mine], [null, "My own example"]);
+});
+
 both("a file is not restored while another window's restore can still be undone", async page => {
   await open(page, LOCAL);
   await update(page, WRITE);
@@ -123,4 +214,26 @@ both("a file is not restored while another window's restore can still be undone"
   await reload(page);
   assert.deepEqual([(await read(page)).mine, await noteOn(page, "2020-02-02")], ["My own example", undefined]);
   assert.equal(await page.evaluate(() => LifeLedgerStateStore.getItem("life-ledger-restore-safety-v1")), '{"example":1}');
+});
+
+both("the export part says that older versions cannot open the file, and a newer file is refused as newer", async page => {
+  await open(page, LOCAL);
+  await update(page, WRITE);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(() => localStorage.setItem("life-ledger-language", "de"));
+  await reload(page);
+  await page.evaluate(() => LifeLedgerPage.openBackupDialog("export"));
+  const line = page.locator("#exportOlderNote");
+  await line.scrollIntoViewIfNeeded();
+  assert.match(await line.textContent(), /Ältere Versionen von Life Ledger können diese Datei nicht öffnen/);
+  assert.equal(await line.evaluate(node => {
+    const box = node.getBoundingClientRect(), dialog = node.closest("dialog");
+    return box.height > 0 && box.left >= 0 && box.right <= innerWidth && dialog.scrollWidth <= dialog.clientWidth;
+  }), true);
+  await page.locator("#backupImportTab").click();
+  await page.locator("#importFile").setInputFiles({ name: "backup.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify({ ...FILE, schemaVersion: 99 })) });
+  await page.locator("#importError").waitFor();
+  assert.match(await page.locator("#importError").textContent(), /neueren Version von Life Ledger.*Es wurde nichts geändert/);
+  assert.equal(await page.locator("#restoreImport").isVisible(), false);
+  assert.equal((await read(page)).mine, "My own example");
 });

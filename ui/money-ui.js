@@ -7,7 +7,7 @@ import { paintPage } from "./views/MoneyPage.jsx";
 import { ImportSheet, showImport, dropImportRoot, paintImport } from "./views/MoneyImport.jsx";
 import { showSheet, dropSheetRoot, repaintSheet, EntrySheet, EditSheet, RecurringSheet, SettingsSheet, AiPreviewSheet, ReviewSheet, IconPickerDialog, CategorySheet, PickerBody } from "./views/MoneySheets.jsx";
 import { afterRender } from "./motion.js";
-import { updateData } from "./data-store.js";
+import { updateData, tidyData } from "./data-store.js";
 import { openCapture } from "./capture-entry.js";
 const root = globalThis;
 const setPref = (key, value) => root.LifeLedgerCore.devicePrefs.setPref(key, value);
@@ -241,7 +241,7 @@ const setPref = (key, value) => root.LifeLedgerCore.devicePrefs.setPref(key, val
   let autoTidyQueued = false;
   function ledgerState() {
     const st = ctx.state();
-    st.ledger = core().normalize(st.ledger || core().emptyLedger(), { lang: ctx.lang?.() || "en" });
+    tidyData("ledger", () => { st.ledger = core().normalize(st.ledger || core().emptyLedger(), { lang: ctx.lang?.() || "en" }); });
     if (!autoTidyQueued && st.ledger.transactions.length) { autoTidyQueued = true; Promise.resolve().then(autoTidy); }
     return st.ledger;
   }

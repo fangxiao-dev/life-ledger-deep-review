@@ -2,6 +2,7 @@
 // records". What the records become is decided in core/restore.js; replaceAndReload() writes it in one step.
 import { readData } from "./data-store.js";
 import { tr, languageText } from "./i18n.js";
+import { chunkBridge } from "./backup.js";
 import { pageState } from "./page.js";
 import { cleanStarterWorkspaceBase, isDemoWorkspaceActive, checkSampleUnchanged, sampleRecordsUnchanged } from "./demo.js";
 import { noticeAfterReload, olderFiles, olderFilesText, orSayWhy, replaceAndReload } from "./replace-records.js";
@@ -20,6 +21,8 @@ async function askedOnce(work) {
   try { await work(); } finally { asking = false; }
 }
 
+// Kept after a failed try: the photos that try added are the file's, not the user's additions to the sample.
+let sampleWasUnchanged = false;
 export const restorePendingImport = () => askedOnce(async () => {
   const picked = pageState.pendingImport, media = pageState.pendingMediaImport;
   if (!picked) return;
@@ -29,7 +32,7 @@ export const restorePendingImport = () => askedOnce(async () => {
   await orSayWhy(replaceAndReload({
     // The sample is looked at before the file's photos are there: they are not the user's own additions to it. Photos are
     // only added: when the records cannot be written nothing is lost, and trying again adds none twice.
-    prepare: async () => ({ unchanged: await checkSampleUnchanged(), skipped: await restorePhotos(media) }),
+    prepare: async () => ({ unchanged: sampleWasUnchanged ||= await checkSampleUnchanged(), skipped: await restorePhotos(media) }),
     build: ({ unchanged, skipped }) => {
       if (undoCopyWaits()) throw Object.assign(new Error("undo copy waits"), { notice: undoFirst() }); // another window restored
       // A complete restore replaces everything, as its question says. A part starts from blank records only instead of
@@ -78,7 +81,7 @@ async function restorePhotos(media) {
   try {
     if (media?.androidImport && media?.androidUri) {
       const { parseBundlePreview, parseBundleStream } = window.LifeLedgerMediaBackup;
-      const read = () => core().backup.androidReadSource(window.LifeLedgerAndroidBackup, media.androidUri);
+      const read = () => core().backup.androidReadSource(chunkBridge(), media.androidUri);
       // The whole file is checked before the first photo is written.
       source = await read();
       await parseBundlePreview(source, source.length);
@@ -91,7 +94,9 @@ async function restorePhotos(media) {
       for (const entry of media?.entries || []) await restoreOne(entry.photo, entry.blob);
     }
   } catch (error) {
-    throw Object.assign(error, { notice: tr("backup.mediaInvalid") });
+    // Mac: the file is fine when it is this device's photo library that is full; no record has been written yet.
+    const full = pageState.desktopBridge && error?.code === "PHOTO_LOCAL_FULL";
+    throw Object.assign(error, { notice: tr(full ? "backup.deviceFull" : "backup.mediaInvalid") });
   } finally { await source?.close().catch(() => {}); }
   return skipped;
 }
@@ -102,8 +107,12 @@ export const undoLastRestore = () => askedOnce(async () => {
   const { readUndoCopy } = core().restore;
   const readCopy = () => readUndoCopy(stateStorage.getItem(RESTORE_SAFETY_KEY));
   try { readCopy(); } catch (error) {
-    stateStorage.removeItem(RESTORE_SAFETY_KEY);
     console.warn("Restore safety copy is unavailable", error);
+    if (!await window.appConfirm(languageText(
+      "恢复副本读不出来，无法撤销。要删除它吗？当前记录保持不变；删除后才能再次恢复。",
+      "The copy for Undo cannot be read. Remove it? Your current records stay as they are. You can restore again only after it is removed.",
+      "Die Kopie zum Rückgängigmachen ist nicht lesbar. Entfernen? Deine aktuellen Einträge bleiben, wie sie sind. Erst danach ist eine neue Wiederherstellung möglich."))) return;
+    stateStorage.removeItem(RESTORE_SAFETY_KEY);
     window.LifeLedgerViews.render("backupDialog");
     return;
   }
@@ -137,7 +146,7 @@ export const restoreLocalRecords = () => askedOnce(async () => {
       const next = keys && core().restore.earlierRecords({ ...place(), keys, recordKey: pageState.STORAGE_KEY });
       if (!next) throw new Error("no earlier records");
       settings = next.settings;
-      return { [pageState.RESTORE_SAFETY_KEY]: JSON.stringify(next.undoCopy), [pageState.STORAGE_KEY]: JSON.stringify(next.records), [pageState.LOCAL_BACKUP_KEY]: null };
+      return { [pageState.RESTORE_SAFETY_KEY]: JSON.stringify(next.undoCopy), [pageState.STORAGE_KEY]: JSON.stringify(next.records) };
     },
     after: () => { noticeAfterReload(tr("toast.restored")); settings.write(); },
   }));
