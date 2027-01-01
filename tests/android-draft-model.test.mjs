@@ -1,12 +1,14 @@
 // The draft session against a storage and a commit the test drives by hand: every state that up to five steps reach,
-// with every step from it, then longer random sequences (fixed seed). Money runs with its real rules; "mood" is a made-up second form, so that the
-// session is shown to know nothing about fields.
+// with every step from it, then longer random sequences (fixed seed). Both forms run with their real rules: money, and mood and habits, whose
+// day record is also written elsewhere meanwhile.
 import assert from "node:assert/strict";
 import test from "node:test";
 import "../core/ledger-core.js";
 import { createDraftSession, SLOW_WRITE_MS, viewOf } from "../ui/android/draft-session.js";
 import { moneyRules } from "../ui/android/capture/money-draft.js";
 import { saveEntry } from "../ui/android/capture/money-submit.js";
+import { moodRules } from "../ui/android/capture/mood-draft.js";
+import { saveDay } from "../ui/android/capture/mood-submit.js";
 
 console.error = () => {}; // the session reports each made-up failure
 
@@ -54,64 +56,125 @@ const money = {
   removable: world => world.ledger.transactions.length > 0,
 };
 
-const typedKeys = row => Object.keys(row.values).filter(key => key !== "date");
+const HABITS = [{ id: "h1", active: true, versions: [{ effectiveDate: "2026-01-01" }] }];
+const TEXTS = ["reason", "note"];
+const recordOn = (world, date) => {
+  const log = world.logs[date] || {};
+  return { mood: log.mood || "", reason: log.moodReason || "", note: log.note || "", ticked: Boolean(log.completed?.includes("h1")) };
+};
+const fieldsOf = view => ({ mood: view.mood, reason: view.reason, note: view.note, ticked: view.completed.includes("h1") });
+const differs = (world, view) => {
+  const record = recordOn(world, view.date);
+  return Object.entries(fieldsOf(view)).some(([key, value]) => value !== record[key]);
+};
+const isEditing = world => world.panel && world.session.getState().phase === "editing";
+const dayRecord = world => ({ logs: world.logs, habits: HABITS });
+
+// Someone else writes the day the draft is about (today without one). The taps and words on screen tell what must
+// happen then, without asking the rules: a pick gives way to the later one, typed words stay.
+function elsewhere(world, write) {
+  const state = world.session.getState();
+  const date = (state.row || world.disk)?.date || world.today;
+  const watching = isEditing(world) && state.row.date === date;
+  const before = watching ? world.rules.view(state.row) : null;
+  const was = recordOn(world, date);
+  const log = world.logs[date] || {};
+  world.logs = { ...world.logs, [date]: { completed: [], mood: "", moodReason: "", note: "", ...log, ...write(log, `e${world.count += 1}`) } };
+  const now = recordOn(world, date);
+  for (const key of Object.keys(now)) if (now[key] !== was[key]) world.changedSince.add(`${date} ${key}`);
+  if (!watching || state.direct) {
+    world.unsure = true;
+    return;
+  }
+  const after = world.rules.view(state.row);
+  if (now.mood !== was.mood) assert.equal(after.mood, now.mood, "the pick made later wins");
+  for (const key of TEXTS) if (before[key] !== was[key]) assert.equal(after[key], before[key], `typed words stay (${key})`);
+  world.want = mood.draft(world, after) ? mood.content(after) : null;
+}
+
+// Every field is as it was on screen; one written elsewhere since the press keeps what was written there.
+function checkDay(world, shown, before) {
+  const record = recordOn(world, shown.date);
+  for (const [key, value] of Object.entries(record)) {
+    if (world.changedSince.has(`${shown.date} ${key}`)) {
+      if (before) assert.equal(value, before[key], `written elsewhere after the press, it stays (${key})`);
+    } else assert.equal(value, shown[key], `what was on screen (${key})`);
+  }
+}
 
 const mood = {
   name: "mood",
   looksUp: true, // whether it is saved is looked up: that may answer late, or never ("stall")
   rules: world => {
-    const record = date => world.moods[date] || { mood: "", reason: "" };
-    const view = row => ({ ...record(row.date), ...row.values, date: row.date });
-    return {
-      fresh: day => ({ date: day || world.today, values: {} }),
-      valid: row => Boolean(row?.values) && typeof row.date === "string",
-      view,
-      change: (row, patch) => {
-        if (patch.date === null) {
-          const { date, ...values } = row.values;
-          return { date: world.today, values };
-        }
-        return { date: patch.date || row.date, values: { ...row.values, ...patch } };
-      },
-      // A draft when something differs from that day's record; saved when it is the record.
-      holds: row => typedKeys(row).some(key => row.values[key] !== record(row.date)[key]),
-      done: row => {
-        const found = () => typedKeys(row).length > 0 && typedKeys(row).every(key => row.values[key] === record(row.date)[key]);
-        return world.stalled ? new Promise(resolve => world.checks.push(() => resolve(found()))) : Promise.resolve(found());
-      },
-      commit: async row => {
-        const { mood: value, reason, date } = view(row);
-        const result = await world.submit("mood", data => { data.moods = { ...data.moods, [date]: { mood: value, reason } }; });
-        return result.ok ? { ok: true } : { ok: false, error: "save" };
-      },
-    };
+    const rules = moodRules({
+      data: () => dayRecord(world),
+      today: () => world.today,
+      commit: (row, day) => saveDay({ submit: world.submit, data: dayRecord(world), row, day }),
+    });
+    const done = row => world.stalled ? new Promise(resolve => world.checks.push(() => resolve(rules.done(row)))) : rules.done(row);
+    return { ...rules, done };
   },
   inputs: {
     type: world => ({ mood: String(world.count += 1) }),
     note: world => ({ reason: `r${world.count += 1}` }),
+    write: world => ({ note: `n${world.count += 1}` }),
+    tick: world => ({ completed: world.rules.view(world.session.getState().row).completed.includes("h1") ? [] : ["h1"] }),
     date: world => ({ date: shift(world.today, -3) }),
     pickToday: world => ({ date: world.today }),
     today: () => ({ date: null }),
-    clear: () => ({ mood: "", reason: "" }),
+    clear: () => ({ mood: "", reason: "", note: "" }),
   },
-  draft: (world, view) => {
-    const record = world.moods[view.date] || { mood: "", reason: "" };
-    return view.mood !== record.mood || view.reason !== record.reason;
+  // The user agrees to replace the texts the dialog shows.
+  confirm(world, view) {
+    for (const key of Object.keys(view.conflict)) world.saw.add(JSON.stringify([view.date, key, view.conflict[key]]));
+    return { seen: view.conflict };
   },
-  content: view => [view.mood, view.reason, view.date],
-  empty: () => true, // an empty draft shows the day's record, whatever it is
-  shown: view => ({ mood: view.mood, reason: view.reason, date: view.date }),
-  booked: (world, row) => Object.keys(row.values).length > 0 && row.values.mood !== undefined && world.moods[row.date]?.mood === row.values.mood,
-  checkRecord(world, { shown }) {
-    assert.deepEqual(world.moods[shown.date], { mood: shown.mood, reason: shown.reason }, "what was on screen");
+  elsewhereTap: world => elsewhere(world, (log, value) => ({ mood: value, completed: ["h1"] })),
+  elsewhereText: world => elsewhere(world, (log, value) => ({ note: value, moodReason: value })),
+  draft: (world, view) => world.picked || differs(world, view),
+  content: view => [view.mood, view.reason, view.note, view.completed.includes("h1"), view.date],
+  empty: (view, world) => !differs(world, view), // nothing left over: the day's record, whatever it is
+  shown: view => ({ ...fieldsOf(view), date: view.date }),
+  // Nothing in the draft that the record does not already say.
+  booked: (world, row) => {
+    const record = recordOn(world, row.date);
+    const { date, habits = {}, ...typed } = row.values;
+    return !date && Object.entries(typed).every(([key, value]) => record[key] === value) && Object.entries(habits).every(([, done]) => record.ticked === done);
   },
-  remove(world) { world.moods = {}; },
-  removable: world => Object.keys(world.moods).length > 0,
+  // What the user has had on screen as the record's own text.
+  after(world) {
+    if (!isEditing(world)) return;
+    const view = world.rules.view(world.session.getState().row);
+    const record = recordOn(world, view.date);
+    for (const key of TEXTS) if (view[key] && view[key] === record[key]) world.saw.add(JSON.stringify([view.date, key, view[key]]));
+  },
+  checkRecord(world, { shown }, before) {
+    checkDay(world, shown, before);
+    for (const key of TEXTS) {
+      if (before[key] && recordOn(world, shown.date)[key] !== before[key]) {
+        assert.ok(world.saw.has(JSON.stringify([shown.date, key, before[key]])), `no text is replaced that was never on screen (${key})`);
+      }
+    }
+  },
+  // Also when there was nothing to write and nothing was sent.
+  saved: (world, { shown }) => checkDay(world, shown),
+  // A direct entry is a later write for the older draft: its picks give way, its words stay.
+  directSaved(world, { shown }, before) {
+    if (!world.want || world.want[4] !== shown.date) return;
+    const now = recordOn(world, shown.date);
+    let [picked, reason, note, ticked, date] = world.want;
+    if (now.mood !== before.mood) picked = now.mood;
+    if (now.ticked !== before.ticked) ticked = now.ticked;
+    const view = { mood: picked, reason, note, completed: ticked ? ["h1"] : [], date };
+    world.want = mood.draft(world, view) ? mood.content(view) : null;
+  },
+  remove(world) { world.logs = {}; },
+  removable: world => Object.keys(world.logs).length > 0,
 };
 
 function makeWorld(form) {
   const world = {
-    today: DAY, count: 0, picked: false, ledger: BOOK, moods: {}, disk: undefined,
+    today: DAY, count: 0, picked: false, ledger: BOOK, logs: {}, disk: undefined, changedSince: new Set(), saw: new Set(),
     io: [], commit: null, timers: [], clock: 0, toasts: [], panel: false, stalled: false, checks: [],
     typing: false, mustTell: 0, // writes of typed input that failed or stayed unanswered: the user hears of each
     // The content the next opening must show; unsure: the app was killed with it not yet stored, or an accepted case.
@@ -142,15 +205,24 @@ function makeWorld(form) {
   world.submit = (key, change) => new Promise((resolve, reject) => {
     assert.equal(world.commit, null, "sent once");
     const commit = world.commit = {
-      landed: false,
+      ran: false, landed: false, error: undefined,
       land() {
-        const data = { ledger: world.ledger, moods: world.moods };
-        change(data);
-        [world.ledger, world.moods, commit.landed] = [data.ledger, data.moods, true];
-        form.checkRecord(world, commit.sent);
+        commit.ran = true;
+        const data = { ledger: world.ledger, logs: structuredClone(world.logs), habits: HABITS };
+        const before = commit.sent && form === mood ? recordOn(world, commit.sent.shown.date) : null;
+        try {
+          change(data);
+        } catch (error) {
+          if (error.message !== "changed") throw error;
+          commit.error = error;
+          return;
+        }
+        [world.ledger, world.logs, commit.landed] = [data.ledger, data.logs, true];
+        form.checkRecord(world, commit.sent, before);
         if (!world.wasDirect) world.want = null; // on record: the draft has done its work
+        else form.directSaved?.(world, commit.sent, before);
       },
-      answer() { world.commit = null; resolve({ ok: commit.landed }); },
+      answer() { world.commit = null; resolve({ ok: commit.landed, error: commit.error }); },
       throw() { world.commit = null; reject(new Error("boom")); },
     };
     commit.sent = world.sent;
@@ -167,7 +239,11 @@ function makeWorld(form) {
       on: {
         writeFailed: () => world.toasts.push("write"),
         failed: () => world.toasts.push("failed"),
-        saved: () => { world.panel = false; },
+        saved: () => {
+          world.panel = false;
+          if (!world.wasDirect) world.want = null;
+          form.saved?.(world, world.sent);
+        },
       },
     });
   };
@@ -197,7 +273,8 @@ const input = name => ({
     assert.notEqual(after.row, before.row, "an enabled form takes the input");
     const onScreen = world.rules.view(after.row);
     for (const [key, value] of Object.entries(patch)) {
-      if (key in onScreen) assert.equal(onScreen[key], value ?? world.today, `what was just typed is on screen (${key})`);
+      const sorted = item => Array.isArray(item) ? [...item].sort() : item;
+      if (key in onScreen) assert.deepEqual(sorted(onScreen[key]), sorted(value ?? world.today), `what was just typed is on screen (${key})`);
     }
     if (view.direct) return; // gone when the panel is closed
     if ("date" in patch) world.picked = patch.date !== null;
@@ -239,6 +316,19 @@ const ACTIONS = {
   today: input("today"),
   clear: input("clear"),
   option: input("option"),
+  write: input("write"),
+  tick: input("tick"),
+  confirm: {
+    when: (world, form) => Boolean(form.confirm) && isEditing(world) && Boolean(world.rules.view(world.session.getState().row).conflict),
+    run(world, form) {
+      world.session.change(form.confirm(world, world.rules.view(world.session.getState().row)));
+      const view = world.rules.view(world.session.getState().row);
+      assert.equal(view.conflict, null, "agreed to: nothing left to ask");
+      if (!world.session.getState().direct) [world.want, world.unsure] = [form.draft(world, view) ? form.content(view) : null, false];
+    },
+  },
+  elsewhereTap: { when: (world, form) => Boolean(form.elsewhereTap), run: (world, form) => form.elsewhereTap(world) },
+  elsewhereText: { when: (world, form) => Boolean(form.elsewhereText), run: (world, form) => form.elsewhereText(world) },
   save: {
     when: visible,
     run(world, form) {
@@ -246,6 +336,7 @@ const ACTIONS = {
       if (state.phase === "editing") {
         world.sent = { shown: form.shown(world.rules.view(state.row)), row: state.row };
         world.wasDirect = Boolean(state.direct);
+        world.changedSince.clear();
       }
       world.session.save().catch(() => {});
       world.session.save().catch(() => {}); // two taps at once
@@ -286,9 +377,9 @@ const ACTIONS = {
       item.fail();
     },
   },
-  land: { when: world => world.commit && !world.commit.landed, run: world => world.commit.land() },
+  land: { when: world => world.commit && !world.commit.ran, run: world => world.commit.land() },
   answer: { when: world => world.commit !== null, run: world => world.commit.answer() },
-  throw: { when: world => world.commit && !world.commit.landed, run: world => world.commit.throw() },
+  throw: { when: world => world.commit && !world.commit.ran, run: world => world.commit.throw() },
   stall: { when: (world, form) => Boolean(form.looksUp), run: world => { world.stalled = !world.stalled; } },
   checked: { when: world => world.checks.length > 0, run: world => world.checks.shift()() },
   pause: { when: world => world.timers.length > 0, run: world => pass(world, 500) },
@@ -301,6 +392,7 @@ async function step(world, form, name) {
   await settle();
   const state = world.session.getState();
   const view = viewOf(state);
+  form.after?.(world);
   assert.equal(state.phase === "saving", world.commit !== null, "saving lasts exactly as long as the write");
   assert.ok(world.toasts.filter(item => item === "write").length >= world.mustTell, "a draft write that failed or hangs is told");
   if (["ok", "fail", "checked"].includes(name) && (before.phase === "unread" || before.phase === "editing" && before.direct)) {
@@ -319,7 +411,7 @@ async function step(world, form, name) {
     if (!world.unsure) {
       if (world.want) assert.deepEqual(form.content(shown), world.want, "what was on screen is still there");
       else {
-        assert.ok(!state.restored && form.empty(shown), "nothing is left over");
+        assert.ok(!state.restored && form.empty(shown, world), "nothing is left over");
         assert.equal(shown.date, world.brought || world.today, "an untouched panel shows today or the day brought");
       }
       // Shown from memory, it is written again.
@@ -336,7 +428,7 @@ async function finish(world, form) {
   const rest = async () => {
     for (let i = 0; world.io.length || world.commit || world.checks.length; i += 1) {
       assert.ok(i < 20, "it comes to rest");
-      if (world.commit) await step(world, form, world.commit.landed ? "answer" : "land");
+      if (world.commit) await step(world, form, world.commit.ran ? "answer" : "land");
       else if (world.checks.length) await step(world, form, "checked");
       else await step(world, form, "ok");
     }
@@ -380,12 +472,16 @@ function fingerprint(world) {
   const newest = (list, same) => list.map((item, i) => [...same(item), !list.slice(i + 1).some(later => String(same(later)) === String(same(item)))]);
   const names = new Map();
   return JSON.stringify([
-    state, world.today, world.brought, world.panel, world.stalled, world.picked, world.want, world.unsure, world.unseen, world.disk ?? null, world.moods,
+    state, world.today, world.brought, world.panel, world.stalled, world.picked, world.want, world.unsure, world.unseen, world.disk ?? null, world.logs,
+    // A text no longer on record never comes back to it (others write new ones), and what changed since the press
+    // is read only while that write is under way.
+    [...world.saw].map(item => JSON.parse(item)).filter(([date, key, text]) => world.logs[date]?.[key === "reason" ? "moodReason" : key] === text),
+    world.commit && [...world.changedSince].map(item => item.split(" ")),
     world.ledger.transactions.map(entry => [entry.id, String(Math.abs(entry.amountMinor) / 100), entry.date]),
     newest(world.io, item => [item.kind]), world.io.map(item => [item.typed, Boolean(item.told), Math.min(world.clock - item.at, SLOW_WRITE_MS)]),
-    newest(world.timers, timer => [timer.at - world.clock]), world.checks.length, world.commit && world.commit.landed,
+    newest(world.timers, timer => [timer.at - world.clock]), world.checks.length, world.commit && [world.commit.ran, world.commit.landed],
     world.commit && [world.sent.shown, world.wasDirect], world.mustTell > world.toasts.filter(item => item === "write").length,
-  ]).replace(/"(?:id|n|r)?\d+"/g, found => {
+  ]).replace(/"(?:id|[nre])?\d+"/g, found => {
     if (!names.has(found)) names.set(found, `"#${names.size}"`);
     return names.get(found);
   });
@@ -475,11 +571,27 @@ const PATHS = [
   "open ok type ok type fail close stall open wait direct type save land answer stall open ok",
 ];
 
+// Mood and habits: the day is written elsewhere, and the date moves.
+const DAY_PATHS = [
+  "open ok tick type elsewhereTap close ok open ok",
+  "open ok type write elsewhereTap save land answer open ok",
+  "open ok write elsewhereText save confirm save land answer open ok",
+  "open ok write elsewhereText close ok kill open ok",
+  "open ok write date elsewhereText confirm save land answer open ok",
+  "open ok date elsewhereText today write date confirm save land answer open ok", // the new day has a text already
+  "open ok type tick date close ok open ok",
+  "open ok type tick date elsewhereTap today save open ok",
+  "open ok type save elsewhereTap land answer open ok", // written between the press and the write
+  "open ok write save elsewhereText land answer confirm save land answer open ok", // refused, agreed to, saved
+  "open ok tick elsewhereTap save open ok", // the same already: nothing is sent
+  "open ok tick elsewhereTap tick save land answer open ok", // and ticked off again afterwards
+];
+
 for (const form of [money, mood]) {
   test(`${form.name}: the paths of the problem table`, async () => {
-    for (const path of PATHS) {
-      if (form !== money && path.includes("option") || form === money && path.includes("stall")) continue;
+    for (const path of form === mood ? [...PATHS, ...DAY_PATHS] : PATHS) {
       const names = path.split(" ");
+      if (names.includes("option") && form !== money || names.includes("stall") && !form.looksUp) continue;
       const error = await fails(form, names);
       assert.equal(error?.message, undefined, path);
       assert.ok(!(await play(form, names)).skipped, path);
