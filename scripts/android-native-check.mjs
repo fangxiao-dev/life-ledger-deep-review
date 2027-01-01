@@ -1,13 +1,16 @@
 // Checks the native shell on a booted emulator that already has the app installed (debug or test-signed build,
 // its WebView open to debugging). It starts no emulator. The system settings it changes are put back at the end.
-//   node scripts/android-native-check.mjs [R7 R8 R15 R33 bars paste paste-panel draft recreate]
+//   node scripts/android-native-check.mjs [R7 R8 R15 R33 bars paste paste-panel draft taps recreate]
+// R33, draft and taps press keys through the touch screen driver, which needs `adb root` and a portrait screen: a
+// device without root has those reported as not checked, which fails the run.
 // One change of `recreate` by itself: density, fontScale, fontWeight or colours.
 // `replaced` runs only when named, on a probe build whose manifest leaves a display size change to the system, so
 // that the Activity really is replaced.
 // env: ADB or ANDROID_HOME, APP_ID (default: the test id), OUT (folder for screenshots).
 // Runs from Android 9. What a version does not have is printed as `note`, which is not a pass.
 import { execFile, execFileSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { draftKey } from "../ui/android/drafts.js";
 import { ANDROID_TEST_ID } from "./android-manifest.mjs";
@@ -39,13 +42,34 @@ const note = message => {
 };
 const SDK = Number(sh("getprop ro.build.version.sdk"));
 
-let port;
+// One forwarded port to the page's debugger, made again only for a new app process or when it stops answering.
+let port, forwarded; // forwarded: the pid the port leads to
+function dropForward() {
+  // A remove that fails has nothing left to remove: adb drops forwards itself when adbd or the device goes.
+  if (port) try { adb("forward", "--remove", `tcp:${port}`); } catch { /* already gone */ }
+  port = forwarded = undefined;
+}
+
+async function debuggerUrl() {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      const pid = sh(`pidof ${APP}`).split(" ")[0];
+      if (pid !== forwarded) {
+        dropForward();
+        port = adb("forward", "tcp:0", `localabstract:webview_devtools_remote_${pid}`).toString().trim();
+        forwarded = pid;
+      }
+      const pages = await (await fetch(`http://127.0.0.1:${port}/json`, { signal: AbortSignal.timeout(5000) })).json();
+      return pages.find(page => page.type === "page").webSocketDebuggerUrl;
+    } catch (error) {
+      dropForward();
+      if (attempt === 2) throw error;
+    }
+  }
+}
+
 async function js(expression, userGesture = false) {
-  const pid = sh(`pidof ${APP}`).split(" ")[0];
-  if (port) adb("forward", "--remove", `tcp:${port}`);
-  port = adb("forward", "tcp:0", `localabstract:webview_devtools_remote_${pid}`).toString().trim();
-  const pages = await (await fetch(`http://127.0.0.1:${port}/json`, { signal: AbortSignal.timeout(5000) })).json();
-  const socket = new WebSocket(pages.find(page => page.type === "page").webSocketDebuggerUrl);
+  const socket = new WebSocket(await debuggerUrl());
   let timer;
   try {
     const answer = await new Promise((resolve, reject) => {
@@ -357,6 +381,82 @@ const typeKeys = async faces => {
     await sleep(100);
   }
 };
+
+const clearAmount = () => js(`(async () => { for (let i = 0; i < 6; i++) {
+  document.querySelector('${PANEL} [data-money-key="back"]').click(); await new Promise(done => setTimeout(done, 30)); } })()`);
+
+// Touches written into the touch screen's driver (multi-touch protocol B), as a finger makes them. Not `input tap`: its
+// pointer has no type, which the library takes for a screen reader. The events of one step are built here, pushed as a
+// file and `cat` into the device, so that the time between two steps is the `sleep` asked for and little more.
+let rooted = false, screen, touchDir;
+const TOUCH_FILES = "/data/local/tmp/ll-touch";
+
+// To be called with the panel open. null, with the failure recorded, when the device gives no root.
+async function touchScreen(what) {
+  screen ||= await openTouchScreen();
+  if (!screen) expect(false, `${what}: NOT checked: \`adb root\` gives no root here, and the touch screen driver needs it`);
+  return screen;
+}
+
+async function openTouchScreen() {
+  if (sh("id -u") !== "0") {
+    adb("root"); // restarts adbd, which drops the forwarded port; it exits 0 also where it refuses
+    await sleep(2000);
+    adb("wait-for-device");
+    dropForward();
+    if (sh("id -u") !== "0") return null;
+    rooted = true;
+  }
+  const devices = sh("getevent -pl").split(/^add device \d+: /m).slice(1).map(block => ({
+    path: block.split(/\s/)[0],
+    max: code => Number(block.match(new RegExp(`${code}\\b.*?max (\\d+)`))?.[1]),
+  })).filter(device => device.max("ABS_MT_POSITION_X") && device.max("ABS_MT_POSITION_Y"));
+  const [width, height] = [...sh("wm size").matchAll(/(\d+)x(\d+)/g)].pop().slice(1).map(Number);
+  // struct input_event: a timeval, which the kernel fills in itself, then type, code and value.
+  const size = sh("getprop ro.product.cpu.abi").includes("64") ? 24 : 16;
+  touchDir ||= mkdtempSync(join(tmpdir(), "ll-touch-"));
+  const pushed = new Map(); // bytes -> the command that writes them
+  sh(`mkdir -p ${TOUCH_FILES}`);
+  const driver = device => {
+    const write = list => {
+      const bytes = Buffer.alloc(size * list.length);
+      list.forEach(([type, code, value], i) => {
+        bytes.writeUInt16LE(type, size * (i + 1) - 8);
+        bytes.writeUInt16LE(code, size * (i + 1) - 6);
+        bytes.writeInt32LE(value, size * (i + 1) - 4);
+      });
+      const key = `${device.path} ${bytes.toString("hex")}`;
+      if (!pushed.has(key)) {
+        const name = `${pushed.size}.bin`;
+        writeFileSync(join(touchDir, name), bytes);
+        adb("push", join(touchDir, name), `${TOUCH_FILES}/${name}`);
+        pushed.set(key, `cat ${TOUCH_FILES}/${name} > ${device.path}`);
+      }
+      return pushed.get(key);
+    };
+    const extra = (code, name, value) => (device.max(name) ? [[3, code, value]] : []);
+    // EV_ABS 3: slot 47, tracking id 57, x 53, y 54, pressure 58, touch major 48. EV_KEY 1: BTN_TOUCH 330. EV_SYN 0.
+    const down = (slot, [x, y]) => write([[3, 47, slot], [3, 57, 100 + slot],
+      [3, 53, Math.round(x * device.max("ABS_MT_POSITION_X") / width)], [3, 54, Math.round(y * device.max("ABS_MT_POSITION_Y") / height)],
+      ...extra(58, "ABS_MT_PRESSURE", Math.ceil(device.max("ABS_MT_PRESSURE") / 2)), ...extra(48, "ABS_MT_TOUCH_MAJOR", 5),
+      [1, 330, 1], [0, 0, 0]]);
+    const up = (slot, last = true) => write([[3, 47, slot], [3, 57, -1], ...(last ? [[1, 330, 0]] : []), [0, 0, 0]]);
+    return { down, up, tap: at => `${down(0, at)}; sleep 0.05; ${up(0)}` };
+  };
+  // Several devices take positions on an emulator: the one whose tap reaches the page is the screen's.
+  const at = await centre(keyFor("4"));
+  await js(`window.llProbe = 0; addEventListener("pointerdown", event => { if (event.pointerType === "touch") window.llProbe++; }, true)`);
+  for (const device of devices) {
+    const found = driver(device);
+    sh(found.tap(at));
+    await sleep(700);
+    if (await js("window.llProbe > 0")) {
+      await clearAmount();
+      return found;
+    }
+  }
+  throw new Error(`no touch reached the page through ${devices.map(device => device.path).join(", ") || "any device"} (portrait only)`);
+}
 
 // One request on the drafts database (ui/android/drafts.js): its result, or null when there is none.
 const drafts = (mode, call) => js(`new Promise((resolve, reject) => {
@@ -706,6 +806,8 @@ async function checkPastePanel() {
 async function checkPanelHaptic() {
   await restart();
   await openPanel();
+  const finger = await touchScreen("R33");
+  if (!finger) return;
   const key = await centre(keyFor("5"));
   await js(`(() => { const core = window.__TAURI__.core; window.llHaptics = [];
     window.__TAURI__.core = { ...core, llWrapped: true, invoke: (command, args, options) => {
@@ -714,7 +816,7 @@ async function checkPanelHaptic() {
       return answer;
     } }; })()`);
   expect(await js("window.__TAURI__.core.llWrapped === true"), "R33: the page's native calls are being counted");
-  sh(`input tap ${key.join(" ")}`);
+  sh(finger.tap(key));
   await soon("the haptic", () => js("window.llHaptics.length > 0"));
   await sleep(700); // a second one would follow
   const calls = await js("window.llHaptics");
@@ -725,9 +827,7 @@ async function checkPanelHaptic() {
 // Kills the app as soon as the page itself says it shows the amount "45": after a painted frame it logs a line, this
 // script hears it on the debug socket and sends force-stop. The taps run beside, so that the line is heard at once.
 async function killWhenShown(taps) {
-  await js("1"); // forwards the port to the app that is running now
-  const pages = await (await fetch(`http://127.0.0.1:${port}/json`, { signal: AbortSignal.timeout(5000) })).json();
-  const socket = new WebSocket(pages.find(page => page.type === "page").webSocketDebuggerUrl);
+  const socket = new WebSocket(await debuggerUrl());
   const mark = "ll-draft-shown";
   const watch = `new MutationObserver((_, observer) => {
     if (document.querySelector("${PANEL} .ll-money-number")?.textContent !== "45") return;
@@ -766,78 +866,24 @@ async function killWhenShown(taps) {
 // disk). "at once" kills about 20 ms after the tap, before the digits are on screen: it is printed, not judged.
 // "once shown" asks the narrower question, whether what could be seen survives. The frame can be a few tens of ms
 // ahead of the disk and the stop takes that long to arrive, so it does not show that an instant kill would be safe.
-// Sends several protocol commands over one connection, so that their timing is the caller's.
-async function devtools() {
-  const pid = sh(`pidof ${APP}`).split(" ")[0];
-  if (port) adb("forward", "--remove", `tcp:${port}`);
-  port = adb("forward", "tcp:0", `localabstract:webview_devtools_remote_${pid}`).toString().trim();
-  const pages = await (await fetch(`http://127.0.0.1:${port}/json`, { signal: AbortSignal.timeout(5000) })).json();
-  const socket = new WebSocket(pages.find(page => page.type === "page").webSocketDebuggerUrl);
-  const waiting = new Map();
-  let next = 0;
-  await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = () => reject(new Error("debug socket failed")); });
-  socket.onmessage = event => {
-    const data = JSON.parse(event.data);
-    waiting.get(data.id)?.(data);
-  };
-  return {
-    send: (method, params) => new Promise((resolve, reject) => {
-      const id = ++next;
-      const timer = setTimeout(() => reject(new Error(`${method}: no answer`)), 10_000);
-      waiting.set(id, data => { clearTimeout(timer); if (data.error) reject(new Error(`${method}: ${data.error.message}`)); else resolve(data.result); });
-      socket.send(JSON.stringify({ id, method, params }));
-    }),
-    close: () => socket.close(),
-  };
-}
-
-// One touch, one key, however fast (ui/kit/Key.jsx, ui/android/one-click.js): 4 then 5 and 4 twice through adb, two
-// fingers that overlap through the page's debug protocol (adb cannot hold two), and a hardware keyboard through adb.
-// Every time exactly the digits pressed; an amount that cannot be read fails. About a minute.
+// One press, one character, however fast (ui/kit/Key.jsx): touches written into the touch screen driver, and a hardware
+// keyboard through adb. Every time exactly the digits pressed; an amount that cannot be read fails. About a minute.
 async function checkTapsOnce() {
   const started = Date.now();
   await restart();
   await openPanel();
-  const [four, five] = [await centre(keyFor("4")), await centre(keyFor("5"))];
-  const clear = () => js(`(async () => { for (let i = 0; i < 6; i++) {
-    document.querySelector('${PANEL} [data-money-key="back"]').click(); await new Promise(done => setTimeout(done, 30)); } })()`);
-  const typed = async (what, want, press) => {
-    await press();
-    await sleep(600); // the late click of an old WebView comes up to about 450 ms after the finger
-    const shown = await amountShown();
-    expect(shown === want, `taps, ${what}: ${want} expected (${shown ?? "the amount was not read"})`);
-    await clear();
-  };
-  await clear();
-  for (let i = 1; i <= 8; i += 1) await typed(`4 then 5 (${i})`, "45", () => sh(`input tap ${four.join(" ")}; input tap ${five.join(" ")}`));
-  for (let i = 1; i <= 6; i += 1) await typed(`4 twice (${i})`, "44", () => sh(`input tap ${four.join(" ")}; input tap ${four.join(" ")}`));
-
-  // In the page's own pixels; touchEnd lifts the fingers it lists, the empty list the rest.
-  const [p4, p5] = await js(`["4", "5"].map((face, id) => {
-    const box = document.querySelector('${PANEL} [data-money-key="' + face + '"]').getBoundingClientRect();
-    return { x: box.left + box.width / 2, y: box.top + box.height / 2, id }; })`);
-  await js(`window.llLifts = []; addEventListener("pointerup", event => window.llLifts.push(event.target.closest("[data-money-key]")?.dataset.moneyKey), true)`);
-  const page = await devtools();
-  try {
-    const touch = (type, touchPoints) => page.send("Input.dispatchTouchEvent", { type, touchPoints });
-    for (const [i, first] of [p4, p5, p4, p5, p4, p5].entries()) {
-      await typed(`two fingers, ${first === p4 ? "4" : "5"} lifted first (${i + 1})`, "45", async () => {
-        await touch("touchStart", [p4]);
-        await sleep(40);
-        await touch("touchStart", [p4, p5]);
-        await sleep(40);
-        await touch("touchEnd", [first]);
-        await sleep(40);
-        await touch("touchEnd", []);
-      });
-    }
-  } finally {
-    page.close();
-  }
-  const lifts = await js("window.llLifts.join()");
-  expect(lifts === "4,5,5,4,4,5,5,4,4,5,5,4", `taps: the fingers were lifted as asked (${lifts})`);
+  const finger = await touchScreen("taps, touch");
+  if (finger) await checkTouches(finger);
 
   // A hardware keyboard: digits typed at the panel, and Enter on a key reached with Tab.
+  const typed = async (what, want, press) => {
+    await press();
+    await sleep(600);
+    const shown = await amountShown();
+    expect(shown === want, `taps, ${what}: ${want} expected (${shown ?? "the amount was not read"})`);
+    await clearAmount();
+  };
+  await clearAmount();
   await typed("keyboard digits", "45", () => sh("input keyevent KEYCODE_4 KEYCODE_5"));
   await typed("keyboard Tab and Enter", "4", async () => {
     for (let i = 0; i < 40 && await js("document.activeElement?.dataset.moneyKey") !== "4"; i += 1) sh("input keyevent KEYCODE_TAB");
@@ -846,12 +892,75 @@ async function checkTapsOnce() {
   note(`taps: ${Math.round((Date.now() - started) / 1000)} s`);
 }
 
+// Each round prints what the page got: every pointerdown, pointerup and click on a key, and the amount. A click the
+// browser does not send is only seen as missing there: the keys type at the press and need none.
+async function checkTouches(finger) {
+  const [four, five] = [await centre(keyFor("4")), await centre(keyFor("5"))];
+  await js(`(() => { window.llTouch = []; const lifted = {};
+    for (const type of ["pointerdown", "pointerup", "click"]) addEventListener(type, event => {
+      const key = event.target.closest?.("[data-money-key]")?.dataset.moneyKey;
+      if (!key) return;
+      if (type === "pointerup") lifted[key] = performance.now();
+      window.llTouch.push({ type, key, at: Math.round(event.timeStamp), pointerType: event.pointerType ?? "", buttons: event.buttons,
+        detail: event.detail, trusted: event.isTrusted, late: type === "click" ? Math.round(performance.now() - lifted[key]) : undefined });
+    }, true); })()`);
+
+  const press = (at, slot = 0) => `${finger.down(slot, at)}; sleep 0.04; ${finger.up(slot)}`;
+  const cases = [
+    ["one tap", 8, () => ["4", press(four)]],
+    ["4 then 5", 8, () => ["45", `${press(four)}; sleep 0.05; ${press(five)}`]],
+    ["4 twice, quickly", 8, () => ["44", `${press(four)}; sleep 0.05; ${press(four)}`]],
+    // Both down, then the two lifts close together, each finger first in turn.
+    ["two fingers", 8, i => ["45", [finger.down(0, four), "sleep 0.04", finger.down(1, five), "sleep 0.03",
+      finger.up(i % 2, false), finger.up(1 - (i % 2))].join("; ")]],
+  ];
+  await clearAmount();
+  for (const [name, rounds, make] of cases) {
+    // "Quickly" is measured, not assumed: a round whose second press came late is run again, three times at most.
+    for (let i = 0, attempt = 0; i < rounds; i += 1) {
+      const [want, command] = make(i);
+      await js("void (window.llTouch.length = 0)");
+      sh(command);
+      await sleep(700);
+      const events = await js("window.llTouch.slice()");
+      const shown = await amountShown();
+      const what = `taps, ${name} (${i + 1})`;
+      console.log(`     ${what}: amount ${shown}; ${events.map(e =>
+        `${e.type} ${e.key} @${e.at} ${e.pointerType || "-"} buttons ${e.buttons} detail ${e.detail} ${e.trusted ? "trusted" : "made"}${
+          e.type === "click" ? ` ${e.late} ms after the lift` : ""}`).join(", ")}`);
+      const downs = events.filter(e => e.type === "pointerdown" && e.pointerType === "touch" && e.trusted);
+      expect(downs.map(e => e.key).join("") === want && shown === want,
+        `${what}: one character for each press, ${want} expected (${shown ?? "the amount was not read"}, ${downs.length} presses seen)`);
+      if (name === "two fingers") {
+        const ups = events.filter(e => e.type === "pointerup");
+        const apart = ups.length === 2 ? ups[1].at - ups[0].at : NaN;
+        expect(downs.length === 2 && downs[1].at < ups[0]?.at && apart < 80, `${what}: the fingers overlapped and lifted ${apart} ms apart (under 80)`);
+      }
+      await clearAmount();
+      if (name !== "4 twice, quickly") continue;
+      const gap = downs[1]?.at - events.find(e => e.type === "pointerup")?.at;
+      if (gap <= 200) {
+        attempt = 0;
+      } else if (attempt < 3) {
+        console.log(`     ${what}: ${gap} ms from the lift to the next press, again`);
+        attempt += 1;
+        i -= 1;
+      } else {
+        expect(false, `${what}: a quick second press was NOT tested (${gap} ms after the lift, over 200 in four tries)`);
+        attempt = 0;
+      }
+    }
+  }
+}
+
 async function checkDraftKill() {
   // null when the ledger cannot be read: that must not pass for "no record".
   const records = () => js("LifeLedgerData.read().ledger?.transactions?.length ?? null");
   for (const [when, pause] of [["at once", ""], ["after 150ms", "sleep 0.15; "], ["after 300ms", "sleep 0.3; "], ["after 2s", "sleep 2; "], ["once shown", null]]) {
     await restart();
     await openPanel();
+    const finger = await touchScreen("draft");
+    if (!finger) return;
     await soon("a ledger that reads", async () => Number.isInteger(await records()));
     const before = await records();
     const typed = `draft${when.replace(/\W/g, "")}`;
@@ -863,7 +972,7 @@ async function checkDraftKill() {
     expect(await js(`(${PANEL_NOTE}).value === ${JSON.stringify(typed)}`), `draft ${when}: the note was typed`);
     await hideKeyboard();
     const [four, five] = [await centre(keyFor("4")), await centre(keyFor("5"))];
-    const taps = `input tap ${four.join(" ")}; input tap ${five.join(" ")}`;
+    const taps = `${finger.tap(four)}; ${finger.tap(five)}`;
     // One shell command, so nothing of this script's comes between the last key and the kill.
     if (pause === null) await killWhenShown(taps);
     else sh(`${taps}; ${pause}am force-stop ${APP}`);
@@ -1112,7 +1221,12 @@ console.log(`saved settings, restored at the end: ${JSON.stringify(saved)}`);
 let restoring;
 async function finish(code) {
   restoring ||= restoreSettings(saved).then(() => {
-    if (port) try { adb("forward", "--remove", `tcp:${port}`); } catch { /* the emulator is gone */ }
+    try {
+      if (touchDir) rmSync(touchDir, { recursive: true, force: true });
+      if (screen) sh(`rm -rf ${TOUCH_FILES}`);
+      if (rooted) adb("unroot");
+    } catch (error) { console.error(`could not leave the touch driver as it was: ${error.message}`); }
+    dropForward();
   });
   await restoring;
   process.exit(code);
