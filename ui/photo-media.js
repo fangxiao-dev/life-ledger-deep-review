@@ -242,9 +242,7 @@ export function localStore() {
     // A Blob, or null when there is no such photo; any other failure throws.
     async read(id) {
       const record = await run("readonly", store => store.get(id));
-      if (!record) return null;
-      if (!record.bytes) throw new Error("photo record without a file");
-      return new Blob([record.bytes], { type: record.type });
+      return record?.bytes ? new Blob([record.bytes], { type: record.type }) : null;
     },
     async save(date, blob, width, height, backupId = "", createdAt) {
       const record = { id: `local-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`, backupId: backupId || "", date, bytes: await blob.arrayBuffer(), type: blob.type || "image/jpeg", width: width || 0, height: height || 0, createdAt: Number.isFinite(createdAt) && createdAt > 0 ? createdAt : Date.now() };

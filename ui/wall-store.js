@@ -20,12 +20,7 @@ function wallStore(id, suffix) {
       });
       return out.sort((a, b) => a.created - b.created);
     };
-    const read = async key => {
-      const row = await run("readonly", s => s.get(key));
-      if (!row) return null;
-      if (!row.blob) throw new Error("wall row without a file");
-      return row.blob;
-    };
+    const read = key => run("readonly", s => s.get(key)).then(row => row?.blob || null);
     const add = ({ id, name, type, blob, created, x, y }) => addLocal(run, { id, name, type, blob, created, x, y });
     return { all: () => run("readonly", s => s.getAll()), put: row => run("readwrite", s => s.put(row)), delete: key => run("readwrite", s => s.delete(key)), entries, read, add };
   })();
@@ -88,13 +83,15 @@ function wallStore(id, suffix) {
     cloudList: cloud.list,
     store,
     // { seeding, items }: the wall without its files; every failure throws, so it never looks like an empty wall.
-    // seeding: the cloud has no list yet, and the items are this browser's photos that belong in it.
+    // seeding: the cloud has no list yet, and the items are this browser's photos that belong in it. One whose file
+    // is missing is listed too; a caller that writes the list must leave out items whose read() returns null.
     async list() {
       if (!cloudOn()) return { seeding: false, items: (await local.entries()).filter(shown) };
       if (!globalThis.LifeLedgerCloudPulled) throw Object.assign(new Error("wall not read from the cloud yet"), { code: "WALL_NOT_PULLED" });
       const rows = cloud.list();
-      if (rows) return { seeding: false, items: rows.filter(shown).map(row => ({ ...row })) };
-      return { seeding: true, items: (await local.entries()).filter(row => isMediaId(row.id) && row.size !== undefined) };
+      // `local` says "read from this device" and only the cursor above may set it, never a synced record.
+      if (rows) return { seeding: false, items: rows.filter(shown).map(({ local: _, ...row }) => row) };
+      return { seeding: true, items: (await local.entries()).filter(row => isMediaId(row.id)) };
     },
     // The file of an item from list(): a Blob, or null when it really is not there.
     read: item => (item.local || !cloudOn() ? local.read(item.id) : readCloudMedia(item.id)),

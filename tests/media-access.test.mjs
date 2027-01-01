@@ -17,7 +17,7 @@ const jpeg = text => new Blob([text], { type: "image/jpeg" });
 const item = (n, more) => ({ id: uuid(n), name: `w${n}.jpg`, type: "image/jpeg", blob: jpeg("abc" + n), created: n, x: 10, y: 20, ...more });
 const textOf = async blob => blob && blob.text();
 
-let records, writes, calls, answers;
+let records, writes, calls, answers, redirects;
 const cloudEdition = (pulled = true) => { pageState.cloudMode = true; pageState.cloudProvider = "cloudflare"; globalThis.LifeLedgerCloudPulled = pulled; };
 const server = (body, { status = 200, type = "application/json", redirected = false } = {}) => {
   const response = new Response(typeof body === "object" && !(body instanceof Blob) ? JSON.stringify(body) : body, { status, headers: { "content-type": type } });
@@ -27,6 +27,7 @@ const server = (body, { status = 200, type = "application/json", redirected = fa
 const file = (text, type = "image/jpeg") => server(text, { type });
 globalThis.fetch = async (url, options = {}) => {
   calls.push(`${options.method || "GET"} ${url}`);
+  redirects.push(options.redirect);
   const answer = answers.shift();
   if (answer instanceof Error) throw answer;
   assert.ok(answer, `unexpected request ${url}`);
@@ -39,7 +40,7 @@ beforeEach(async () => {
   pageState.cloudMode = false;
   await Promise.all([wall.store.all(), readImage(uuid(0)).catch(() => {})]);
   disk.clear();
-  records = {}; writes = 0; calls = []; answers = [];
+  records = {}; writes = 0; calls = []; answers = []; redirects = [];
   globalThis.LifeLedgerCloudPulled = false;
 });
 
@@ -62,10 +63,22 @@ test("a local wall store that cannot be read is an error, never an empty wall", 
   await assert.rejects(wall.list(), { name: "UnknownError" }); // no cloud list yet: these photos belong to the wall
 });
 
-test("a file is absent only when there is no such row", async () => {
-  assert.equal(await wall.read({ id: uuid(1) }), null);
+test("a row without a file is a missing picture, not an error and not left out", async () => {
   await wall.store.put(item(1, { blob: undefined }));
-  await assert.rejects(wall.read({ id: uuid(1) }), /without a file/);
+  assert.equal(await wall.read({ id: uuid(2) }), null);
+  for (const edition of ["local", "seeding"]) {
+    if (edition === "seeding") cloudEdition();
+    const { items } = await wall.list();
+    assert.deepEqual(items.map(row => row.id), [uuid(1)], edition);
+    assert.equal(await wall.read(items[0]), null, edition);
+  }
+  pageState.cloudMode = false;
+  await addImage(uuid(1), jpeg("a"));
+  disk.rows("life-ledger-insights", "images").set(uuid(1), { id: uuid(1) });
+  assert.equal(await readImage(uuid(1)), null);
+  const store = localStore(), saved = await store.save("2026-01-01", jpeg("a"), 1, 1);
+  delete disk.rows("life-ledger-photos", "photos").get(saved.id).bytes;
+  assert.equal(await store.read(saved.id), null);
 });
 
 test("the cloud wall before the first pull is an error, with or without a list", async () => {
@@ -77,7 +90,6 @@ test("the cloud wall before the first pull is an error, with or without a list",
 
 test("no cloud list yet: this browser's photos that seeding would upload are the wall", async () => {
   await wall.store.put(item(1));
-  await wall.store.put(item(2, { blob: undefined }));
   await wall.store.put(item(3, { id: "demo-sunset" }));
   await wall.store.put(item(4, { id: "old-shape" }));
   cloudEdition();
@@ -95,6 +107,24 @@ test("an empty cloud list is an empty wall; a list is returned as it is, without
   assert.deepEqual(await wall.list(), { seeding: false, items: [] });
   records.wallMedia.wall = [{ id: uuid(5), created: 5 }, { id: "demo-x", created: 1 }, { id: uuid(4), created: 4 }];
   assert.deepEqual((await wall.list()).items.map(row => row.id), [uuid(5), uuid(4)]);
+});
+
+test("a synced record cannot send a read to this device's store", async () => {
+  await wall.store.put(item(1, { blob: jpeg("here") }));
+  cloudEdition();
+  records = { wallMedia: { wall: [{ id: uuid(1), local: true }] } };
+  const { items } = await wall.list();
+  answers = [file("cloud")];
+  assert.equal(await textOf(await wall.read(items[0])), "cloud");
+});
+
+test("a redirect is never followed, so a picture is not sent on to another address", async () => {
+  cloudEdition();
+  const redirect = { type: "opaqueredirect", redirected: false, ok: false, status: 0 };
+  answers = [redirect, redirect];
+  await assert.rejects(wall.add(item(1)), { code: "MEDIA_REDIRECTED" });
+  await assert.rejects(wall.read({ id: uuid(1) }), { code: "MEDIA_REDIRECTED" });
+  assert.deepEqual(redirects, ["manual", "manual"]);
 });
 
 test("cloud read: present, really absent, and everything else throws", async () => {
@@ -247,6 +277,7 @@ test("a restored day photo keeps the file's time", async () => {
   assert.equal(await textOf(await photos.readPhoto(entry.id)), "a");
   photos.setEnabled(false);
   await assert.rejects(photos.listEntries());
+  await assert.rejects(photos.readPhoto(entry.id));
 });
 
 test("the cloud photo list is complete or an error", async () => {

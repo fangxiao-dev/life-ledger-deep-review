@@ -156,6 +156,11 @@ export function create(options) {
     return store.entries(from, to);
   }
 
+  async function readPhoto(id) {
+    if (!view.enabled) throw new Error(t("unavailable"));
+    return store.read(id);
+  }
+
   async function restorePhoto(photo, blob) {
     if (!view.enabled) throw new Error(t("unavailable"));
     const saved = await store.save(photo.date, blob, photo.width, photo.height, photo.backupId || photo.id, photo.createdAt);
@@ -183,7 +188,7 @@ export function create(options) {
     load,
     listRange,
     listEntries,
-    readPhoto: id => store.read(id),
+    readPhoto,
     restorePhoto,
     setLanguage(next) { setView({ language: copy[next] ? next : "en" }); },
     setEnabled(next) { setView({ enabled: Boolean(next) }); },

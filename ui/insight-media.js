@@ -55,13 +55,7 @@ async function get(id) {
 }
 
 // For export and restore. The file as a Blob, or null when it really is not there; any other failure throws.
-export async function readImage(id) {
-  if (cloud()) return readCloudMedia(id);
-  const row = await run(ns(), "readonly", s => s.get(id));
-  if (!row) return null;
-  if (!row.blob) throw new Error("image row without a file");
-  return row.blob;
-}
+export const readImage = async id => (cloud() ? readCloudMedia(id) : get(id));
 // Never overwrites: "added", "same" or "different" (see media-store.js).
 export const addImage = async (id, blob) => (cloud() ? addCloudMedia(id, blob, blob.type || "image/jpeg")
   : addLocal((mode, work) => run(ns(), mode, work), { id, blob }));

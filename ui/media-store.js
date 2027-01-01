@@ -8,9 +8,10 @@ function wallUrl(id) {
 }
 
 async function request(url, options) {
-  const response = await fetch(url, { credentials: "same-origin", ...options });
-  // A followed redirect is the sign-in page, not the server's answer.
-  if (response.redirected) throw Object.assign(new Error("media request redirected"), { code: "MEDIA_REDIRECTED" });
+  // Never followed: a 307 or 308 would send the picture on to another address. A redirect is the sign-in page,
+  // not the server's answer.
+  const response = await fetch(url, { credentials: "same-origin", redirect: "manual", ...options });
+  if (response.type === "opaqueredirect" || response.redirected) throw Object.assign(new Error("media request redirected"), { code: "MEDIA_REDIRECTED" });
   return response;
 }
 async function failure(response) {
