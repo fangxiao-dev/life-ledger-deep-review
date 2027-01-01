@@ -161,9 +161,9 @@ export async function clearLocalRecords() {
   const sample = isDemoWorkspaceActive() ? languageText("示例自带的照片会一并删除。", "The sample's own pictures are removed too. ", "Die Bilder des Beispiels werden mit entfernt. ") : "";
   const unsent = pageState.cloudMode ? languageText("还没上传到云端的改动会丢失；云端的记录不受影响，下次同步会回来。", "Changes not uploaded yet are lost; the cloud copy stays and comes back with the next sync. ", "Noch nicht hochgeladene Änderungen gehen verloren; die Cloud-Kopie bleibt und kommt mit der nächsten Synchronisierung zurück. ") : "";
   if (!(await window.appConfirm(languageText(
-    `清除本机记录？你的照片（日期照片、照片墙、洞察原图）会保留在本机；${sample}${unsent}记录请先备份。此操作不能撤销。`,
-    `Clear local records? Your photos (day photos, photo walls, insight originals) stay on this device. ${sample}${unsent}Back up your records first. This cannot be undone.`,
-    `Lokale Einträge löschen? Deine Fotos (Tagesfotos, Fotowände, Originale der Einblicke) bleiben auf diesem Gerät. ${sample}${unsent}Einträge vorher sichern. Nicht rückgängig zu machen.`)))) return;
+    `清除本机记录？你的照片（日期照片、照片墙、洞察原图）以及名言图片和音乐会保留在本机；${sample}${unsent}记录请先备份。此操作不能撤销。`,
+    `Clear local records? Your photos (day photos, photo walls, insight originals) and the opening quote's pictures and music stay on this device. ${sample}${unsent}Back up your records first. This cannot be undone.`,
+    `Lokale Einträge löschen? Deine Fotos (Tagesfotos, Fotowände, Originale der Einblicke) sowie Bilder und Musik zum Startzitat bleiben auf diesem Gerät. ${sample}${unsent}Einträge vorher sichern. Nicht rückgängig zu machen.`)))) return;
   await orSayWhy(clearDevice());
 }
 export function initSettingsDialog() {
