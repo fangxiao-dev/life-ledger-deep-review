@@ -1,5 +1,5 @@
 // How a screen reader's activation looks in the events it sends, as react-aria tells them apart (its
-// utils/isVirtualEvent, which the package exports only as private). Used by ./Key.jsx and ui/android/one-click.js.
+// utils/isVirtualEvent, which the package exports only as private). Used by ./Key.jsx.
 const android = () => /Android/i.test(globalThis.navigator?.userAgent || "");
 
 /** A pointerdown no finger or mouse made: TalkBack sends one before its click. */

@@ -98,7 +98,9 @@
 .ll-picker-sheet .ll-money-rate, .ll-picker-sheet .ll-money-learn { margin-top: var(--space-3); }
 .ll-calendar { max-width: 420px; margin: 0 auto; font-variant-numeric: tabular-nums; }
 .ll-calendar-head { display: flex; align-items: center; justify-content: space-between; }
-.ll-calendar-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); justify-items: stretch; text-align: center; }
+.ll-calendar-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); justify-items: stretch; text-align: center;
+  /* Always six week rows, the empty ones too: the sheet keeps its height, so the month buttons stay under the finger. */
+  grid-template-rows: auto repeat(6, minmax(48px, auto)); }
 .ll-calendar-grid > span { padding: var(--space-1) 0; color: var(--muted); font-size: calc(12px * var(--font-scale)); }
 .ll-calendar-step, .ll-calendar-day { box-sizing: border-box; min-width: 48px; min-height: 48px; margin: 0; padding: 0; border: 0; border-radius: 999px;
   background: none; box-shadow: none; color: var(--ink); font-family: var(--font-body); font-size: calc(14px * var(--font-scale)); cursor: pointer; }

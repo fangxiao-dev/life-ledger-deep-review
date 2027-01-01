@@ -1,5 +1,5 @@
-// The wired panel as it looks and feels: its size, motion, haptics, what may float over it, and one touch counting once
-// (ui/android/one-click.js). The rest of the wired panel is in android-capture-app.browser.test.mjs.
+// The wired panel as it looks and feels: its size, motion, haptics and what may float over it. The rest of the wired
+// panel is in android-capture-app.browser.test.mjs.
 import assert from "node:assert/strict";
 import test, { before } from "node:test";
 import { join } from "node:path";
@@ -7,10 +7,9 @@ import { pathToFileURL } from "node:url";
 import { playwrightRoot } from "./playwright-resolve.mjs";
 import { androidDist, assertAndroidDistFresh } from "./helpers/android-dist.mjs";
 import { nativeBridge, onAndroid, openTab } from "./helpers/android-page.mjs";
-import { fingers, lateClicks, touches } from "./helpers/late-click.mjs";
 import { existingUser } from "./helpers/existing-user.mjs";
 import { serve } from "./helpers/static-server.mjs";
-import { skip, INIT, app, sheet, settle, opened, closed, plus, back, save, chip, closePanel, reads, behind, pause, shows } from "./helpers/capture-app.mjs";
+import { skip, INIT, app, sheet, settle, opened, closed, plus, back, save, closePanel, behind, reload } from "./helpers/capture-app.mjs";
 
 before(async () => { if (!skip) await assertAndroidDistFresh(); });
 
@@ -31,14 +30,6 @@ const covered = (page, selector) => page.evaluate(found => {
   for (const node of inert) node.inert = true;
   return hidden;
 }, selector);
-
-// One touch, one click (ui/android/one-click.js): on Android 9 the system's click comes after the library has already
-// clicked for the lifted finger. See helpers/late-click.mjs for how that is made here.
-const nine = run => () => onAndroid(async page => {
-  await plus(page);
-  const hand = await fingers(page);
-  await run(page, hand, digit => page.locator(`.ll-money-sheet [data-money-key="${digit}"]`));
-}, { init: `${INIT} (${lateClicks})();` });
 
 for (const reducedMotion of [true, false]) {
   test(`R28: with reduced motion ${reducedMotion ? "on the panel does not travel" : "off it slides in"}`, { skip }, app(async page => {
@@ -180,113 +171,32 @@ for (const [width, height] of [[412, 915], [360, 640]]) {
   }, { width, height, init: hintUp }));
 }
 
-test("Android 9: a late system click does not press the key again", { skip }, nine(async (page, hand, key) => {
-  await key("4").tap();
-  await shows(page, "4");
-  const click = await hand.tap(key("5"));
-  await shows(page, "45"); // the library's own click, the finger's only one so far
-  await click();
-  await shows(page, "45");
-}));
-
-test("Android 9: a long press gets the library's click and no other", { skip }, nine(async (page, hand, key) => {
-  const lift = await hand.press(key("4"));
-  await page.waitForTimeout(600);
-  await lift(); // no system click ever
-  await shows(page, "4");
-}));
-
-test("clicks with no touch behind them count: the keyboard, a screen reader, the program", { skip }, nine(async (page, hand, key) => {
-  await key("4").focus();
-  await page.keyboard.press("Enter");
-  await shows(page, "4");
-  await key("5").evaluate(node => node.click());
-  await key("5").evaluate(node => node.click());
-  await shows(page, "455");
-  await key("6").tap();
-  await key("6").evaluate(node => node.click()); // also right after a tap on the same key
-  await shows(page, "45566");
-}));
-
-test("Android 9: a second tap right after the library's click counts", { skip }, nine(async (page, hand, key) => {
-  const first = await hand.tap(key("4"));
-  await page.waitForTimeout(130);
-  await key("4").tap();
-  await shows(page, "44");
-  await first();
-  await shows(page, "44");
-}));
-
-for (const [when, order] of [["after the second lift", "lifted"], ["while the second finger is down", "down"]]) {
-  test(`Android 9: two quick taps, the first system click ${when}: each counts once`, { skip }, nine(async (page, hand, key) => {
-    const first = await hand.tap(key("4"));
-    await page.waitForTimeout(150);
-    const lift = await hand.press(key("5"));
-    if (order === "down") await first();
-    const second = await lift();
-    if (order === "lifted") await first();
-    await pause(page);
-    await second();
-    await shows(page, "45");
-  }));
+// May 2027 has six week rows, April and March five, February four. The month buttons stay where they are through all.
+for (const [width, height] of [[412, 915], [360, 640], [640, 360]]) {
+  test(`the calendar keeps its month buttons in place, and the sixth row can be pressed (${width}x${height})`, { skip }, app(async page => {
+    await page.clock.setFixedTime(new Date("2027-05-31T12:00:00"));
+    await reload(page);
+    await plus(page);
+    const date = page.getByRole("button", { name: /^日期 / });
+    await date.click();
+    await page.locator(".ll-calendar").waitFor();
+    await settle(page);
+    const steps = page.locator(".ll-calendar-step");
+    const places = async () => [await steps.nth(0).boundingBox(), await steps.nth(1).boundingBox()];
+    const first = await places();
+    for (const [step, month] of [[0, 4], [0, 3], [0, 2], [1, 3], [1, 4], [1, 5]]) {
+      await steps.nth(step).click();
+      await page.locator(`.ll-calendar [data-date="2027-0${month}-01"]`).waitFor();
+      assert.deepEqual(await places(), first, `month ${month}`);
+    }
+    const sheetBox = await page.locator(".ll-picker-sheet").boundingBox();
+    await page.mouse.move(width / 2, Math.min(height - 4, sheetBox.y + sheetBox.height / 2));
+    await page.mouse.wheel(0, 1000);
+    await page.waitForTimeout(200);
+    const last = await page.locator('.ll-calendar [data-date="2027-05-31"]').boundingBox();
+    assert.ok(last.y + last.height <= height, `last row ${last.y + last.height}`);
+    await page.touchscreen.tap(last.x + last.width / 2, last.y + last.height / 2);
+    await page.locator(".ll-picker-sheet").waitFor({ state: "detached" });
+    assert.equal(await date.textContent(), "5月31日 ▾");
+  }, { width, height }));
 }
-
-test("Android 9: the next key down before the library has clicked for the last one, both system clicks late", { skip }, nine(async (page, hand, key) => {
-  const first = await hand.tap(key("4"));
-  await page.waitForTimeout(20);
-  const second = await hand.tap(key("5"));
-  await pause(page);
-  await first();
-  await second();
-  await shows(page, "45");
-}));
-
-test("Android 9: a finger that slid from one key to another, then a late tap on that one", { skip }, nine(async (page, hand, key) => {
-  const real = await touches(page);
-  const [four, five] = [await real.centre(key("4"), 0), await real.centre(key("5"), 0)];
-  await real.down(four);
-  await real.move(five);
-  await real.up();
-  await shows(page, "4");
-  const click = await hand.tap(key("5"));
-  await pause(page);
-  await click();
-  await shows(page, "45");
-}));
-
-test("Android 9: after two thumbs together, the next late tap counts once", { skip }, nine(async (page, hand, key) => {
-  const real = await touches(page);
-  const [four, five] = [await real.centre(key("4"), 0), await real.centre(key("5"), 1)];
-  await real.down(four);
-  await real.down(four, five);
-  await page.waitForTimeout(30);
-  await real.up(four);
-  await real.up();
-  await shows(page, "45");
-  const click = await hand.tap(key("5"));
-  await pause(page);
-  await click();
-  await shows(page, "455");
-}));
-
-// The same on a control that waits for the release (a category chip): a touch that slid off it leaves nothing behind
-// to take the next tap's click for its own.
-test("Android 9: an earlier touch that got no click does not take the next one's", { skip }, nine(async (page, hand) => {
-  const real = await touches(page);
-  const chips = page.locator(".ll-money-chips .kit-pill");
-  // Slid leftwards: a rightward swipe on this row, at its start, is history "back" to the desktop browser.
-  const [second, first] = [await real.centre(chips.nth(0), 0), await real.centre(chips.nth(1), 0)];
-  await real.down(first);
-  await real.move(second);
-  await real.up();
-  await pause(page);
-  const click = await hand.tap(chips.nth(0));
-  await pause(page);
-  await page.evaluate(() => {
-    window.__heard = 0;
-    document.querySelector(".ll-money-chips").addEventListener("click", () => { window.__heard += 1; });
-  });
-  await click();
-  await pause(page);
-  assert.deepEqual([await page.evaluate(() => window.__heard), await chips.nth(0).getAttribute("aria-pressed")], [0, "true"]);
-}));

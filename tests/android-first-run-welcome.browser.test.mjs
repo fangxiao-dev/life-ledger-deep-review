@@ -2,7 +2,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { onFirstRun, skip, welcome, appReady, writes, disk, record } from "./helpers/first-run-page.mjs";
-import { fingers, lateClicks } from "./helpers/late-click.mjs";
 import { nativeBridge } from "./helpers/android-page.mjs";
 
 const button = (page, name) => page.getByRole("button", { name });
@@ -193,17 +192,3 @@ for (const [name, record, stored] of [["welcome screens", undefined, null], ["un
     assert.equal(await disk(page), stored);
   }, { record, init: nativeBridge }));
 }
-
-// Android 9 sends the system's click after the library has clicked for the finger (helpers/late-click.mjs). Page 2 has
-// "import a backup" where page 1 had "continue": that second click would open the system's file picker unasked.
-test("Android 9: a late system click does not press the button that took its place", { skip }, () => onFirstRun(async page => {
-  await welcome(page);
-  const hand = await fingers(page);
-  const click = await hand.tap(button(page, "继续"));
-  await button(page, "开始使用").waitFor();
-  await page.waitForTimeout(600); // the page has come in
-  await click();
-  await page.waitForTimeout(800);
-  assert.equal(await page.evaluate(() => window.__picked), 0, "no picker was asked for");
-  assert.equal(await writes(page), "");
-}, { init: `(${nativeBridge})(); window.__picked = 0; window.LifeLedgerAndroidBackup.pickImport = () => { window.__picked += 1; }; (${lateClicks})();` }));

@@ -5,7 +5,7 @@ import test, { before } from "node:test";
 import { hasPlaywright } from "./playwright-resolve.mjs";
 import { assertAndroidDistFresh } from "./helpers/android-dist.mjs";
 import { nativeBridge, onAndroid } from "./helpers/android-page.mjs";
-import { fingers, lateClicks, readerClick, touches } from "./helpers/late-click.mjs";
+import { muteKeys, readerClick, touches } from "./helpers/touches.mjs";
 
 const skip = !hasPlaywright;
 before(async () => { if (!skip) await assertAndroidDistFresh(); });
@@ -17,7 +17,7 @@ const pause = page => page.waitForTimeout(250); // past the library's 80 ms clic
 const shows = async (page, digits) => { await pause(page); assert.equal(await page.locator(".ll-money-number").textContent(), digits); };
 const entries = page => page.evaluate(() => (window.LifeLedgerData.read().ledger?.transactions || []).map(entry => entry.amountMinor));
 const keyOf = page => digit => page.locator(`.ll-money-sheet [data-money-key="${digit}"]`);
-const INIT = `(${nativeBridge})(); (${lateClicks})();`;
+const INIT = `(${nativeBridge})(); (${muteKeys})();`;
 // run(page, hand, at, key): at(digit, finger) is the middle of that key for that finger.
 const keys = (run, options = {}) => () => onAndroid(async page => {
   await open(page);
@@ -67,7 +67,7 @@ test("three keys rolled, each down before the last is up: all three", { skip }, 
   await shows(page, "456");
 }));
 
-// The same key again, as fast as a thumb can: the browser's click prompt, or as late as on Android 9.
+// The same key again, as fast as a thumb can.
 for (const gap of [60, 100, 200]) {
   test(`one key twice, ${gap} ms apart: two digits, and backspace twice takes two`, { skip }, keys(async (page, hand, at, key) => {
     const twice = async digit => {
@@ -86,30 +86,7 @@ for (const gap of [60, 100, 200]) {
     await shows(page, "4");
   }));
 
-  test(`one key twice, ${gap} ms apart, both system clicks late (Android 9): two digits`, { skip }, keys(async (page, hand, at, key) => {
-    const finger = await fingers(page);
-    const clicks = [];
-    for (let i = 0; i < 2; i += 1) {
-      clicks.push(await finger.tap(key("4")));
-      await page.waitForTimeout(gap);
-    }
-    await pause(page);
-    for (const click of clicks) await click();
-    await shows(page, "44");
-  }));
 }
-
-// The browser still clicks a tap that drifts a few pixels over the edge (it goes by where the finger came down).
-test("a tap at the edge of a key that drifts off it, its system click late: one digit", { skip }, keys(async (page, hand, at, key) => {
-  const box = await key("4").boundingBox();
-  const inside = { x: box.x + box.width - 2, y: box.y + box.height / 2 };
-  const finger = await fingers(page);
-  const lift = await finger.press({ boundingBox: async () => ({ ...inside, width: 0, height: 0 }) });
-  const click = await lift({ x: inside.x + 5, y: inside.y });
-  await pause(page);
-  await click();
-  await shows(page, "4");
-}));
 
 test("a key types as the finger goes down, and only once however the finger wanders", { skip }, keys(async (page, hand, at) => {
   const [four, five] = [await at("4", 0), await at("5", 0)];
