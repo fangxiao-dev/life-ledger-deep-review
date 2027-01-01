@@ -81,7 +81,7 @@ export function create(options) {
     if (error?.code === "PHOTO_LIBRARY_FULL") return t("libraryFull");
     if (error?.code === "PHOTO_MONTHLY_LIMIT") return t("monthlyLimit");
     if (error?.code === "PHOTO_LOCAL_FULL") return t("localFull");
-    if (error?.status === 401 || error?.status === 403) return t("session");
+    if (error?.status === 401 || error?.status === 403 || error?.code === "MEDIA_REDIRECTED") return t("session");
     if (error?.code === "PHOTO_STORAGE_UNAVAILABLE" || error?.code === "PHOTO_FAILED" || error?.status >= 500) return t("service");
     if (error instanceof TypeError) return t("network");
     return t("generic");
@@ -150,9 +150,20 @@ export function create(options) {
     return store.list(from, to);
   }
 
+  // For export: the photos without their bytes (all of them without a range), then one file at a time.
+  async function listEntries(from, to) {
+    if (!view.enabled) throw new Error(t("unavailable"));
+    return store.entries(from, to);
+  }
+
+  async function readPhoto(id) {
+    if (!view.enabled) throw new Error(t("unavailable"));
+    return store.read(id);
+  }
+
   async function restorePhoto(photo, blob) {
     if (!view.enabled) throw new Error(t("unavailable"));
-    const saved = await store.save(photo.date, blob, photo.width, photo.height, photo.backupId || photo.id);
+    const saved = await store.save(photo.date, blob, photo.width, photo.height, photo.backupId || photo.id, photo.createdAt);
     if (date === photo.date && !photos().some(item => item.id === saved.id)) setView({ photos: [...photos(), saved] });
     return saved;
   }
@@ -176,6 +187,8 @@ export function create(options) {
   return {
     load,
     listRange,
+    listEntries,
+    readPhoto,
     restorePhoto,
     setLanguage(next) { setView({ language: copy[next] ? next : "en" }); },
     setEnabled(next) { setView({ enabled: Boolean(next) }); },

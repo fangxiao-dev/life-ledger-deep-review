@@ -2,6 +2,7 @@
 // files, and storage where the photo wall keeps media: the cloud edition → private R2 (/api/wall/<id>), local web
 // and the Mac app → this device's IndexedDB.
 import { pageState } from "./page.js";
+import { addCloudMedia, addLocal, isMediaId, readCloudMedia } from "./media-store.js";
 
 const BIG = 1024 * 1024; // screenshots are tens to hundreds of KB; bigger files are likely photos
 const str = (v, max) => typeof v === "string" ? v.slice(0, max) : "";
@@ -38,7 +39,7 @@ const open = space => db ||= new Promise((ok, no) => {
 });
 const run = (space, mode, fn) => open(space).then(d => new Promise((ok, no) => {
   const tx = d.transaction("images", mode), q = fn(tx.objectStore("images"));
-  tx.oncomplete = () => ok(q.result); tx.onerror = tx.onabort = () => no(tx.error);
+  tx.oncomplete = () => ok(q.result); tx.onerror = tx.onabort = e => no(e?.target?.error || tx.error);
 }));
 
 async function put(id, blob) {
@@ -48,9 +49,16 @@ async function put(id, blob) {
 }
 async function get(id) {
   if (!cloud()) return run(ns(), "readonly", s => s.get(id)).then(r => r?.blob || null);
+  if (!isMediaId(id)) return null; // ids in imported records are not checked
   const r = await fetch(`/api/wall/${id}`, { credentials: "same-origin" });
   return r.ok ? r.blob() : null;
 }
+
+// For export and restore. The file as a Blob, or null when it really is not there; any other failure throws.
+export const readImage = async id => (cloud() ? readCloudMedia(id) : get(id));
+// Never overwrites: "added", "same" or "different" (see media-store.js).
+export const addImage = async (id, blob) => (cloud() ? addCloudMedia(id, blob, blob.type || "image/jpeg")
+  : addLocal((mode, work) => run(ns(), mode, work), { id, blob }));
 
 export async function storeImages(json) {
   const out = {}; let big = 0, failed = 0;
@@ -69,13 +77,22 @@ export async function storeImages(json) {
   return { images: out, big, failed };
 }
 
+// Every stored image the insights name, once. expired: no kept insight shows it and one that did was deleted over
+// 30 days ago, so this device may have removed it.
+export function imageRefs(d, now = Date.now()) {
+  const ids = item => (item.images || []).flatMap(m => [m.id, m.thumb]).filter(isMediaId);
+  const items = Object.values(d?.weeks || {}).flatMap(w => w.items || []);
+  const keep = new Set(items.filter(i => !d.deleted?.[i.id]).flatMap(ids));
+  const old = new Set(items.filter(i => d.deleted?.[i.id] && now - d.deleted[i.id] > 30 * 864e5).flatMap(ids));
+  return [...new Set(items.flatMap(ids))].map(id => ({ id, expired: old.has(id) && !keep.has(id) }));
+}
+
 // Screenshots of insights deleted over 30 days ago are removed from storage unless a kept insight
 // still shows the same image (ids are content hashes and can be shared) (M6-22).
 export async function purgeDeletedImages(d, now = Date.now()) {
-  const ids = item => (item.images || []).flatMap(m => [m.id, m.thumb]).filter(Boolean);
-  const items = Object.values(d?.weeks || {}).flatMap(w => w.items || []);
-  const keep = new Set(items.filter(i => !d.deleted?.[i.id]).flatMap(ids));
-  const drop = new Set(items.filter(i => d.deleted?.[i.id] && now - d.deleted[i.id] > 30 * 864e5).flatMap(ids).filter(id => !keep.has(id)));
+  // "Undo last restore" can bring such an insight back, so nothing goes while its copy is there.
+  if (pageState.stateStorage.getItem(pageState.RESTORE_SAFETY_KEY) !== null) return 0;
+  const drop = imageRefs(d, now).filter(ref => ref.expired).map(ref => ref.id);
   // ponytail: on-device copies only. In the cloud edition this device's copy of the data may be older than the
   // server's (a restore not pulled yet could still use an image), and the server deletes without checking, so cloud
   // images stay; a server-side sweep that checks references is the upgrade if their space ever matters.
@@ -83,7 +100,7 @@ export async function purgeDeletedImages(d, now = Date.now()) {
   for (const id of drop) {
     try { await run(ns(), "readwrite", s => s.delete(id)); } catch { /* tried again next time */ }
   }
-  return drop.size;
+  return drop.length;
 }
 
 const urls = new Map();
