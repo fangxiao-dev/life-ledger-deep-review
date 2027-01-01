@@ -283,3 +283,16 @@ test("removal that fails leaves the photo and says so", async () => {
   assert.equal(await photos.remove(id), false);
   assert.deepEqual([photos.getState().error, photos.getState().removing, photos.picture(id).id, lib.rows.length], ["removal", false, id, 1]);
 });
+
+test("removing the third photo of a day makes room for another at once", async () => {
+  const lib = library();
+  for (const id of ["a", "b"]) await lib.store.save(TODAY, null, 1, 1, id);
+  const photos = createMoodPhoto({ store: lib.store, compress });
+  const id = await photos.add(new File(["x"], "p.png", { type: "image/png" }));
+  await photos.save(TODAY, id);
+  await photos.load(TODAY);
+  const late = photos.load(TODAY); // counted before the removal, answered after it
+  assert.equal(await photos.remove(id), true);
+  await late;
+  assert.equal(photos.others(TODAY, ""), 2);
+});

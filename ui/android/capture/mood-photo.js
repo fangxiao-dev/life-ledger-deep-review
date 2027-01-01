@@ -103,7 +103,8 @@ export function createMoodPhoto({ store = localStore(), compress = compressPhoto
       try {
         await store.remove(photo.id);
         drop(id);
-        set({ removing: false });
+        count += 1; // a count still under way may include it
+        set({ removing: false, day: now.day && { ...now.day, ids: now.day.ids.filter(other => other !== id) } });
         return true;
       } catch (error) {
         console.warn("Life Ledger: the photo was not removed", error);
