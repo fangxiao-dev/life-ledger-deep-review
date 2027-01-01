@@ -8,7 +8,7 @@ import { showToast } from "./toast-store.js";
 import { pulseModalDialog } from "./page-render.js";
 import { isoDate } from "../core/model.js";
 import { setSaveMode, pullCloudState, syncConflictRecordOptions } from "./data-bridge.js";
-import { clearExports } from "./export-temp.js";
+import { sweepExports } from "./export-temp.js";
 import { exportErrorText, exportMediaBackup } from "./media-export.js";
 let backupCore, importedPayload;
 export function refreshConflictRecoveryVisibility() {
@@ -116,8 +116,8 @@ export async function exportBackup({ scope, month, date, includePhotos }, say = 
   const controller = includePhotos ? (running = new AbortController()) : null;
   const run = { signal: controller?.signal, say };
   try {
-    // Before the next export with photos; a .json needs no room and leaves a download that still reads alone.
-    if (includePhotos) await clearExports().catch(error => console.warn("Temporary export files were not all removed", error));
+    // What is left over goes before the next export.
+    await sweepExports().catch(error => console.warn("Temporary export files were not all removed", error));
     const backup = createBackupFile(scope, { month, date });
     if (includePhotos) {
       if (scope !== "month" && scope !== "all") throw new Error("photo-backup-month-only");

@@ -22,7 +22,7 @@ const flows = (await build({
   plugins: [{
     name: "stubs",
     setup(b) {
-      b.onResolve({ filter: /^\.\.?\// }, args => args.importer.includes("ui") && !/\/(backup|restore-records|media-restore|media-export)\.js$/.test(args.path) ? { path: "stubs", namespace: "stubs" } : undefined);
+      b.onResolve({ filter: /^\.\.?\// }, args => args.importer.includes("ui") && !/\/(backup|restore-records|media-restore|media-export|export-temp)\.js$/.test(args.path) ? { path: "stubs", namespace: "stubs" } : undefined);
       b.onLoad({ filter: /./, namespace: "stubs" }, () => ({ contents: "module.exports = __stubs;" }));
     },
   }],
@@ -132,7 +132,7 @@ function page({ mac, android, restorePhoto, listEntries, wallAdd, dialog, bytes,
     showToast: message => seen.toasts.push(message), isoDate: () => "2026-04-01",
     // The wall and insight stores; the hosted edition's walls are tried in media-restore.test.mjs.
     wallStores: { wall: { cloudOn: () => false, add: wallAdd || (async () => "added") } }, MAX_PER_DAY: 3,
-    clearExports: async () => {},
+    onClear: () => {},
     checkSampleUnchanged: async () => true, sampleRecordsUnchanged: () => true, isDemoWorkspaceActive: () => false, cleanStarterWorkspaceBase: () => ({}),
     orSayWhy: work => work.catch(error => seen.notices.push(error.notice)),
     replaceAndReload: async ({ prepare, build: records }) => { seen.written = records(await prepare()); },
@@ -436,4 +436,33 @@ test("a cancelled export says nothing; only Android, which cannot take the file 
   await app.backup.exportBackup({ scope: "month", month: "2026-03", includePhotos: true });
   assert.deepEqual(calls, ["write", "close"]);
   assert.deepEqual([app.seen.alerts, app.seen.toasts], [["backup.exportIncomplete"], []]);
+});
+
+test("a second export with photos leaves the first one's temporary file to its own timer", async t => {
+  // The browser's private file system, as far as one export needs it; the locks are Node's own.
+  const files = new Map();
+  const folder = {
+    async getFileHandle(name) {
+      const parts = [];
+      files.set(name, new Blob());
+      return { createWritable: async () => ({ write: async blob => parts.push(blob), close: async () => files.set(name, new Blob(parts)), abort: async () => {} }), getFile: async () => files.get(name) };
+    },
+    removeEntry: async name => { files.delete(name); },
+    async *keys() { yield* [...files.keys()]; },
+  };
+  Object.defineProperty(navigator, "storage", { configurable: true, value: { getDirectory: async () => ({ getDirectoryHandle: async () => folder }), estimate: async () => ({}) } });
+  globalThis.document = { createElement: () => ({ style: {}, click() {}, remove() {} }), body: { append() {} } };
+  t.after(() => { delete navigator.storage; delete globalThis.document; });
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const app = page({ bytes: photoBytes(1000) });
+  const once = () => app.backup.exportBackup({ scope: "month", month: "2026-03", includePhotos: true });
+  await once();
+  const [first] = files.keys();
+  await once();
+  assert.deepEqual(app.seen.alerts, []);
+  assert.equal(files.size, 2);
+  assert.ok(files.has(first), "its download may still be reading");
+  t.mock.timers.tick(5 * 60 * 1000);
+  for (let i = 0; i < 100 && files.size; i++) await new Promise(done => setImmediate(done));
+  assert.equal(files.size, 0);
 });

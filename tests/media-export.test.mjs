@@ -483,7 +483,7 @@ test("\"Clear this device\" deletes the temporary file, also when it is finished
 test("the sign-out, the expired sign-in and the start of the app clean up too", async () => {
   const { readFileSync } = await import("node:fs");
   for (const file of ["ui/shell/CloudbaseAuth.jsx", "ui/data-bridge.js", "ui/start.js", "ui/backup.js"]) {
-    assert.match(readFileSync(new URL(`../${file}`, import.meta.url), "utf8"), /clearExports\(\)/, file);
+    assert.match(readFileSync(new URL(`../${file}`, import.meta.url), "utf8"), /(clear|sweep)Exports\(\)/, file);
   }
 });
 

@@ -23,7 +23,7 @@ Never in any file: AI service keys, addresses and models, the cloud address, a r
 
 A picture that the records refer to but that is really gone is counted: you are asked before the file is made, and the file notes how many are missing. Anything else (a file that cannot be read, no connection, an expired sign-in, a wall that has not synced) stops the export and makes no file. **Cancel export** stops a running one.
 
-A browser first collects the file in a temporary space of its own, and deletes it five minutes after the download started, at the next export or start of the app, with **Clear this device** and on sign-out. Where that space is not available or too small, the file is put together in memory; above about 300 MiB you are warned first. The Mac app's local workspace writes straight to the file, one picture at a time.
+A browser first collects the file in a temporary space of its own, and deletes it five minutes after the download started, with **Clear this device** and on sign-out; one left behind by a closed window goes at the next export or start of the app. Where that space is not available or too small, the file is put together in memory; above about 300 MiB you are warned first. The Mac app's local workspace writes straight to the file, one picture at a time.
 
 Keep `.llmedia` files private. They are portable and intentionally readable by Life Ledger without a cloud-account dependency.
 

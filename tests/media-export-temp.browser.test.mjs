@@ -78,6 +78,6 @@ both("a second window keeps its own file and leaves the first one's", async open
   await answerYes(second);
   await exportAll(second);
   const left = await temporary(second);
-  assert.equal(left.length, 1, "the closed window's and this one's earlier file are gone");
-  assert.ok(!two.includes(left[0]));
+  assert.equal(left.length, 2, "the closed window's file is gone; this one's earlier one may still be read");
+  assert.ok(!left.includes(mine));
 });

@@ -51,9 +51,9 @@ export async function openTemp(bytes) {
   }
 }
 
-// Deletes this window's downloaded files and every file no window holds. Rejects when one could not be removed.
-export async function clearExports() {
-  await Promise.all([...downloading].map(drop => drop()));
+// Deletes every file no window holds; one that a download may still be reading stays for its own timer. Rejects when
+// one could not be removed.
+export async function sweepExports() {
   if (!able()) return;
   const files = await folder(false).catch(error => { if (error.name === "NotFoundError") return null; throw error; });
   if (!files) return;
@@ -66,5 +66,10 @@ export async function clearExports() {
       .catch(error => { if (error.name !== "NotFoundError") failed = error; });
   }
   if (failed) throw failed;
+}
+// For "Clear this device" and a sign-out: this window's downloading files go too.
+export async function clearExports() {
+  await Promise.all([...downloading].map(drop => drop()));
+  await sweepExports();
 }
 onClear(clearExports);
