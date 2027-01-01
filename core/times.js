@@ -244,6 +244,27 @@ export function follow(result, sources) {
   return pick(sources.map(source => source?.times), []);
 }
 
+// The times a file holding only some of the records may carry: those that fit a record in it, and those of check-ins
+// cancelled on its days. Nothing about a deleted record, and none for the ledger settings, which such a file changes.
+export function timesWithin(file, times, inRange) {
+  const content = contentOf(file), habits = new Set(file.habits.map(habit => habit.id));
+  const pick = (value, path) => {
+    if (isObject(value)) {
+      const out = {};
+      for (const key of Object.keys(value)) {
+        const kept = pick(value[key], [...path, key]);
+        if (kept !== undefined) put(out, key, kept);
+      }
+      return Object.keys(out).length ? out : undefined;
+    }
+    const now = content(path), tick = isTick(path);
+    if (!fits(value, now, tick)) return undefined;
+    if (tick) return now || (habits.has(path[1]) && inRange(path[2] + path[3])) ? value : undefined;
+    return now === undefined || (path[0] === "ledger" && path[1] === "settings") ? undefined : value;
+  };
+  return pick(times, []);
+}
+
 // follow() onto restored records. Times that cannot be worked out must not stop a restore: they stay as they are.
 export function keepTimes(records, sources) {
   try {
