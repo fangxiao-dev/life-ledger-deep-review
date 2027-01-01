@@ -21,7 +21,7 @@ before(async () => {
 });
 after(() => server.kill("SIGTERM"));
 
-const goal = (id, text, completed = false) => ({ id, text, completed });
+const goal = (id, text, done = false) => ({ id, text, done });
 const MINE = { reviews: { "2026-03": "My month" }, weeklyOutputs: { "2026-W10": "My week" }, weeklyGoals: { "2026-W10": [goal("a", "Mine", true)] } };
 const FILE = {
   format: "life-ledger-backup", schemaVersion: 4, scope: "month", exportedAt: "2026-12-26T12:00:00.000Z",
