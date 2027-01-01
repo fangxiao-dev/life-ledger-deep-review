@@ -219,17 +219,22 @@ both("a file is not restored while another window's restore can still be undone"
 both("the export part says that older versions cannot open the file, and a newer file is refused as newer", async page => {
   await open(page, LOCAL);
   await update(page, WRITE);
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.evaluate(() => localStorage.setItem("life-ledger-language", "de"));
-  await reload(page);
-  await page.evaluate(() => LifeLedgerPage.openBackupDialog("export"));
-  const line = page.locator("#exportOlderNote");
-  await line.scrollIntoViewIfNeeded();
-  assert.match(await line.textContent(), /Ältere Versionen von Life Ledger können diese Datei nicht öffnen/);
-  assert.equal(await line.evaluate(node => {
-    const box = node.getBoundingClientRect(), dialog = node.closest("dialog");
-    return box.height > 0 && box.left >= 0 && box.right <= innerWidth && dialog.scrollWidth <= dialog.clientWidth;
-  }), true);
+  for (const [lang, text] of [["zh", /旧版应用打不开/], ["en", /Older versions of the app cannot open it/], ["de", /Ältere App-Versionen können sie nicht öffnen/]]) {
+    await page.setViewportSize({ width: 412, height: 915 });
+    await page.evaluate(lang => localStorage.setItem("life-ledger-language", lang), lang);
+    await reload(page);
+    await page.evaluate(() => LifeLedgerPage.openBackupDialog("export"));
+    assert.match(await page.locator("#exportSectionHelp").textContent(), text);
+    const button = page.locator("#exportForm footer button").last();
+    const whole = () => button.evaluate(node => {
+      const box = node.getBoundingClientRect(), dialog = node.closest("dialog"), around = dialog.getBoundingClientRect();
+      return box.height > 0 && box.top >= around.top && box.bottom <= around.bottom && box.left >= 0 && box.right <= innerWidth && dialog.scrollWidth <= dialog.clientWidth;
+    });
+    assert.equal(await whole(), true, `${lang}: the export button shows without scrolling`);
+    await page.setViewportSize({ width: 320, height: 568 });
+    await button.scrollIntoViewIfNeeded();
+    assert.equal(await whole(), true, `${lang}: a small screen scrolls to it`);
+  }
   await page.locator("#backupImportTab").click();
   await page.locator("#importFile").setInputFiles({ name: "backup.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify({ ...FILE, schemaVersion: 99 })) });
   await page.locator("#importError").waitFor();

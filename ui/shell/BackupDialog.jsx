@@ -113,7 +113,7 @@ export function BackupDialog() {
               <span className="kicker">{"EXPORT"}</span>
               <h3 id="exportSectionTitle"><T k="backup.exportTitle">{"导出备份"}</T></h3>
             </div>
-            <small id="exportSectionHelp"><T k="backup.exportHelp">{"JSON 文件只在你选择的位置保存。"}</T></small>
+            <small id="exportSectionHelp"><T k="backup.exportHelp">{"JSON 文件只存到你选择的位置。旧版应用打不开，请先更新那边的应用。"}</T></small>
           </div>
           <div className="export-options">
             {SCOPES.map(([value, titleKey, title, helpKey, help, id], i) => (
@@ -142,7 +142,6 @@ export function BackupDialog() {
               <small id="mediaBackupHelp"><T k="backup.mediaHelp">{"照片备份按月份生成独立的便携文件。"}</T></small>
             </span>
           </label>
-          <p className="backup-older-note" id="exportOlderNote"><T k="backup.olderVersions">{"旧版 Life Ledger 打不开这个文件，请先更新另一台设备上的应用。"}</T></p>
         </section>
         <section className="backup-section restore-section" id="backupImportPanel" role="tabpanel" aria-labelledby="backupImportTab" data-backup-panel="import" hidden={tab !== "import"}>
           <div className="backup-section-heading">
