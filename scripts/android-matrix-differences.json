@@ -25,6 +25,7 @@
       { "difference":"The picture shows a filled form, the check an empty one: no mood, habit, note or photo, and the save button is off", "status":"accepted", "reason":"Nothing to save yet, so the button is off (spec 3.4); made-up habits instead of the designed ones" },
       { "difference":"The date capsule has no clock icon", "status":"accepted", "reason":"Settled with the preview of this screen that was approved on 2026-12-31" },
       { "difference":"Icons of habits not done yet are grey, not amber or blue", "status":"accepted", "reason":"Settled with the preview of this screen that was approved on 2026-12-31" },
+      { "difference":"The photo button shows a small picture of the photo that was added", "status":"accepted", "reason":"Settled with the preview of this screen that was approved on 2026-12-31" },
       { "difference":"Once a mood is picked, a row offers to add a reason", "status":"accepted", "reason":"Settled with the preview of this screen that was approved on 2026-12-31" },
       { "difference":"The date capsule, habits and photo button are 48 px high", "status":"accepted", "reason":"Touch targets are at least 48x48 (spec 3.6)" },
       { "difference":"Behind the sheet is the current Today page with the settings button, not the designed page", "status":"accepted", "reason":"The old pages stay until they are rebuilt; the page behind shrinks and rounds off as designed" },
