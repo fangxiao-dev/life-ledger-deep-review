@@ -15,7 +15,7 @@ Day, week, and month exports remain available for analysis or selective transfer
 
 ### Back up photos and everything else
 
-Choose **All history**, enable **Include photos**, and export. The one `.llmedia` file holds the records, every day photo, the three photo walls (pictures and videos), the insight originals and the opening quote's pictures and music. Photo memories are kept in your private R2 bucket in the Cloudflare edition (the export downloads each file once), and on the device itself in the local web edition and the Mac app.
+Choose **All history**, enable **Include photos**, and export. The one `.llmedia` file holds the records, every day photo, the three photo walls (pictures and videos), the insight originals and the opening quote's pictures and music. In the local editions every stored insight picture comes along, also one no record names any more, for example after **Clear this device**. Photo memories are kept in your private R2 bucket in the Cloudflare edition (the export downloads each file once), and on the device itself in the local web edition and the Mac app.
 
 **One month** with **Include photos** still makes a smaller file: that month's records and its day photos, without walls, insight originals or quote media. Like every day, week or month export it has no health data, insights, long-range plans or app settings, but it does carry the Money accounts, categories, budgets, fixed items and settings, the yearly text of its year and the reflections of the months it touches.
 

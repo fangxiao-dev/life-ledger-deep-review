@@ -4,7 +4,8 @@ import { pageState } from "./page.js";
 import { showToast } from "./toast-store.js";
 import { isoDate } from "../core/model.js";
 import { openTemp } from "./export-temp.js";
-import { imageRefs, readImage } from "./insight-media.js";
+import { imageRefs, listImages, readImage } from "./insight-media.js";
+import { isMediaId } from "./media-store.js";
 import { reasonOf } from "./media-restore.js";
 import * as splashMedia from "./splash-media.js";
 import { wallStores } from "./wall-store.js";
@@ -30,19 +31,27 @@ export async function collectMedia(backup, wait = work => work) {
       });
     }
   }
-  const local = !wallStores.wall.cloudOn();
-  for (const { id, expired } of imageRefs(backup.data.insights)) {
-    // On this device the Blob is only a handle to the stored file, so it can be taken now.
-    const blob = local ? await wait(readImage(id)) : null;
+  const cloud = wallStores.wall.cloudOn();
+  for (const { id, expired, size, type } of await wait(insightPictures(backup.data))) {
     entries.push({
-      kind: "insight", date: "__insight__", id, expired, createdAt: 0, stored: local, size: blob?.size,
-      contentType: blob ? blob.type || "image/jpeg" : "", read: local ? held(blob) : () => readImage(id),
+      kind: "insight", date: "__insight__", id, expired, createdAt: 0, stored: !cloud, size,
+      contentType: cloud ? "" : type || "image/jpeg", read: () => readImage(id),
     });
   }
   for (const row of await wait(splashMedia.entries())) {
     entries.push({ ...row, kind: "splash", backupId: row.id, date: SPLASH[row.kind], read: () => splashMedia.read(row.id), data: () => splashMedia.bytes(row.id) });
   }
   return entries;
+}
+// The insight pictures of a file. On this device every stored one goes, also those no record names any more ("Clear
+// this device" keeps them), and one that is named and not stored is listed too, to be counted as missing. In the cloud:
+// what the records name.
+async function insightPictures(data) {
+  const refs = imageRefs(data.insights);
+  if (wallStores.wall.cloudOn()) return refs;
+  const here = new Map((await listImages()).filter(row => row.size !== undefined && isMediaId(row.id)).map(row => [row.id, row]));
+  const named = new Set(refs.map(ref => ref.id));
+  return [...refs, ...[...here.keys()].filter(id => !named.has(id)).map(id => ({ id }))].map(ref => ({ ...ref, ...here.get(ref.id) }));
 }
 // Made outside the loops: a closure made inside one could keep every file it has seen in memory.
 const held = blob => async () => blob;
@@ -176,10 +185,13 @@ export function leftOutKeys(scope, photos, enabled) {
 // For the note on what a .json leaves out: how many there are of each, only those that answer quickly.
 export async function countMedia(data) {
   const quick = work => Promise.race([work().catch(() => undefined), new Promise(done => setTimeout(done, 3000))]);
-  const [day, wall, splash] = await Promise.all([
+  const cloud = wallStores.wall.cloudOn();
+  const [day, wall, insight, splash] = await Promise.all([
     quick(() => pageState.photoMemories.countPhotos()),
     quick(async () => (await Promise.all(Object.values(wallStores).map(files => files.list()))).reduce((sum, list) => sum + list.items.length, 0)),
+    // As many as the export takes.
+    quick(async () => (await insightPictures(data)).filter(row => (cloud ? !row.expired : row.size !== undefined)).length),
     quick(() => splashMedia.count()),
   ]);
-  return { day, wall, insight: imageRefs(data.insights).filter(ref => !ref.expired).length, splash };
+  return { day, wall, insight, splash };
 }

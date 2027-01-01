@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import * as coreBackup from "../core/backup.js";
 import { translate } from "../core/i18n.js";
 import { addImage } from "../ui/insight-media.js";
+import { restoreMedia } from "../ui/media-restore.js";
 import { pageState } from "../ui/page.js";
 import { create } from "../ui/photo-memories.js";
 import { finishClear } from "../ui/replace-records.js";
@@ -181,6 +182,22 @@ test("a month takes its day photos alone, and stays a version 1 file", async () 
   const { manifest, rows } = await opened();
   assert.deepEqual([manifest.version, rows.map(row => row.backupId)], [1, ["local-abc-1"]]);
   assert.match(downloads[0].name, /^life-ledger-media-2026-08-\d{4}-\d{2}-\d{2}\.llmedia$/);
+});
+
+// What "Clear this device" leaves: pictures in the store, no record that names them.
+test("this device's insight pictures all go, also those no record names", async () => {
+  await addImage(uuid(21), blobOf(21, "image/png"));
+  await addImage(uuid(24), blobOf(24, "image/png"));
+  assert.equal((await countMedia({})).insight, 2);
+  await exportAll();
+  const file = downloads[0].blob;
+  const { manifest, rows } = await opened();
+  assert.deepEqual([rows.map(row => [row.id, row.bytes]), manifest.missing], [[[uuid(21), bytes(21)], [uuid(24), bytes(24)]], undefined]);
+  assert.deepEqual([toasted(), asked], ["toast.exported", []]);
+  // The restore takes them, records or not.
+  disk.clear();
+  const done = await restoreMedia(await LifeLedgerMediaBackup.parseBundle(file));
+  assert.deepEqual([done.stored, (await countMedia({})).insight], [2, 2]);
 });
 
 // Referred to but not there: a row without a file of each kind, and screenshots nobody stored.
