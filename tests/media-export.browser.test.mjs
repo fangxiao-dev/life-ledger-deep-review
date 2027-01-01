@@ -48,7 +48,7 @@ both("everything comes out as it went in, and again from an empty browser", asyn
   // The dialog says beforehand what comes along.
   await first.evaluate(() => LifeLedgerPage.openBackupDialog("export"));
   await first.locator("#includePhotos").check();
-  await first.locator("#exportLeftOut").getByText("In the file: day photos: 2 · photo wall items: 3 · insight pictures: 1 · quote pictures and music: 2").waitFor();
+  await first.locator("#exportLeftOut").getByText("To be included: day photos: 2 · photo wall items: 3 · insight pictures: 1 · quote pictures and music: 2").waitFor();
   const file = await exportAll(first);
   assert.match(file.name, /^life-ledger-complete-\d{4}-\d{2}-\d{2}\.llmedia$/);
   const one = await opened(file.buffer);

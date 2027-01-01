@@ -181,11 +181,11 @@ export function exportErrorText(error) {
 }
 
 // The i18n keys (under "backup.") of the note on what the file of a scope holds and does not hold. "leftOutHeld" and
-// "mediaHolds" stand for the counts. enabled: this edition has photo backups at all.
+// "exportTakes" stand for the counts. enabled: this edition has photo backups at all.
 export function leftOutKeys(scope, photos, enabled) {
   const keys = !enabled ? ["leftOutNever"]
     : scope !== "all" ? [photos ? "leftOutMonth" : "leftOutPart"]
-    : photos ? ["mediaHolds", "leftOutComplete"] : ["leftOutAll", "leftOutHeld", "leftOutHint"];
+    : photos ? ["exportTakes", "leftOutComplete"] : ["leftOutAll", "leftOutHeld", "leftOutHint"];
   return scope === "all" ? keys : [...keys, "leftOutScope"];
 }
 

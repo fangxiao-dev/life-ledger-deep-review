@@ -49,7 +49,7 @@ const SCOPES = [["all", "export.all", "全部历史", "export.allHelp", "所有�
 // What the file of the chosen scope holds and does not hold. `held`: how many pictures there are here, as far as known.
 function LeftOut({ scope, photos, held }) {
   const lines = leftOutKeys(scope, photos, pageState.photosEnabled)
-    .map(key => key === "leftOutHeld" || key === "mediaHolds" ? held && kindsLine(`backup.${key}`, held) : tr(`backup.${key}`));
+    .map(key => key === "leftOutHeld" || key === "exportTakes" ? held && kindsLine(`backup.${key}`, held) : tr(`backup.${key}`));
   return <p className="export-left-out" id="exportLeftOut">{lines.filter(Boolean).map(line => <span key={line}>{line}</span>)}</p>;
 }
 

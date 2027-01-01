@@ -574,7 +574,7 @@ test("the sign-out, the start of the app and the next export clean up too", asyn
 test("each scope says what its file does not hold, in three languages", () => {
   const scoped = ["month", "week", "day"];
   assert.deepEqual(leftOutKeys("all", false, true), ["leftOutAll", "leftOutHeld", "leftOutHint"]);
-  assert.deepEqual(leftOutKeys("all", true, true), ["mediaHolds", "leftOutComplete"]);
+  assert.deepEqual(leftOutKeys("all", true, true), ["exportTakes", "leftOutComplete"]);
   assert.deepEqual(leftOutKeys("month", true, true), ["leftOutMonth", "leftOutScope"]);
   for (const scope of scoped) assert.deepEqual(leftOutKeys(scope, false, true), ["leftOutPart", "leftOutScope"]);
   assert.deepEqual(leftOutKeys("all", false, false), ["leftOutNever"]);
