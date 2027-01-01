@@ -199,3 +199,45 @@ test("a 49 MiB record with 3000 entries writes and reads", async () => {
   assert.equal(parsed.entries.length, 3000);
   assert.equal(parsed.manifest.backup.note.length, 49 * MIB);
 });
+
+test("version 2 day photos are told apart by the id the restore uses", async () => {
+  const bare = without(DAY, "backupId");
+  await refused(forge([bare, bare]), /Invalid media record/, "same id, no backup id");
+  await refused(forge([bare, { ...DAY, id: "other", backupId: DAY.id }]), /Invalid media record/, "backup id equal to another's id");
+  await refused(forge([{ ...DAY, backupId: 7 }]), /Invalid media record/, "id that is no text");
+});
+
+test("version 2 day photos carry a picture type, an id and numbers", async () => {
+  const cases = {
+    "no type": without(DAY, "contentType"), "video": { ...DAY, contentType: "video/mp4" }, "no id": without(DAY, "id"), "blank id": { ...DAY, id: "" },
+    "width": { ...DAY, width: "8" }, "height": { ...DAY, height: {} }, "time": { ...DAY, createdAt: "today" },
+  };
+  for (const [label, photo] of Object.entries(cases)) await refused(forge([photo]), /Invalid media record/, label);
+  assert.equal((await api.parseBundle(forge([{ ...DAY, contentType: "IMAGE/PNG" }, { ...DAY, backupId: "b", contentType: "application/octet-stream" }]))).entries.length, 2);
+  assert.equal((await api.parseBundle(forge([without(DAY, "id")], 1))).entries.length, 1);
+});
+
+test("an entry with read() must bring its type, in both writers", async () => {
+  const entry = without(lazy(DAY), "contentType");
+  await assert.rejects(api.createBundle(backup, [entry]), /Invalid media record/);
+  await assert.rejects(collect(sink => api.writeBundle(sink, backup, [entry])), /Invalid media record/);
+});
+
+test("the writer takes only real dates and marks, and version 1 has no missing count", async () => {
+  for (const date of ["someday", "__splash_video__", undefined]) await assert.rejects(api.createBundle(backup, [lazy({ ...DAY, date })]), /Invalid media record/, String(date));
+  await refused(forge([DAY], 1, m => ({ ...m, missing: { day: 1 } })), /Invalid media manifest/, "missing in version 1");
+});
+
+test("stream entries are read in order, each once", async () => {
+  const data = new Uint8Array(await forge([DAY, IMAGE]).arrayBuffer());
+  const open = async () => (await api.parseBundleStream(source(data), data.length)).entries;
+  let entries = await open();
+  await assert.rejects(entries[1].readBlob(), /in order/);
+  assert.equal(await hash(await entries[0].readBlob()), await hash(DAY.content));
+  await assert.rejects(entries[0].readBlob(), /in order/);
+  assert.equal(await hash(await entries[1].readBlob()), await hash(IMAGE.content));
+  entries = await open();
+  const first = entries[0].readBlob();
+  await assert.rejects(entries[0].readBlob(), /in order/);
+  await first;
+});

@@ -49,6 +49,8 @@
 
   // Day photos in a version 1 file are checked as ever (only their size), so old files keep opening.
   const optional = (value, type) => value === undefined || value === null || typeof value === type;
+  const optionalNumbers = photo => ["width", "height", "createdAt"].every(key => optional(photo[key], "number"));
+  const text = value => typeof value === "string" && value !== "";
   const focus = value => typeof value === "number" && value >= 0 && value <= 100;
   function validateEntries(photos, version) {
     const seen = new Set(), files = new Map();
@@ -59,13 +61,15 @@
       if (!Number.isInteger(size) || size < 1 || size > (mark ? MAX_MEDIA_BYTES : MAX_PHOTO_BYTES)) invalid();
       if (!mark) {
         if (version === 1) continue;
-        if (!isRealDate(photo.date)) invalid();
-        if (photo.backupId) once(`day ${photo.date} ${photo.backupId}`);
+        const key = photo.backupId || photo.id, dayType = typeof photo.contentType === "string" ? photo.contentType.toLowerCase() : "";
+        if (!isRealDate(photo.date) || !text(photo.id) || !text(key) || !optionalNumbers(photo)
+          || !(dayType.startsWith("image/") || dayType.startsWith("application/octet-stream"))) invalid();
+        once(`day ${photo.date} ${key}`); // the id the restore goes by
         continue;
       }
       const type = typeof photo.contentType === "string" ? photo.contentType.toLowerCase() : "";
       if (!MARK_TYPES[mark].some(prefix => type.startsWith(prefix)) || !optional(photo.name, "string")
-        || !["width", "height", "createdAt"].every(key => optional(photo[key], "number"))) invalid();
+        || !optionalNumbers(photo)) invalid();
       if (isSplashEntry(photo)) {
         if (typeof photo.backupId !== "string" || !photo.backupId.trim()) invalid();
         once(`splash ${photo.backupId}`);
@@ -87,7 +91,7 @@
       throw new Error("Unsupported media backup");
     }
     const { missing } = manifest;
-    if (missing !== undefined && !(missing && typeof missing === "object" && !Array.isArray(missing)
+    if (missing !== undefined && !(manifest.version === VERSION && missing && typeof missing === "object" && !Array.isArray(missing)
       && Object.entries(missing).every(([kind, count]) => MISSING_KINDS.includes(kind) && Number.isInteger(count) && count > 0))) {
       throw new Error("Invalid media manifest");
     }
@@ -96,7 +100,8 @@
 
   function photoManifestEntry(photo, size, type) {
     // A size that is not a number would only be noticed after the header is written.
-    if (!Number.isInteger(size)) throw new Error("Invalid media record");
+    // With read() the type cannot come from the Blob: the native writer lists every entry before reading it.
+    if (!Number.isInteger(size) || (photo.read && !text(photo.contentType))) throw new Error("Invalid media record");
     return {
       id: photo.id,
       backupId: photo.backupId || photo.id,
@@ -151,6 +156,8 @@
       manifestBytes = encode();
     }
     if (manifestBytes.length > MAX_MANIFEST_BYTES) throw new Error("Invalid media manifest");
+    // Stricter than the reader, which still opens old version 1 files with any date.
+    if (!photoMeta.every(photo => markOf(photo) || isRealDate(photo.date))) throw new Error("Invalid media record");
     validateManifest(manifest);
     return [MAGIC, uint32(manifestBytes.length), manifestBytes];
   }
@@ -257,10 +264,14 @@
 
   async function parseBundleStream(source, fileSize) {
     const { manifest, headerEnd } = await parseBundleHeader({ read: length => source.read(length) }, fileSize);
-    const entries = manifest.photos.map(photo => ({
+    let next = 0; // the source only moves forward; -1 while a read runs, and for good once one failed
+    const entries = manifest.photos.map((photo, index) => ({
       photo,
       async readBlob() {
+        if (index !== next) throw new Error("Media entries must be read in order, each once");
+        next = -1;
         const bytes = await readExact(source, Number(photo.size)).catch(inBundle);
+        next = index + 1;
         return new Blob([bytes], { type: photo.contentType || "application/octet-stream" });
       },
     }));

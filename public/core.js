@@ -4180,6 +4180,8 @@ var LifeLedgerCore = (() => {
       return !Number.isNaN(time2) && new Date(time2).toISOString().startsWith(value);
     }
     const optional = (value, type) => value === void 0 || value === null || typeof value === type;
+    const optionalNumbers = (photo) => ["width", "height", "createdAt"].every((key) => optional(photo[key], "number"));
+    const text2 = (value) => typeof value === "string" && value !== "";
     const focus = (value) => typeof value === "number" && value >= 0 && value <= 100;
     function validateEntries(photos, version) {
       const seen2 = /* @__PURE__ */ new Set(), files = /* @__PURE__ */ new Map();
@@ -4195,12 +4197,13 @@ var LifeLedgerCore = (() => {
         if (!Number.isInteger(size) || size < 1 || size > (mark ? MAX_MEDIA_BYTES : MAX_PHOTO_BYTES)) invalid();
         if (!mark) {
           if (version === 1) continue;
-          if (!isRealDate(photo.date)) invalid();
-          if (photo.backupId) once(`day ${photo.date} ${photo.backupId}`);
+          const key = photo.backupId || photo.id, dayType = typeof photo.contentType === "string" ? photo.contentType.toLowerCase() : "";
+          if (!isRealDate(photo.date) || !text2(photo.id) || !text2(key) || !optionalNumbers(photo) || !(dayType.startsWith("image/") || dayType.startsWith("application/octet-stream"))) invalid();
+          once(`day ${photo.date} ${key}`);
           continue;
         }
         const type = typeof photo.contentType === "string" ? photo.contentType.toLowerCase() : "";
-        if (!MARK_TYPES[mark].some((prefix) => type.startsWith(prefix)) || !optional(photo.name, "string") || !["width", "height", "createdAt"].every((key) => optional(photo[key], "number"))) invalid();
+        if (!MARK_TYPES[mark].some((prefix) => type.startsWith(prefix)) || !optional(photo.name, "string") || !optionalNumbers(photo)) invalid();
         if (isSplashEntry(photo)) {
           if (typeof photo.backupId !== "string" || !photo.backupId.trim()) invalid();
           once(`splash ${photo.backupId}`);
@@ -4220,13 +4223,13 @@ var LifeLedgerCore = (() => {
         throw new Error("Unsupported media backup");
       }
       const { missing } = manifest;
-      if (missing !== void 0 && !(missing && typeof missing === "object" && !Array.isArray(missing) && Object.entries(missing).every(([kind, count]) => MISSING_KINDS.includes(kind) && Number.isInteger(count) && count > 0))) {
+      if (missing !== void 0 && !(manifest.version === VERSION && missing && typeof missing === "object" && !Array.isArray(missing) && Object.entries(missing).every(([kind, count]) => MISSING_KINDS.includes(kind) && Number.isInteger(count) && count > 0))) {
         throw new Error("Invalid media manifest");
       }
       validateEntries(manifest.photos, manifest.version);
     }
     function photoManifestEntry(photo, size, type) {
-      if (!Number.isInteger(size)) throw new Error("Invalid media record");
+      if (!Number.isInteger(size) || photo.read && !text2(photo.contentType)) throw new Error("Invalid media record");
       return {
         id: photo.id,
         backupId: photo.backupId || photo.id,
@@ -4274,6 +4277,7 @@ var LifeLedgerCore = (() => {
         manifestBytes = encode();
       }
       if (manifestBytes.length > MAX_MANIFEST_BYTES) throw new Error("Invalid media manifest");
+      if (!photoMeta.every((photo) => markOf(photo) || isRealDate(photo.date))) throw new Error("Invalid media record");
       validateManifest(manifest);
       return [MAGIC, uint32(manifestBytes.length), manifestBytes];
     }
@@ -4369,10 +4373,14 @@ var LifeLedgerCore = (() => {
     }
     async function parseBundleStream(source, fileSize) {
       const { manifest, headerEnd } = await parseBundleHeader({ read: (length) => source.read(length) }, fileSize);
-      const entries = manifest.photos.map((photo) => ({
+      let next = 0;
+      const entries = manifest.photos.map((photo, index) => ({
         photo,
         async readBlob() {
+          if (index !== next) throw new Error("Media entries must be read in order, each once");
+          next = -1;
           const bytes = await readExact(source, Number(photo.size)).catch(inBundle);
+          next = index + 1;
           return new Blob([bytes], { type: photo.contentType || "application/octet-stream" });
         }
       }));
