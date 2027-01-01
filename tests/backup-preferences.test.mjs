@@ -612,6 +612,9 @@ function loadRestoreHarness({ stored = {}, state, permission = "granted", suffix
     block,
     extractFunctionSource(app, "function keepCloudWallMedia(records, wallMedia)"),
     extractFunctionSource(app, "function importedPayload(raw)"),
+    constLine(/^const GENERATED_REVIEW_TAILS = \[[\s\S]*?\];$/m),
+    extractFunctionSource(app, "function writtenReview(text)"),
+    constLine(/^const canonicalJson = [\s\S]*?;$/m),
     extractFunctionSource(app, "function mergeBackupData(current, incoming, lang)"),
     extractFunctionSource(app, "function syncBackupPreferencesToRuntime()"),
     extractFunctionSource(app, "async function restorePendingImport()"),
@@ -829,6 +832,16 @@ test("undoLastRestore deletes a malformed safety snapshot, hides undo and leaves
     assert.equal(calls.renders, 0, label);
     assert.equal(calls.warnings.length, 1, label);
   }
+});
+
+test("undo after a restore that added goals and reviews returns the records as they were", async () => {
+  const texts = text => ({ reviews: { 2026: text }, weeklyOutputs: { "2026-W40": text }, weeklyGoals: { "2026-W40": [text] }, longTermGoals: [{ id: text }] });
+  const parts = state => { const { reviews, weeklyOutputs, weeklyGoals, longTermGoals } = plain(state); return { reviews, weeklyOutputs, weeklyGoals, longTermGoals }; };
+  const h = loadRestoreHarness({ state: { ...OLD_STATE, ...texts("Here") } });
+  await restoreWith(h, fullBackup({ scope: "month", data: { ...NEW_DATA, ...texts("File") } }));
+  assert.deepEqual(parts(h.context.state), { reviews: { 2026: "Here\n\nFile" }, weeklyOutputs: { "2026-W40": "Here\n\nFile" }, weeklyGoals: { "2026-W40": ["Here", "File"] }, longTermGoals: [{ id: "Here" }, { id: "File" }] });
+  await h.context.undoLastRestore();
+  assert.deepEqual(parts(h.context.state), texts("Here"));
 });
 
 test("full restore, undo and older files keep the right planning notes", async () => {
