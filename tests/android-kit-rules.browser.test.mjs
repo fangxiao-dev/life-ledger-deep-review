@@ -93,12 +93,21 @@ test("R19: every registered screen touches no network, storage or native call", 
       if (!await layer.count()) continue;
       // Press what the layer offers, reopening it when a control closed it.
       await settle(page);
-      const inside = await layer.locator(controls).count();
-      for (let j = 0; j < inside; j += 1) {
+      // Counted each time round: a press may add or remove controls.
+      for (let j = 0; ; j += 1) {
         if (!await layer.count()) { await page.locator(controls).nth(i).click(); await settle(page); }
-        const control = layer.locator(controls).nth(j);
+        if (j >= await layer.first().locator(controls).count()) break;
+        const control = layer.first().locator(controls).nth(j);
         if (await control.evaluate(node => !node.closest('[style*="width: 1px"]'))) await control.click();
         await settle(page);
+        // A layer over the layer (a picker): press what follows its close handle, then close it.
+        if (await layer.count() < 2) continue;
+        const above = layer.nth(1).locator(controls);
+        if (await above.count() > 1) { await above.nth(1).click(); await settle(page); }
+        while (await layer.count() > 1) {
+          await page.keyboard.press("Escape");
+          await layer.nth(1).waitFor({ state: "detached" });
+        }
       }
       await escape();
     }

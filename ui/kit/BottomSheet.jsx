@@ -1,5 +1,6 @@
 // Controlled bottom sheet: React Aria traps focus, returns it to the trigger and closes on Escape or outside press.
 // The handle and title are the drag zone; tapping the handle also closes.
+// Anything shown over the Android entry panel needs the class kit-scrim, or a physical keyboard types into the amount.
 import React, { useEffect, useLayoutEffect, useRef } from "react";
 import { Button, Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { animate as play } from "motion/mini";
@@ -97,11 +98,12 @@ function SheetBody({ exiting, onClose, title, closeLabel, children }) {
   );
 }
 
-export function BottomSheet({ open, onOpenChange, ...content }) {
-  useBackLayer("sheet", open, () => onOpenChange(false)); // Android system Back
+// level: the Back layer; a picker opened over a panel passes "picker". className is added to the panel.
+export function BottomSheet({ open, onOpenChange, level = "sheet", className, ...content }) {
+  useBackLayer(level, open, () => onOpenChange(false)); // Android system Back
   return (
     <ModalOverlay className="kit-scrim kit-scrim-sheet" isOpen={open} onOpenChange={onOpenChange} isDismissable>
-      <Modal className="kit-sheet" data-kit="sheet">
+      <Modal className={className ? `kit-sheet ${className}` : "kit-sheet"} data-kit="sheet">
         {({ isExiting }) => <SheetBody {...content} exiting={isExiting} onClose={() => onOpenChange(false)} />}
       </Modal>
     </ModalOverlay>

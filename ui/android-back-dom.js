@@ -83,7 +83,9 @@ export function installAndroidBack({ enabled, doc, win, closeDrawer, switchToVie
     queued = true;
     raf(() => { queued = false; controller.sync(); });
   };
-  onBackLayersChange(changed);
+  // A new layer is listened for at once: Back can be pressed before the next frame. Removals and the old popups wait
+  // for it, so that one layer handing over to another does not drop the listener in between.
+  onBackLayersChange(added => (added ? controller.sync() : changed()));
   new MutationObserverCtor(changed)
     .observe(doc.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["class", "open", "hidden", "data-active-view"] });
   controller.sync();

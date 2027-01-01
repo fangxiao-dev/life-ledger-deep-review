@@ -7,6 +7,7 @@ import { Button } from "react-aria-components";
 import { WelcomeIntro, WelcomeStart } from "./Welcome.jsx";
 import { welcomeText } from "./welcome-text.js";
 import { submit } from "./submit.js";
+import { clearDrafts } from "./drafts.js";
 import { pageState } from "../page.js";
 import { initRuntime } from "../runtime.js";
 import { init as initBackup, clearImportSelection, previewImportFile, previewAndroidImport, restorePendingImport } from "../backup.js";
@@ -79,6 +80,8 @@ export const firstRun = {
     initRuntime();
     initBackup();
     finishPendingWipe();
+    // No record: a new install, or one cleared in Settings (which reloads into here). No draft may outlive its records.
+    draftsCleared = clearDrafts();
     initPhotoMemories();
     bindAndroidBack(); // the app binds it with its page events, which do not run here
     coreReady();
@@ -96,7 +99,11 @@ export function Unreadable() {
 }
 
 // Stores the first record through the one commit entry, which leaves no record behind when that fails.
+let draftsCleared; // set as the welcome page starts; answers within 5 seconds
 async function firstRecord(key, records) {
+  // A device that will not clear the old drafts gets a second try, then starts all the same: nothing may keep the app
+  // from being used.
+  if (!await draftsCleared) await clearDrafts();
   const { config } = window.LifeLedgerCore;
   const result = await submit(key, data => {
     const next = config.cloneData(records(data));

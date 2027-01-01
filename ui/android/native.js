@@ -1,5 +1,5 @@
-// The page side of the native shell (contract native-shell): haptics, ringer mode, safe-area insets and the
-// system bars' icons. Without the bridge, or when it fails, haptics and the icons do nothing, the ringer mode is "unknown" and no inset
+// The page side of the native shell (contract native-shell): haptics, ringer mode, safe-area insets, the system
+// bars' icons and the clipboard's text. Without the bridge, or when it fails, haptics and the icons do nothing, the ringer mode is "unknown" and no inset
 // variable is set, so the style sheets fall back to env().
 import { setHaptics } from "../kit/motion.js";
 
@@ -21,6 +21,12 @@ export const ringerMode = () => invoke("android_ringer_mode").then(
 
 // The status and navigation bar icons follow the app's theme, which may differ from the system's.
 export const systemBars = dark => invoke("android_system_bars", { dark }).catch(() => {});
+
+// The clipboard's plain text, "" when there is none or it cannot be read. Call it only when the user asks to paste.
+export const clipboardText = () => invoke("android_clipboard_text").then(
+  result => (typeof result?.text === "string" ? result.text : ""),
+  () => "",
+);
 
 // Calls listener with {top, right, bottom, left, keyboard} in CSS pixels, once at start and on each change.
 // Returns a function that stops it.

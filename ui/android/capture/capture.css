@@ -1,0 +1,136 @@
+/* The capture panel and its pickers (screen 06). Colour, radius and shadow come from public/tokens.css. */
+@layer components {
+.ll-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* Top edge 88px under the status bar (screen 06: 118 of 915 with a 30px bar); space-6 hangs below the screen. */
+.kit-sheet.ll-money-sheet { height: calc(100dvh - var(--ll-safe-top, env(safe-area-inset-top, 0px)) - 88px + var(--space-6)); max-height: none; overflow: hidden; }
+.ll-money-sheet div:has(> .kit-sheet-body) { height: 100%; }
+.kit-sheet.ll-money-sheet .kit-sheet-body { box-sizing: border-box; display: flex; flex-direction: column; height: 100%; }
+.ll-money-sheet .kit-title { margin: 0; }
+.ll-money-sheet .kit-grab { flex-shrink: 0; }
+.kit-sheet:is(.ll-money-sheet, .ll-picker-sheet) .kit-sheet-body {
+  padding-left: calc(var(--space-sheet-x) + var(--ll-safe-left, env(safe-area-inset-left, 0px)));
+  padding-right: calc(var(--space-sheet-x) + var(--ll-safe-right, env(safe-area-inset-right, 0px)));
+  padding-bottom: calc(var(--space-4) + var(--mobile-nav-safe-bottom, env(safe-area-inset-bottom, 0px))); }
+
+.ll-money-sheet .ll-segmented-wide { margin-bottom: var(--space-2); }
+.ll-money { display: flex; flex: 1; flex-direction: column; gap: var(--space-2); min-height: 0;
+  font-family: var(--font-body); font-variant-numeric: tabular-nums; }
+.ll-money *, .ll-money *::before, .ll-money *::after { box-sizing: border-box; }
+.ll-money p { margin: 0; }
+/* The upper part gives way first and scrolls; the keys never shrink below 48px. */
+.ll-money-info { display: flex; flex: 0 1 auto; flex-direction: column; gap: var(--space-2); min-height: 0; overflow-y: auto; }
+.ll-money-info > * { flex-shrink: 0; }
+.ll-money-info[inert] { opacity: 0.5; }
+.ll-money-side { display: flex; flex: 1 0 auto; flex-direction: column; gap: var(--space-1); }
+.ll-money-keys { flex: 1; min-height: 216px; }
+
+.ll-money-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.ll-money-meta { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-1); margin-inline-start: auto; }
+.ll-money-meta .kit-pill { padding: 0 var(--space-2); font-size: calc(12px * var(--font-scale)); }
+.ll-money-draft { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--space-2); padding: 0 var(--space-3);
+  border-radius: var(--radius-2xl); background: var(--amber-soft); color: var(--amber-fg); font-size: calc(12px * var(--font-scale)); font-weight: 600; }
+.ll-money-link { min-width: 48px; min-height: 48px; margin: 0; padding: 0 var(--space-1); border: 0; background: none; box-shadow: none;
+  color: var(--amber-fg); font: inherit; text-decoration: underline; cursor: pointer; }
+
+.ll-money-stage { position: relative; display: flex; flex-direction: column; align-items: center; gap: var(--space-1); padding: var(--space-2) 0; }
+.ll-money-expression { max-width: 100%; padding: 2px 10px; border-radius: 999px; background: var(--paper-deep); color: var(--muted);
+  overflow-wrap: anywhere; font-size: calc(13px * var(--font-scale)); font-weight: 600; }
+.ll-money-amount-button { display: flex; justify-content: center; align-items: center; max-width: 100%; min-width: 48px; min-height: 48px; margin: 0; padding: 0;
+  border: 0; border-radius: var(--radius-2xl); background: none; box-shadow: none; color: var(--ink); font: inherit; letter-spacing: normal;
+  -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; user-select: none; }
+.ll-money-amount-button:active { transform: none; }
+.ll-money-amount-button:focus-visible { outline: 2px solid var(--accent); }
+.ll-money-paste { position: absolute; z-index: 1; top: 0; right: 0; min-width: 72px; min-height: 48px; margin: 0; padding: 0 var(--space-4); border: 0;
+  border-radius: 999px; background: var(--brand-ink); box-shadow: var(--shadow-confirm); color: var(--on-brand); font: inherit;
+  font-size: calc(14px * var(--font-scale)); font-weight: 600; cursor: pointer; }
+.ll-capture-mood { display: flex; flex-direction: column; align-items: center; gap: var(--space-4); padding: var(--space-6) 0; text-align: center;
+  font-family: var(--font-body); font-size: calc(14px * var(--font-scale)); }
+.ll-money-amount { display: flex; align-items: baseline; justify-content: center; gap: 3px; max-width: 100%; font-weight: 700; }
+.ll-money-symbol { color: var(--coral-text); font-size: calc(24px * var(--font-scale)); }
+.ll-money[data-kind="income"] .ll-money-symbol { color: var(--sage); }
+.ll-money-number { display: inline-block; min-width: 0; overflow-wrap: anywhere; font-size: calc(46px * var(--font-scale)); line-height: 1.08; letter-spacing: -0.03em; }
+.ll-money-number[data-empty] { color: var(--muted); }
+.ll-money-cursor { flex-shrink: 0; align-self: center; width: 3px; height: 38px; margin-inline-start: 3px; border-radius: 999px; background: var(--sage); }
+.ll-money-fx { color: var(--muted); text-align: center; font-size: calc(12px * var(--font-scale)); font-weight: 600; }
+.ll-money-category { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 48px; max-width: 100%; margin: 0; padding: 0 var(--space-3);
+  border: 1px solid color-mix(in srgb, var(--amber-fg) 25%, transparent); border-radius: 999px; background: var(--amber-soft); box-shadow: none;
+  color: var(--amber-fg); font: inherit; font-size: calc(13px * var(--font-scale)); font-weight: 600; cursor: pointer; }
+.ll-money-badge { padding: 1px 6px; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--amber-fg) 12%, transparent); font-size: calc(11px * var(--font-scale)); }
+
+/* No scrollbar (screen 06): the cut-off chip says there is more. The second rule is for WebViews before 121, where
+   the old pages' `*::-webkit-scrollbar` rule would show one. */
+.ll-money-chips { display: flex; gap: var(--space-2); overflow-x: auto; scrollbar-width: none; }
+.ll-money-chips::-webkit-scrollbar { display: none; }
+.ll-money-chips .kit-pill { flex-shrink: 0; color: var(--muted); }
+.ll-money-chips .kit-pill[data-selected] { background: var(--brand-ink); border-color: var(--brand-ink); color: var(--on-brand); }
+.ll-money-info > .kit-pill { align-self: center; }
+
+.ll-money-note, .ll-money-rate { display: flex; align-items: center; gap: var(--space-2); min-height: 48px; padding: 0 14px; border: 1px solid var(--line);
+  border-radius: var(--radius-2xl); background: var(--ll-surface-float); color: var(--muted); font-size: calc(12px * var(--font-scale)); }
+.ll-money-note input, .ll-money-rate input { flex: 1; min-width: 0; min-height: 46px; margin: 0; padding: 0; border: 0; border-radius: 0; background: none;
+  box-shadow: none; color: var(--ink); font-family: var(--font-body); font-size: calc(14px * var(--font-scale)); }
+.ll-money-rate input { text-align: end; }
+.ll-money-note:focus-within, .ll-money-rate:focus-within { outline: 2px solid var(--accent); }
+.ll-money-note input:focus, .ll-money-rate input:focus { outline: none; }
+.ll-money-learn { display: flex; align-items: center; gap: var(--space-2); min-height: 48px; color: var(--ink); font-size: calc(13px * var(--font-scale)); }
+.ll-money-learn input { flex-shrink: 0; width: 20px; height: 20px; margin: 0; accent-color: var(--sage); }
+.ll-money-learn span { min-width: 0; overflow-wrap: anywhere; }
+.ll-money-error, .ll-money-status { text-align: center; font-size: calc(13px * var(--font-scale)); font-weight: 600; }
+.ll-money-error { color: var(--coral-text); }
+.ll-money-status { color: var(--muted); }
+.ll-money-unread { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-2); text-align: center; font-size: calc(13px * var(--font-scale)); }
+.ll-money-unread p { width: 100%; font-weight: 600; }
+
+/* Pickers: never taller than what the status bar leaves, and the whole sheet scrolls. */
+.kit-sheet.ll-picker-sheet { max-height: min(calc(92dvh + var(--space-6)), calc(100dvh - var(--ll-safe-top, env(safe-area-inset-top, 0px)) - var(--space-2) + var(--space-6)));
+  overscroll-behavior: contain; }
+.kit-sheet.ll-picker-sheet .kit-sheet-body { padding-left: calc(var(--space-3) + var(--ll-safe-left, env(safe-area-inset-left, 0px)));
+  padding-right: calc(var(--space-3) + var(--ll-safe-right, env(safe-area-inset-right, 0px))); }
+/* Searching shortens the list: the sheet stays tall, so the field does not move under the finger. */
+.kit-sheet.ll-picker-sheet:has(.ll-picker-search) { height: 100dvh; }
+.ll-picker-search { box-sizing: border-box; width: 100%; min-height: 48px; margin: 0; padding: 0 14px; border: 1px solid var(--line); border-radius: var(--radius-2xl);
+  background: var(--ll-surface-float); box-shadow: none; color: var(--ink); font-family: var(--font-body); font-size: calc(14px * var(--font-scale)); }
+.ll-picker-search:focus-visible { outline: 2px solid var(--accent); }
+.ll-picker-none { color: var(--muted); text-align: center; font-size: calc(13px * var(--font-scale)); }
+.ll-picker-group { margin: var(--space-3) 0 0; color: var(--muted); font-size: calc(12px * var(--font-scale)); }
+.ll-picker-sheet .kit-row-value { color: var(--sage); }
+.ll-picker-sheet .ll-money-rate, .ll-picker-sheet .ll-money-learn { margin-top: var(--space-3); }
+.ll-calendar { max-width: 420px; margin: 0 auto; font-variant-numeric: tabular-nums; }
+.ll-calendar-head { display: flex; align-items: center; justify-content: space-between; }
+.ll-calendar-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); justify-items: stretch; text-align: center; }
+.ll-calendar-grid > span { padding: var(--space-1) 0; color: var(--muted); font-size: calc(12px * var(--font-scale)); }
+.ll-calendar-step, .ll-calendar-day { box-sizing: border-box; min-width: 48px; min-height: 48px; margin: 0; padding: 0; border: 0; border-radius: 999px;
+  background: none; box-shadow: none; color: var(--ink); font-family: var(--font-body); font-size: calc(14px * var(--font-scale)); cursor: pointer; }
+.ll-calendar-day { min-width: 0; }
+.ll-calendar-day[data-selected] { background: var(--brand-ink); color: var(--on-brand); }
+.ll-calendar-day[data-disabled], .ll-calendar-step[data-disabled] { opacity: 0.35; }
+:is(.ll-money-link, .ll-money-category, .ll-calendar-step, .ll-calendar-day)[data-focus-visible] { outline: 2px solid var(--accent); }
+
+/* Low and wide: the form beside the keys, the sheet up to the status bar. */
+@media (orientation: landscape) and (max-height: 599px) {
+  .kit-sheet.ll-money-sheet { height: calc(100dvh - var(--ll-safe-top, env(safe-area-inset-top, 0px)) - var(--space-2) + var(--space-6)); }
+  .ll-money { flex-direction: row; gap: var(--space-3); }
+  .ll-money-info, .ll-money-side { flex: 1 1 0; min-width: 0; }
+  .ll-money-stage { padding: 0; }
+  .ll-money-number { font-size: calc(36px * var(--font-scale)); }
+  /* The section switch shares the left column, so the keys keep the whole height. */
+  html:not(.ll-keyboard-open) .ll-money-sheet .kit-sheet-body:has(> .ll-money) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: auto auto minmax(0, 1fr); column-gap: var(--space-3); }
+  html:not(.ll-keyboard-open) .ll-money-sheet .kit-sheet-body:has(> .ll-money) > .kit-grab { grid-area: 1 / 1 / 2 / -1; }
+  html:not(.ll-keyboard-open) .ll-money-sheet .kit-sheet-body:has(> .ll-money) > .ll-segmented { grid-area: 2 / 1; z-index: 1; align-self: start; }
+  html:not(.ll-keyboard-open) .ll-money-sheet .kit-sheet-body > .ll-money { grid-area: 2 / 1 / 4 / -1; }
+  html:not(.ll-keyboard-open) .ll-money-sheet .ll-money-info { margin-top: 56px; }
+}
+
+/* The system keyboard is up (the page is already shorter): only the form and the save key. */
+html.ll-keyboard-open .kit-sheet.ll-money-sheet { height: calc(100dvh - var(--ll-safe-top, env(safe-area-inset-top, 0px)) - var(--space-2) + var(--space-6)); }
+html.ll-keyboard-open .ll-money-sheet .ll-segmented-wide { display: none; }
+html.ll-keyboard-open .ll-money { flex-direction: column; }
+html.ll-keyboard-open .ll-money-info { flex: 1 1 0; }
+html.ll-keyboard-open .ll-money-side { flex: 0 0 auto; }
+html.ll-keyboard-open .ll-money-keys { min-height: 0; }
+html.ll-keyboard-open .ll-money .ll-keypad { grid-template-columns: 1fr; grid-auto-rows: 48px; height: auto; }
+html.ll-keyboard-open .ll-money .ll-keypad .kit-key:not(.kit-key-confirm) { display: none; }
+html.ll-keyboard-open .ll-money .ll-keypad .kit-key-confirm { flex-direction: row; }
+}

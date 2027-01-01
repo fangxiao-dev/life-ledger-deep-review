@@ -22,6 +22,7 @@
     "allow-android-haptic",
     "allow-android-ringer-mode",
     "allow-android-insets",
-    "allow-android-system-bars"
+    "allow-android-system-bars",
+    "allow-android-clipboard-text"
   ]
 }
