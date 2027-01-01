@@ -23,8 +23,10 @@ async function commit(change) {
     const { store, config } = globalThis.LifeLedgerCore;
     const before = config.cloneData(store.getState());
     const existed = store.stateStorage.getItem(config.STORAGE_KEY) != null;
+    let after;
     try {
       change(store.getState());
+      after = config.cloneData(store.getState());
     } catch (error) {
       // Nothing is saved yet, so the whole copy taken a moment ago drops whatever change() left half done.
       store.replaceState(before);
@@ -32,10 +34,11 @@ async function commit(change) {
       store.notify();
       return { ok: false, error };
     }
-    // write() runs save() before it first waits: this copy has what save() itself wrote into the records, and
-    // nothing that is changed elsewhere during the wait.
     const writing = write(store);
-    const after = config.cloneData(store.getState());
+    // save() has run by now. Only the times it wrote join `after`, to be taken back with the change: whatever a
+    // subscriber put into the records during save() is not part of it. Such a write loses its time, not its content.
+    const { times } = store.getState();
+    if (times) after.times = config.cloneData(times);
     const error = await writing;
     if (!error) return { ok: true };
     const untouched = same({ ...store.getState(), meta: null }, { ...after, meta: null }); // save() stamps meta

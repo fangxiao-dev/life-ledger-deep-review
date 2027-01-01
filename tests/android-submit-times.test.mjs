@@ -13,6 +13,8 @@ function fakeStore() {
     clock: 100,
     full: false,
     meanwhile: null, // runs while a write is being waited for
+    subscriber: null, // runs inside the next save(), as its listeners do
+    discarded: false,
     getState: () => state,
     replaceState(next) { state = next; seen = clone(next); },
     save() {
@@ -20,12 +22,15 @@ function fakeStore() {
         if (JSON.stringify(state[key]) !== JSON.stringify(seen[key])) state.times = { ...state.times, [key]: fake.clock };
       }
       seen = clone(state);
-      if (fake.full) return false;
-      disk = JSON.stringify(state);
-      return true;
+      const saved = !fake.full;
+      if (saved) disk = JSON.stringify(state);
+      const run = fake.subscriber;
+      fake.subscriber = null;
+      run?.();
+      return saved;
     },
     notify() {},
-    async discardRecord() { disk = null; },
+    async discardRecord() { fake.discarded = true; disk = null; },
     stateStorage: {
       getItem: () => disk,
       async flush() {
@@ -67,4 +72,13 @@ test("an edit made elsewhere while the failed write was waiting stays, with its 
   assert.equal((await submit("two", data => { data.note = "条目 2"; })).ok, false);
   const { note, mood, times } = store.getState();
   assert.deepEqual([note, mood, times], ["条目 1", "别处", { note: 100, mood: 120 }]);
+});
+
+test("what a subscriber writes during a failing save() stays, and the first record is not removed", async () => {
+  const store = fakeStore();
+  store.full = true;
+  store.subscriber = () => { store.getState().mood = "别处"; store.save(); };
+  assert.equal((await submit("first", data => { data.note = "条目"; })).ok, false);
+  const { note, mood } = store.getState();
+  assert.deepEqual([note, mood, store.discarded], ["", "别处", false]);
 });
