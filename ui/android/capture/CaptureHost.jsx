@@ -11,7 +11,8 @@ import { setCaptureOpener } from "../../capture-entry.js";
 import { pageState } from "../../page.js";
 import { switchToView } from "../../boot.js";
 import { renderAll } from "../../page-render.js";
-import { renderToday } from "../../today-actions.js";
+import { photosChanged, renderToday } from "../../today-actions.js";
+import { photoText } from "../../photo-memories.js";
 import { renderCalendar } from "../../calendar-review.js";
 import { displayHabitName, iconKey } from "../../page-language.js";
 import { drawerIsOpen, renderDrawer } from "../../views/DayDrawer.jsx";
@@ -33,6 +34,7 @@ import { cachedRate, completeLedger, saveEntry } from "./money-submit.js";
 import { moneyText } from "./money-text.js";
 import { compare, moodRules } from "./mood-draft.js";
 import { saveDay } from "./mood-submit.js";
+import { createMoodPhoto } from "./mood-photo.js";
 import { moodText } from "./mood-text.js";
 
 const L = () => globalThis.LifeLedgerLedger;
@@ -91,28 +93,81 @@ function openFailed(error) {
   showToast(words().openFailed);
 }
 
+// The day's photos changed by the panel: what shows them elsewhere.
+async function refreshPhotos(photos, date) {
+  photosChanged({ date, photos: await photos.list(date).catch(() => undefined) });
+}
+
+// The texts of ui/photo-memories.js for what can go wrong with a photo.
+const PHOTO_ERRORS = {
+  PHOTO_FORMAT_UNSUPPORTED: "format", PHOTO_HEIC_UNSUPPORTED: "heic", PHOTO_PROCESSING_FAILED: "processingFailed",
+  PHOTO_SOURCE_TOO_LARGE: "sourceLarge", PHOTO_TOO_LARGE: "outputLarge", PHOTO_DAY_LIMIT: "dayLimit", PHOTO_LOCAL_FULL: "localFull",
+};
+const photoProblem = code => (code === "removal" ? moodWords().photoKept : photoText(PHOTO_ERRORS[code] || "generic"));
+
+async function addPhoto({ session, photos }, file) {
+  const backupId = await photos.add(file);
+  if (!backupId) return;
+  if (session.getState().phase === "editing") session.change({ photo: { backupId, savedOn: "" } });
+  else photos.drop(backupId);
+}
+
+// A photo never stored just goes. A stored one leaves the library first, and the draft only once that worked.
+async function removePhoto({ session, photos }) {
+  const { backupId, savedOn } = session.getState().row.values.photo;
+  if (!savedOn) {
+    photos.drop(backupId);
+    photos.dismiss();
+    session.change({ photo: null });
+    return;
+  }
+  if (!await photos.remove(backupId)) return;
+  // Closed meanwhile: the next opening finds the photo gone.
+  const now = session.getState();
+  if (now.phase === "editing" && now.row.values.photo?.backupId === backupId) session.change({ photo: null });
+  repaintDay();
+  void refreshPhotos(photos, savedOn);
+}
+
+// One change of PhotoControl. Framing stays in memory until the photo is saved.
+function changePhoto(section, { type, id, file, ...framing }) {
+  if (type === "add") void addPhoto(section, file);
+  else if (type === "remove") void removePhoto(section);
+  else section.photos.frame(id, framing);
+}
+
 // The section on screen: after a switch, the one before stays until the draft of the new one is read.
 const onScreen = ({ segment, from }, states) => (from && !viewOf(states[segment]).shown ? from : segment);
 
-// MoodEntry's props from its draft and the record of the draft's day.
-function moodProps({ session, rules }, draft) {
+// MoodEntry's props from its draft, the record of the draft's day and the photo.
+function moodProps(section, draft) {
+  const { session, rules, photos } = section;
+  const photo = photos.getState();
   const data = readData(), view = rules.view(draft.row), flags = viewOf(draft);
   const { write, habits, conflict } = compare(draft.row, data);
   const scored = dailyHabitsOn(data, view.date);
-  const value = { date: view.date, mood: view.mood, reason: view.reason, completed: view.completed, note: view.note, photos: [] };
+  const picture = view.photo && photos.picture(view.photo);
+  const value = { date: view.date, mood: view.mood, reason: view.reason, completed: view.completed, note: view.note, photos: picture ? [picture] : [] };
   return {
     value, today: today(), swapped: view.swapped,
     habits: activeHabitsOn(data, view.date).map(habit => ({ id: habit.id, name: displayHabitName(habit), icon: iconKey(habit) })),
     progress: scored.length ? { done: scored.filter(habit => view.completed.includes(habit.id)).length, total: scored.length } : null,
     // The whole value is reported; the draft is told what differs. The only date change in it is "use today".
-    onChange: next => session.change({
-      ...Object.fromEntries(["mood", "reason", "note", "completed"].filter(key => next[key] !== value[key]).map(key => [key, next[key]])),
-      ...(next.date !== value.date && { date: null }),
-    }),
-    changed: any(write) || any(habits) || any(conflict), onSubmit: session.save,
+    onChange: next => {
+      if (next.date !== value.date) photos.dismiss(); // a full day was the old date's
+      session.change({
+        ...Object.fromEntries(["mood", "reason", "note", "completed"].filter(key => next[key] !== value[key]).map(key => [key, next[key]])),
+        ...(next.date !== value.date && { date: null }),
+      });
+    },
+    changed: any(write) || any(habits) || any(conflict) || Boolean(view.photo), onSubmit: session.save,
+    onPhoto: change => changePhoto(section, change), savedPhotos: photos.others(view.date, view.photo),
+    photoBusy: photo.adding ? photoText("processing") : photo.removing ? photoText("deleting") : "",
+    photoError: photo.error ? photoProblem(photo.error) : "", onRetryPhoto: photo.file ? () => void addPhoto(section, photo.file) : undefined,
+    photoLost: view.photoLost, dateLocked: view.dateLocked,
     saving: flags.saving, reading: flags.reading, direct: flags.direct, draftRestored: draft.restored,
     unread: flags.unread ? { onRetry: session.retry, onDirect: session.direct } : null,
-    error: draft.error && draft.error !== "changed" ? words().error[draft.error] : "",
+    error: draft.error && !["changed", "photo"].includes(draft.error) ? words().error[draft.error] : "", // a photo says its own
     // Asked only after a submit found it, and answered by submitting again or not at all.
     conflict: draft.error === "changed" ? view.conflict : null,
     onConflictConfirm: () => { session.change({ seen: view.conflict }); void session.save(); },
@@ -145,7 +200,8 @@ const Panel = memo(function Panel({ sections, states, panel, lang, onSegment, on
     return <>
       <CaptureSheet {...shared} mood={{ ...mood, saving: mood.saving || leaving, onPickDate: () => setPicking(true) }} />
       <DatePicker open={picking && panel.open} onClose={() => setPicking(false)} title={t.date} closeLabel={t.close} value={mood.value.date}
-        max={mood.today} locale={t.locale} prevLabel={t.prevMonth} nextLabel={t.nextMonth} onPick={date => session.change({ date })} />
+        max={mood.today} locale={t.locale} prevLabel={t.prevMonth} nextLabel={t.nextMonth}
+        onPick={date => { sections.mood.photos.dismiss(); session.change({ date }); }} />
     </>;
   }
 
@@ -197,16 +253,31 @@ export function CaptureHost() {
         },
       }),
     });
+    const photos = createMoodPhoto();
+    // The draft goes to disk again before its photo goes to the day; a direct entry has no draft.
+    const keep = async row => {
+      if (!mood.session.getState().direct && !await drafts.put("capture", row)) showToast(words().draftFailed);
+    };
+    const mood = section("capture", moodRules({
+      data: readData,
+      today,
+      photos,
+      commit: async row => {
+        const result = await saveDay({ submit, data: readData(), row, photos, keep });
+        if (row.values.photo && (result.ok || result.row)) {
+          if (!result.ok) repaintDay(); // the photo is on its day already
+          void refreshPhotos(photos, row.date);
+        }
+        return result;
+      },
+    }), {
+      // Closed, a direct input is gone: the message must not say it is still there.
+      failed: (error, direct) => (direct ? moodWords().lost : error === "changed" ? moodWords().changed
+        : error === "photo" ? photoProblem(photos.getState().error) : words().error.save),
+      saved: () => { showToast(moodWords().saved); repaintDay(); },
+    });
     return {
-      mood: section("capture", moodRules({
-        data: readData,
-        today,
-        commit: row => saveDay({ submit, data: readData(), row }),
-      }), {
-        // Closed, a direct input is gone: the message must not say it is still there.
-        failed: (error, direct) => (direct ? moodWords().lost : error === "changed" ? moodWords().changed : words().error.save),
-        saved: () => { showToast(moodWords().saved); repaintDay(); },
-      }),
+      mood: { ...mood, photos },
       money: section("money", moneyRules({
         ledger: shownLedger,
         today,
@@ -223,9 +294,13 @@ export function CaptureHost() {
     mood: useSyncExternalStore(mood.session.subscribe, mood.session.getState),
     money: useSyncExternalStore(money.session.subscribe, money.session.getState),
   };
+  useSyncExternalStore(mood.photos.subscribe, mood.photos.getState);
   const close = () => {
     leave();
     setPanel(current => ({ ...current, open: false }));
+    // A direct entry is gone with the panel, its photo too; a draft's stays in memory.
+    const { phase, direct, row } = mood.session.getState();
+    if (phase === "editing" && direct && row.values.photo) mood.photos.drop(row.values.photo.backupId);
     mood.session.close();
     money.session.close();
   };
@@ -237,6 +312,7 @@ export function CaptureHost() {
     } catch (error) {
       return openFailed(error); // the section on screen stays, and the tab can be pressed again
     }
+    mood.photos.cancel();
     setPanel(current => ({ ...current, segment, from: onScreen(current, states) }));
   };
 
@@ -250,6 +326,7 @@ export function CaptureHost() {
         back.current ||= registerBackLayer("sheet", close);
         // A save that failed after the panel had closed left its section open: every opening reads anew.
         Object.values(sections).forEach(section => section.session.close());
+        sections.mood.photos.cancel(); // what was still being prepared when the panel was left, and old errors
         sections[segment].session.open(date && date < today() ? date : undefined);
         setPanel({ open: true, segment, behind });
       } catch (error) {
@@ -268,6 +345,9 @@ export function CaptureHost() {
     return () => cancelAnimationFrame(frame);
   }, [shown, segment]);
   useLayoutEffect(() => (shown && panel.behind ? pushBack() : undefined), [shown, panel.behind]);
+  // How many photos the draft's day has, for the limit the control shows.
+  const photoDay = shown && segment === "mood" ? states.mood.row.date : "";
+  useEffect(() => { if (photoDay) void mood.photos.load(photoDay); }, [photoDay, mood]);
 
   return <Panel sections={sections} states={states} panel={panel} lang={lang} onSegment={onSegment} onClose={close} />;
 }

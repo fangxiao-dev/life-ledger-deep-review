@@ -3,7 +3,8 @@
 //   fresh(day) -> row            valid(row)            view(row) -> what the form shows
 //   change(row, patch) -> row    holds(row): worth keeping        done(row): its record is saved (may answer later)
 //   prune(row) -> row (optional): a row just read without what it must never bring back; the same object if nothing
-//   commit(row) -> {ok} | {ok: false, error}           error "save": the disk did not take the record
+//   commit(row) -> {ok} | {ok: false, error, row?}     error "save": the disk did not take the record
+//                                                      row: part of it is saved, go on with this one
 // closed -> reading -> editing -> saving -> closed. reading -> unread when the row cannot be had: the user retries, or
 // goes on without a draft ("direct"), which leaves the stored row alone and is gone when the panel is closed.
 export const SLOW_READ_MS = 400;
@@ -99,7 +100,8 @@ export function createDraftSession({ form, rules, store, on, timers = globalThis
       timers.clearTimeout(slow);
       turn += 1;
       if (!result.ok) {
-        set({ phase: "editing", row, direct, restored, error: result.error });
+        set({ phase: "editing", row: result.row || row, direct, restored, error: result.error });
+        if (result.row && !direct) persist(result.row);
         on.failed(result.error, direct);
         return;
       }

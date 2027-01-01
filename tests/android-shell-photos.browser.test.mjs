@@ -5,24 +5,10 @@ import test, { after, before } from "node:test";
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { crc32, deflateSync } from "node:zlib";
+import { picture } from "./helpers/png.mjs";
 import { hasPlaywright, playwrightRoot } from "./playwright-resolve.mjs";
 import { serve } from "./helpers/static-server.mjs";
 import { androidDist, assertAndroidDistFresh } from "./helpers/android-dist.mjs";
-
-// A 64 x 64 one-colour PNG.
-function png() {
-  const chunk = (type, data) => {
-    const body = Buffer.concat([Buffer.from(type), data]), out = Buffer.alloc(body.length + 8);
-    out.writeUInt32BE(data.length, 0); body.copy(out, 4); out.writeUInt32BE(crc32(body) >>> 0, body.length + 4);
-    return out;
-  };
-  const header = Buffer.from([0, 0, 0, 64, 0, 0, 0, 64, 8, 2, 0, 0, 0]);
-  const line = Buffer.concat([Buffer.from([0]), Buffer.alloc(64 * 3, 0x80)]);
-  return Buffer.concat([Buffer.from("\x89PNG\r\n\x1a\n", "latin1"), chunk("IHDR", header),
-    chunk("IDAT", deflateSync(Buffer.concat(Array(64).fill(line)))), chunk("IEND", Buffer.alloc(0))]);
-}
-const picture = { name: "square.png", mimeType: "image/png", buffer: png() };
 
 let server, browser;
 before(async () => {

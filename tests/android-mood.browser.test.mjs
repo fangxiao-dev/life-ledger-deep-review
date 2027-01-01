@@ -136,7 +136,7 @@ test("photo control: add, fit, focus and remove report once each; Back layers co
   await frame.press("ArrowLeft");
   await button(sub(page), "删除照片").click();
   await page.getByRole("alertdialog").waitFor();
-  assert.deepEqual(await levels(page), ["picker", "dialog"]);
+  assert.deepEqual(await levels(page), ["sheet", "dialog"], "Back takes the question first");
   await page.keyboard.press("Escape"); // cancel, as Back does
   await page.getByRole("alertdialog").waitFor({ state: "detached" });
   assert.equal((await changes(page)).length, 4, "cancel reports nothing");

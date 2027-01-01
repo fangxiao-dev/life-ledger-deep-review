@@ -5,6 +5,7 @@
 // changed: whether anything differs from what was there when the panel opened; without it there is nothing to submit.
 // progress: {done, total} from core. savedPhotos: photos the day already has.
 // saving: false, true, or "slow" (says it is still saving). conflict: null, or {reason?, note?} as they are stored now.
+// dateLocked: the photo is already on that day, so neither date control works until it is submitted or removed.
 // swapped: a date change just replaced the taps with that day's. reading, unread ({onRetry, onDirect}), direct: as in
 // MoneyEntry.
 // switcher: the panel's section switch, drawn between the head and the form. onPickDate opens the caller's picker.
@@ -21,7 +22,7 @@ import "./mood-entry.css";
 
 export function MoodEntry({ lang = "zh", value, onChange, onPhoto, onSubmit, today, onPickDate, habits, progress, savedPhotos = 0, changed = false,
   saving = false, error = "", photoBusy = "", photoError = "", onRetryPhoto, draftRestored = false, photoLost = false, conflict = null,
-  onConflictConfirm, onConflictCancel, switcher = null, swapped = false, reading = false, unread = null, direct = false }) {
+  onConflictConfirm, onConflictCancel, switcher = null, swapped = false, reading = false, unread = null, direct = false, dateLocked = false }) {
   const t = moodText[lang] || moodText.en;
   const shared = moneyText[lang] || moneyText.en; // what both sections say about their drafts
   const set = patch => onChange({ ...value, ...patch });
@@ -36,14 +37,15 @@ export function MoodEntry({ lang = "zh", value, onChange, onPhoto, onSubmit, tod
       <div className="ll-mood-scroll">
         <div className="ll-mood-head">
           <h2>{t.title}</h2>
-          <Pill label={t.dateLabel(dayLabel)} isDisabled={off} onPress={onPickDate}>{dayLabel} ▾</Pill>
+          <Pill label={t.dateLabel(dayLabel)} isDisabled={off || dateLocked} onPress={onPickDate}>{dayLabel} ▾</Pill>
         </div>
         {switcher}
         {draftRestored && (
           <div className="ll-mood-draft" role="status">
             <span>{isToday ? t.restored : t.restoredFrom(day)}{photoLost && ` ${t.photoLost}`}</span>
-            {!isToday && <Button className="ll-mood-link" isDisabled={off} onPress={() => set({ date: today })}>{t.toToday}</Button>}
+            {!isToday && <Button className="ll-mood-link" isDisabled={off || dateLocked} onPress={() => set({ date: today })}>{t.toToday}</Button>}
           </div>)}
+        {dateLocked && <p className="ll-mood-locked" role="status">{t.dateLocked(day)}</p>}
         <div className="ll-mood-swapped" role="status">{swapped && t.swapped(isToday ? "" : day)}</div>
 
         <section>

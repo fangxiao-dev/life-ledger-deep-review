@@ -96,7 +96,8 @@ export function PhotoControl({ value, onChange, labels, savedCount = 0, addLimit
           <span>{error}</span>
           {onRetry && <Button className="ll-mood-link" isDisabled={off} onPress={onRetry}>{labels.retry}</Button>}
         </div>)}
-      <BottomSheet level="picker" className="ll-mood-sub" open={Boolean(photo)} onOpenChange={next => { if (!next) setOpenId(""); }}
+      {/* Back takes a picker before a dialog: under its own question this sheet counts as a sheet, so Back cancels that. */}
+      <BottomSheet level={removing ? "sheet" : "picker"} className="ll-mood-sub" open={Boolean(photo)} onOpenChange={next => { if (!next) setOpenId(""); }}
         title={labels.sheetTitle} closeLabel={labels.close}>
         {photo && <>
           <FocusFrame photo={photo} label={labels.focus} isDisabled={off} onFocus={point => onChange({ type: "focus", id: photo.id, ...point })} />
