@@ -44,12 +44,12 @@ function ConflictPreview() {
 const SCOPES = [["all", "export.all", "全部历史", "export.allHelp", "所有习惯、心情、记录、目标和复盘", "exportAll"],
   ["month", "export.month", "指定月份", "export.monthHelp", "选择一个月份", "exportMonth"],
   ["week", "export.week", "指定一周", "export.weekHelp", "输入该周中的任意日期", "exportWeek"],
-  ["day", "export.day", "指定一天", "export.dayHelp", "仅导出当天内容", "exportDay"]];
+  ["day", "export.day", "指定一天", "export.dayHelp", "当天记录，另带习惯和整周内容", "exportDay"]];
 
-// What the file of the chosen scope does not hold. `held`: how many pictures there are here, as far as known.
+// What the file of the chosen scope holds and does not hold. `held`: how many pictures there are here, as far as known.
 function LeftOut({ scope, photos, held }) {
   const lines = leftOutKeys(scope, photos, pageState.photosEnabled)
-    .map(key => key === "leftOutHeld" ? held && kindsLine("backup.leftOutHeld", held) : tr(`backup.${key}`));
+    .map(key => key === "leftOutHeld" || key === "mediaHolds" ? held && kindsLine(`backup.${key}`, held) : tr(`backup.${key}`));
   return <p className="export-left-out" id="exportLeftOut">{lines.filter(Boolean).map(line => <span key={line}>{line}</span>)}</p>;
 }
 
@@ -86,7 +86,7 @@ export function BackupDialog() {
     clearImportSelection();
     document.querySelector("#exportDialog").close();
   };
-  const counting = live && tab === "export" && scope === "all" && !photos && Boolean(pageState.photosEnabled);
+  const counting = live && tab === "export" && scope === "all" && Boolean(pageState.photosEnabled);
   useEffect(() => {
     if (!counting) return undefined;
     let current = true;

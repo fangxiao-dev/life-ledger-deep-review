@@ -4,6 +4,7 @@
 import test, { beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import * as coreBackup from "../core/backup.js";
+import { applyBackupPreferences } from "../core/preferences.js";
 import { translate } from "../core/i18n.js";
 import { addImage } from "../ui/insight-media.js";
 import { restoreMedia } from "../ui/media-restore.js";
@@ -239,6 +240,41 @@ test("a store that cannot be read makes no file", async () => {
   disk.broken = new DOMException("gone", "UnknownError");
   await assert.rejects(exportAll(), { name: "UnknownError" });
   assert.deepEqual([downloads, temporary()], [[], []]);
+});
+
+// The picture and music chosen in the settings travel in a .json; their files do not.
+const SPLASH_KEY = "life-ledger-android-splash-v1";
+const device = (values = {}) => {
+  const map = new Map(Object.entries(values));
+  return { getItem: key => map.get(key) ?? null, setItem: (key, value) => map.set(key, value), removeItem: key => map.delete(key) };
+};
+const chosenOn = (storage, ids) => {
+  const chosen = device({ [SPLASH_KEY]: JSON.stringify({ frequency: "daily", activeImageId: ids[0], activeAudioId: ids[1] }) });
+  const json = JSON.parse(JSON.stringify(coreBackup.createBackup("all", { state: { habits: [], logs: {} }, storage: chosen })));
+  applyBackupPreferences(storage, coreBackup.importedPayload(json).preferences);
+  return coreBackup.createBackup("all", { state: { habits: [], logs: {} }, storage });
+};
+
+test("chosen quote media count as referred to: restored from a .json onto an empty device they are missing", async () => {
+  await exportAll(chosenOn(device(), ["img-1", "aud-1"]));
+  assert.deepEqual(asked, ["backup.exportMissing:2"]);
+  assert.deepEqual((await opened()).manifest.missing, { splash: 2 });
+  // One of them is here, and one id chosen twice is counted once.
+  await splashMedia.put({ id: "img-1", kind: "image", contentType: "image/png", bytes: bytes(31).buffer, createdAt: 7 });
+  for (const [ids, missing, kept] of [[["img-1", "aud-1"], { splash: 1 }, ["img-1"]], [["aud-9", "aud-9"], { splash: 1 }, ["img-1"]], [["img-1", ""], undefined, ["img-1"]]]) {
+    downloads = [];
+    await exportAll(chosenOn(device(), ids));
+    const { manifest, rows } = await opened();
+    assert.deepEqual([manifest.missing, rows.map(row => row.id)], [missing, kept], ids.join());
+  }
+});
+
+test("hosted: a chosen quote file that is not here is no file of unknown size", async () => {
+  hosted();
+  records = { wallMedia: { wall: [], wall2: [], wall3: [] } };
+  faults.noStorage = true;
+  await exportAll(chosenOn(device(), ["img-1", ""]));
+  assert.deepEqual(asked, ["backup.exportMissing:1"], "no question about memory");
 });
 
 // ---- Hosted edition.
@@ -538,7 +574,7 @@ test("the sign-out, the start of the app and the next export clean up too", asyn
 test("each scope says what its file does not hold, in three languages", () => {
   const scoped = ["month", "week", "day"];
   assert.deepEqual(leftOutKeys("all", false, true), ["leftOutAll", "leftOutHeld", "leftOutHint"]);
-  assert.deepEqual(leftOutKeys("all", true, true), ["leftOutComplete"]);
+  assert.deepEqual(leftOutKeys("all", true, true), ["mediaHolds", "leftOutComplete"]);
   assert.deepEqual(leftOutKeys("month", true, true), ["leftOutMonth", "leftOutScope"]);
   for (const scope of scoped) assert.deepEqual(leftOutKeys(scope, false, true), ["leftOutPart", "leftOutScope"]);
   assert.deepEqual(leftOutKeys("all", false, false), ["leftOutNever"]);

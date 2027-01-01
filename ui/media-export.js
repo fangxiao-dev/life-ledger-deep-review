@@ -38,8 +38,14 @@ export async function collectMedia(backup, wait = work => work) {
       contentType: cloud ? "" : type || "image/jpeg", read: () => readImage(id),
     });
   }
-  for (const row of await wait(splashMedia.entries())) {
+  const quote = await wait(splashMedia.entries());
+  for (const row of quote) {
     entries.push({ ...row, kind: "splash", backupId: row.id, date: SPLASH[row.kind], read: () => splashMedia.read(row.id), data: () => splashMedia.bytes(row.id) });
+  }
+  // The picture and music chosen in the settings are referred to as well. One that is not here holds no memory.
+  const chosen = backup.preferences?.values?.androidSplash;
+  for (const id of new Set([chosen?.activeImageId, chosen?.activeAudioId])) {
+    if (id && !quote.some(row => row.id === id)) entries.push({ kind: "splash", id, stored: true, read: async () => null });
   }
   return entries;
 }
@@ -167,22 +173,23 @@ export async function exportMediaBackup(backup, run, { bridge, download }) {
 
 // Why no file was made, in the words of an export.
 const REASONS = { mediaSignedOut: "exportSignedOut", mediaOffline: "exportOffline", mediaCloudFull: "exportCloudFull", mediaWallFirst: "exportWallFirst", deviceFull: "deviceFull", siteFull: "siteFull" };
+export const signedOut = error => reasonOf(error || {}) === "mediaSignedOut";
 export function exportErrorText(error) {
   if (String(error?.message || error).includes("disk-full")) return tr("backup.diskFull");
   const reason = error?.code === "WALL_NOT_PULLED" ? "mediaWallFirst" : reasonOf(error || {});
   return tr(`backup.${REASONS[reason] || "exportStopped"}`);
 }
 
-// The i18n keys (under "backup.") of the note on what the file of a scope does not hold. "leftOutHeld" stands for the
-// counts. enabled: this edition has photo backups at all.
+// The i18n keys (under "backup.") of the note on what the file of a scope holds and does not hold. "leftOutHeld" and
+// "mediaHolds" stand for the counts. enabled: this edition has photo backups at all.
 export function leftOutKeys(scope, photos, enabled) {
   const keys = !enabled ? ["leftOutNever"]
     : scope !== "all" ? [photos ? "leftOutMonth" : "leftOutPart"]
-    : photos ? ["leftOutComplete"] : ["leftOutAll", "leftOutHeld", "leftOutHint"];
+    : photos ? ["mediaHolds", "leftOutComplete"] : ["leftOutAll", "leftOutHeld", "leftOutHint"];
   return scope === "all" ? keys : [...keys, "leftOutScope"];
 }
 
-// For the note on what a .json leaves out: how many there are of each, only those that answer quickly.
+// For that note: how many there are of each, only those that answer quickly.
 export async function countMedia(data) {
   const quick = work => Promise.race([work().catch(() => undefined), new Promise(done => setTimeout(done, 3000))]);
   const cloud = wallStores.wall.cloudOn();

@@ -8,8 +8,8 @@ import { showToast } from "./toast-store.js";
 import { pulseModalDialog } from "./page-render.js";
 import { isoDate } from "../core/model.js";
 import { setSaveMode, pullCloudState, syncConflictRecordOptions } from "./data-bridge.js";
-import { cancelExport, startExport, sweepExports } from "./export-temp.js";
-import { exportErrorText, exportMediaBackup } from "./media-export.js";
+import { cancelExport, clearExports, startExport, sweepExports } from "./export-temp.js";
+import { exportErrorText, exportMediaBackup, signedOut } from "./media-export.js";
 let backupCore, importedPayload;
 export function refreshConflictRecoveryVisibility() {
   window.LifeLedgerViews.render("backupDialog");
@@ -138,6 +138,8 @@ export async function exportBackup({ scope, month, date, includePhotos }, say = 
       return;
     }
     console.warn("Backup export failed", error);
+    // Noticed here before the sync does: an earlier download's temporary file goes too.
+    if (includePhotos && signedOut(error)) void clearExports().catch(failed => console.warn("Temporary export files were not all removed", failed));
     const why = error?.message === "photo-backup-month-only" ? tr("backup.mediaOnlyMonth")
       : error?.message === "invalid-month" ? tr("backup.monthInvalid")
       // The Mac bridge rejects with a plain string, not an Error.

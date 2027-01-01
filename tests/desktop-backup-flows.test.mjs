@@ -474,6 +474,16 @@ test("an expired sign-in while a file is being written stops the export and says
   assert.deepEqual([app.seen.alerts, app.seen.toasts], [["backup.exportSignedOut"], []]);
 });
 
+test("an export that finds the sign-in expired takes the earlier download's temporary file too", { timeout: 10000 }, async t => {
+  const { app, disk, once } = webExport(t);
+  await once();
+  assert.equal(disk.files.size, 1);
+  app.pageState.photoMemories.readPhotoData = async () => { throw Object.assign(new Error("login required"), { status: 401 }); };
+  await once();
+  assert.deepEqual(app.seen.alerts, ["backup.exportSignedOut"]);
+  await disk.emptied;
+});
+
 test("\"Clear this device\" while a file is being written stops the export without a word", async t => {
   const { app, disk, seen, once } = webExport(t);
   disk.onWrite = () => app.settings.clearLocalRecords(); // the question is answered with yes
