@@ -240,8 +240,9 @@ for (const [days, back] of [[1, OTHER], [2, "2026-12-29"]]) {
     world.today = back;
     const view = world.view();
     assert.deepEqual([view.date, view.mood, view.completed, view.reason, view.note], [TODAY, "很好", ["h2", "h1"], "原因", "条目"]);
+    assert.equal(world.type({ note: "条目，后来又写" }).date, TODAY); // going on writing does not move it either
     assert.deepEqual(await world.save(), { ok: true });
-    assert.deepEqual(world.data.logs, { [TODAY]: day({ mood: "很好", completed: ["h2", "h1"], moodReason: "原因", note: "条目" }), [back]: logs[back] });
+    assert.deepEqual(world.data.logs, { [TODAY]: day({ mood: "很好", completed: ["h2", "h1"], moodReason: "原因", note: "条目，后来又写" }), [back]: logs[back] });
   });
 }
 

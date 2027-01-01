@@ -1,6 +1,6 @@
 // The capture panel: a tall sheet with its three sections. Controlled, like its contents: the mood section takes
 // `mood` (MoodEntry's props), the money form the rest; "focus" opens the focus timer instead of a section.
-import React, { useEffect, useRef } from "react";
+import React, { useLayoutEffect, useRef } from "react";
 import { BottomSheet } from "../../kit/BottomSheet.jsx";
 import { isVirtualPointer } from "../../kit/virtual-events.js";
 import { Segmented } from "../shared/Segmented.jsx";
@@ -22,7 +22,8 @@ export function CaptureSheet({ open, onOpenChange, segment = "money", locked = f
     onPointerDownCapture: event => { touched.current = !isVirtualPointer(event.nativeEvent); },
     onKeyDownCapture: () => { touched.current = false; },
   };
-  useEffect(() => {
+  // Before the frame is shown: a key pressed in between would reach no panel.
+  useLayoutEffect(() => {
     const to = refocus.current;
     refocus.current = null;
     if (!to) return;
