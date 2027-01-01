@@ -44,6 +44,8 @@ const root = new URL("../", import.meta.url);
 const sources = ["core", "ui", "public", "desktop/mac"].flatMap(dir => readdirSync(new URL(dir, root), { recursive: dir === "ui" })
   .filter(name => /\.(js|jsx|html)$/.test(name) && !(dir === "public" && (name === "core.js" || name.startsWith("ui"))))
   .map(name => [`${dir}/${name}`.replaceAll("\\", "/"), readFileSync(new URL(`${dir}/${name.replaceAll("\\", "/")}`, root), "utf8")]));
+// Files of the private file system are named at run time: by this prefix.
+const FILE_PREFIX = "export-";
 const known = new Set([...IN_BUNDLE, ...LEFT_OUT, ...TECHNICAL]);
 
 test("every storage name in the sources is registered", () => {
@@ -53,6 +55,11 @@ test("every storage name in the sources is registered", () => {
     for (const [, name] of text.matchAll(/["'`]((?:life-ledger|ll-device-)[^"'`]*)["'`]/g)) if (!known.has(name)) unknown.push(`${file}: ${name}`);
     for (const [, argument] of text.matchAll(/(?:indexedDB\.open|getDirectoryHandle)\(([^,)]+)/g)) {
       if (!/^["'`]life-ledger/.test(argument) && !OPENED_BY.includes(argument.trim())) unknown.push(`${file}: opens ${argument}`);
+    }
+    // The name is written out, or is a const of the same file.
+    for (const [, argument] of text.matchAll(/getFileHandle\(([^,)]+)/g)) {
+      const value = /^["'`]/.test(argument) ? argument : new RegExp(`const ${argument.trim()} = (["'\`][^\\n;]*)`).exec(text)?.[1];
+      if (!value?.slice(1).startsWith(FILE_PREFIX)) unknown.push(`${file}: names a file ${argument}`);
     }
     for (const [, key] of text.matchAll(/(?:localStorage|sessionStorage|stateStorage)\.setItem\(["'`]([^"'`]*)/g)) {
       if (!/^(life-ledger|ll-device-)/.test(key)) unknown.push(`${file}: writes ${key}`);
