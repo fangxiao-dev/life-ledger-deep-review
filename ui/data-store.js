@@ -61,7 +61,7 @@ export const readData = () => (globalThis.LifeLedgerData?.read ?? globalThis.Lif
 export const updateData = (change, options) => globalThis.LifeLedgerData.update(change, options);
 // For the app's own tidying of the records in memory, which is not a change of the user's (core/store.js, tidy). A
 // core from before it, which a cache can still serve, just runs the change.
-export const tidyData = change => (globalThis.LifeLedgerData?.tidy ?? globalThis.LifeLedgerCore?.store?.tidy ?? (run => run()))(change);
+export const tidyData = (part, change) => (globalThis.LifeLedgerData?.tidy ?? globalThis.LifeLedgerCore?.store?.tidy ?? ((_, run) => run()))(part, change);
 
 // "--a:1;object-fit:cover" (old style strings) → React style object (custom properties kept, others camelCased).
 export function cssVars(text) {

@@ -62,9 +62,16 @@ export function getState() { return state; }
 export function getRevision() { return revision; }
 // Replaces the whole state without saving (loading, merging a cloud copy, restoring a backup).
 export function replaceState(next) { state = next; seen = snapshot(state); }
-// The app tidying the records in memory is no edit of the user's: nothing is saved, and each time stays with the
-// content it belongs to.
-export function tidy(change) { change(state); seen = stamp(state, seen, null); }
+// The app tidying one part of the records in memory is no edit of the user's: nothing is saved, and each time stays
+// with the content it belongs to.
+export function tidy(part, change) {
+  const was = state[part];
+  change(state);
+  // Money tidies at every drawing and mostly changes nothing: comparing costs a fraction of noting.
+  if (!sameData(was, state[part])) seen = stamp(state, seen, null);
+}
+const sameData = (a, b) => a === b || (a !== null && b !== null && typeof a === "object" && typeof b === "object"
+  && Object.keys(a).length === Object.keys(b).length && Object.keys(a).every(key => sameData(a[key], b[key])));
 export function writeLocal() { stateStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
 // A save: notes when the records changed (minute; undefined: the changes are not the user's) and writes the same text
 // as writeLocal(), put together from the pieces that noting already made.

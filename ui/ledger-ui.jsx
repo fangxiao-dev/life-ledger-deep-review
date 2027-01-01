@@ -95,7 +95,7 @@ const t = (zh, en, de) => ctx.text(zh, en, de);
 
 function ledgerState() {
   const data = ctx.state();
-  tidyData(() => {
+  tidyData("ledger", () => {
     if (!data.ledger) data.ledger = core().emptyLedger();
     data.ledger = core().normalize(data.ledger, { lang: ctx.lang?.() || "en" });
   });

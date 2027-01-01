@@ -240,7 +240,7 @@ const setPref = (key, value) => root.LifeLedgerCore.devicePrefs.setPref(key, val
   let autoTidyQueued = false;
   function ledgerState() {
     const st = ctx.state();
-    tidyData(() => { st.ledger = core().normalize(st.ledger || core().emptyLedger(), { lang: ctx.lang?.() || "en" }); });
+    tidyData("ledger", () => { st.ledger = core().normalize(st.ledger || core().emptyLedger(), { lang: ctx.lang?.() || "en" }); });
     if (!autoTidyQueued && st.ledger.transactions.length) { autoTidyQueued = true; Promise.resolve().then(autoTidy); }
     return st.ledger;
   }
