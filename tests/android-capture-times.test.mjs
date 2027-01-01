@@ -18,6 +18,7 @@ const config = await import("../core/config.js");
 const { submit } = await import("../ui/android/submit.js");
 const { saveEntry, keepLedger } = await import("../ui/android/capture/money-submit.js");
 const { afterEntry } = await import("../ui/android/capture/after-entry.js");
+const { saveDay } = await import("../ui/android/capture/mood-submit.js");
 const { blankValue } = await import("../ui/android/capture/money-draft.js");
 globalThis.LifeLedgerCore = { store, config };
 store.onLocalSaveError(() => {});
@@ -89,3 +90,24 @@ for (const [name, run] of Object.entries(PATHS)) {
     assert.deepEqual(noted(), []);
   });
 }
+
+test("a mood and a tick note only themselves, and a save that fails notes nothing", async () => {
+  start(oldLedger());
+  store.replaceState({ ...store.getState(), habits: [{ id: "h", active: true, versions: [{ effectiveDate: "2026-01-01" }] }],
+    logs: { [TODAY]: { completed: ["old"], note: "kept" } } });
+  store.writeLocal();
+  const before = clone(store.getState());
+  const row = { date: TODAY, values: { mood: "good", habits: { h: true } }, seen: { mood: "", habits: { h: false } } };
+  const run = () => saveDay({ submit, data: store.getState(), row });
+  full = true;
+  assert.equal((await run()).ok, false);
+  assert.deepEqual(clone(store.getState().logs), before.logs);
+  assert.deepEqual(store.getState().times, before.times);
+  full = false;
+  assert.deepEqual(await run(), { ok: true });
+  const { times } = store.getState();
+  assert.deepEqual(Object.keys(times), ["logs", "done"]);
+  assert.deepEqual(Object.keys(times.logs["2026-11"]["-25"]), ["mood"]);
+  assert.deepEqual(Object.keys(times.done), ["h"]);
+  assert.deepEqual(onDisk(), clone(store.getState()));
+});
