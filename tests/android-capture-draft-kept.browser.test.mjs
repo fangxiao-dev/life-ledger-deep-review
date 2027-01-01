@@ -179,7 +179,7 @@ test("no Back layer is left after a saved entry, nor after an opening that threw
     const real = window.LifeLedgerLedger.createId;
     window.LifeLedgerLedger.createId = () => { window.LifeLedgerLedger.createId = real; throw new Error("placeholder failure"); };
   });
-  await page.locator(".ll-android-nav .kit-add").click();
+  await page.keyboard.press("m"); // the money form makes an id when it opens
   await toast(page, "没能打开");
   await unheard(page);
   await plus(page);
@@ -240,7 +240,7 @@ test("an opening that throws says so and the next one works", { skip }, app(asyn
     const real = window.LifeLedgerLedger.createId;
     window.LifeLedgerLedger.createId = () => { window.LifeLedgerLedger.createId = real; throw new Error("placeholder failure"); };
   });
-  await page.locator(".ll-android-nav .kit-add").click();
+  await page.keyboard.press("m"); // the money form makes an id when it opens
   await toast(page, "没能打开");
   assert.equal(await sheet(page).count(), 0);
   await plus(page);

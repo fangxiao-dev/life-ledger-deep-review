@@ -1,0 +1,32 @@
+/* The mood and habits section (screen 04): a scrolling form above a submit button that stays put. */
+@layer components {
+.ll-mood { display: flex; flex: 1; flex-direction: column; min-height: 0; font-family: var(--font-body); font-variant-numeric: tabular-nums; }
+.ll-mood *, .ll-mood *::before, .ll-mood *::after { box-sizing: border-box; }
+.ll-mood h2, .ll-mood h3, .ll-mood p { margin: 0; letter-spacing: normal; }
+.ll-mood-scroll { display: flex; flex: 1 1 0; flex-direction: column; gap: var(--space-4); min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-bottom: var(--space-2); }
+.ll-mood-scroll > * { flex-shrink: 0; }
+.ll-mood-head, .ll-mood-section { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.ll-mood-head h2 { font-family: var(--font-display); font-size: calc(20px * var(--font-scale)); font-weight: 700; }
+.ll-mood-section { margin-bottom: 10px; }
+.ll-mood-section h3 { color: var(--ink); font-size: calc(13px * var(--font-scale)); font-weight: 700; }
+.ll-mood-section span { color: var(--sage); font-size: calc(12px * var(--font-scale)); font-weight: 600; }
+.ll-mood-swapped:empty { position: absolute; } /* always there, so a screen reader says what appears in it */
+.ll-mood-draft, .ll-mood-swapped:not(:empty) { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--space-2); min-height: 40px; padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-2xl); background: var(--amber-soft); color: var(--amber-fg); font-size: calc(12px * var(--font-scale)); font-weight: 600; }
+.ll-mood-note { padding: 14px 15px var(--space-2); border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--ll-surface-float); box-shadow: var(--shadow-bubble); }
+.ll-mood-note:focus-within { outline: 2px solid var(--accent); }
+.ll-mood-note textarea { display: block; width: 100%; min-height: 66px; max-height: 40dvh; field-sizing: content; margin: 0; padding: 0; border: 0; border-radius: 0;
+  background: none; box-shadow: none; outline: none; color: var(--ink); font-family: var(--font-body); font-size: calc(14px * var(--font-scale)); line-height: 1.55; resize: none; }
+.ll-mood-note-foot { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--space-2); margin-top: var(--space-2); padding-top: var(--space-2); border-top: 1px solid var(--line); }
+.ll-mood-count { flex-shrink: 0; align-self: center; margin-inline-start: auto; color: var(--muted); font-size: calc(11.5px * var(--font-scale)); }
+.ll-mood-error, .ll-mood-status { padding-top: var(--space-1); text-align: center; font-size: calc(13px * var(--font-scale)); font-weight: 600; }
+.ll-mood-error { color: var(--coral-text); }
+.ll-mood-status { color: var(--muted); }
+.ll-mood[data-waiting] :is(.ll-mood-head button, section) { opacity: 0.5; }
+.ll-mood-submit { flex-shrink: 0; min-height: 54px; margin-top: var(--space-2); }
+.ll-mood-submit svg { width: 18px; height: 18px; color: var(--key-check); }
+.ll-mood-submit[data-disabled] { opacity: 0.4; box-shadow: none; cursor: default; }
+/* The keyboard is up: the button gives back its spare height so the form keeps a usable strip. */
+html.ll-keyboard-open .ll-mood-submit { min-height: 48px; margin-top: var(--space-1); }
+html.ll-keyboard-open .ll-mood-note textarea { min-height: 48px; }
+}

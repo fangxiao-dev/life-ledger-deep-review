@@ -51,12 +51,12 @@ async function kill(child) {
   await new Promise(resolve => setTimeout(resolve, 500));
 }
 
-// The next read of a draft fails.
+// The next read of the money draft fails.
 const failRead = page => page.evaluate(() => {
   const get = IDBObjectStore.prototype.get;
   IDBObjectStore.prototype.get = function (...args) {
     const request = get.apply(this, args);
-    if (this.name === "drafts") { this.transaction.abort(); IDBObjectStore.prototype.get = get; }
+    if (this.name === "drafts" && String(args[0]).endsWith("-money")) { this.transaction.abort(); IDBObjectStore.prototype.get = get; }
     return request;
   };
 });
@@ -83,7 +83,7 @@ const unread = page => page.getByText("上次的草稿没读出来");
 const LOCKED = {
   async reading(page) {
     await leaveDraft(page, "42");
-    await page.evaluate(holdRead);
+    await page.evaluate(holdRead, "money");
     await plus(page);
     await page.locator(".ll-money-status[role=status]").filter({ hasText: "正在读取草稿" }).waitFor();
     return "0";
@@ -147,7 +147,7 @@ const WAYS = {
     const places = await page.locator(tabs).evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().toJSON()));
     for (const at of [places[0], places[2]]) await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
     await page.waitForTimeout(300);
-    assert.equal(await page.locator(".ll-capture-mood").count(), 0);
+    assert.equal(await page.locator(".ll-mood").count(), 0);
   },
   "sending again": async page => { await tapAt(page, "[data-money-save]"); await focusPanel(page); await page.keyboard.press("Enter"); },
 };
@@ -246,7 +246,7 @@ test("the same ways do work once the draft is read", { skip }, app(async page =>
 test("the panel shows once the draft is read, never an empty form first", { skip }, app(async page => {
   await leaveDraft(page, "42");
   await page.evaluate(holdRead);
-  await page.locator(".ll-android-nav .kit-add").click();
+  await page.keyboard.press("m"); // straight to the money form, as "+" goes to the mood section
   await page.waitForTimeout(150);
   assert.equal(await sheet(page).count(), 0, "still reading");
   await answer(page);
