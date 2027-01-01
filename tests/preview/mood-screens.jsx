@@ -34,6 +34,7 @@ const STATES = {
   photofail: { value: { mood: "很好" }, photoError: true },
   conflict: { value: { note: 1 }, conflict: true, changed: true },
   saving: { value: { mood: "低落", note: 1, photos: 1 }, saving: "slow", changed: true },
+  restored: { value: { mood: "平静", completed: ["h1"], note: 1 }, habits: 3, saved: 1, draftRestored: true, photoLost: true, changed: true },
   draft: { value: { mood: "平静", note: 1, date: "2026-11-24" }, draftRestored: true, photoLost: true, changed: true },
 };
 
