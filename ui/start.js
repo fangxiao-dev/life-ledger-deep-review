@@ -4,6 +4,7 @@
 // data bridge, then each module's own start-up step.
 import { initRuntime } from "./runtime.js";
 import { clearPending, finishClear } from "./replace-records.js";
+import { clearExports } from "./export-temp.js";
 import { publishPageApi } from "./page-api.js";
 import { connectData } from "./data-bridge.js";
 import { init as initFoundation } from "./foundation-bridge.js";
@@ -24,6 +25,8 @@ export async function runtime() {
     if (await finishClear()) { location.reload(); await new Promise(() => {}); }
     document.body.inert = false;
   }
+  // Temporary files of an export that no window needs any more. Never waited for.
+  void clearExports().catch(error => console.warn("Temporary export files were not all removed", error));
   initRuntime();
   publishPageApi();
   connectData();

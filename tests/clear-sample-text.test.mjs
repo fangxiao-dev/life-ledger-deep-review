@@ -32,7 +32,7 @@ test("Clear this device says what goes, behind the sample link and in the ordina
     return page.renderToStaticMarkup(page.createElement(page.SettingsDialog)).match(/<small id="settingsClearHelp">(.*?)<\/small>/)[1];
   };
   assert.deepEqual(["zh", "en", "de"].map(next => help("demo-showcase-v1", next)), [
-    "删除示例数据和你在示例里写的内容；名字头像、日期照片、照片墙、洞察原图和外观设置保留",
+    "删除示例数据和你在示例里写的内容；名字头像、日期照片、照片墙、洞见原图和外观设置保留",
     "Removes the sample data and what you wrote in it; name and picture, day photos, photo walls, insight originals and appearance stay",
     "Löscht die Beispieldaten und was du darin erfasst hast; Name und Bild, Tagesfotos, Fotowände, Originale der Einblicke und Darstellung bleiben",
   ]);

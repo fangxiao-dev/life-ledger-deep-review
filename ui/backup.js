@@ -8,6 +8,8 @@ import { showToast } from "./toast-store.js";
 import { pulseModalDialog } from "./page-render.js";
 import { isoDate } from "../core/model.js";
 import { setSaveMode, pullCloudState, syncConflictRecordOptions } from "./data-bridge.js";
+import { cancelExport, clearExports, startExport, sweepExports } from "./export-temp.js";
+import { exportErrorText, exportMediaBackup, signedOut } from "./media-export.js";
 let backupCore, importedPayload;
 export function refreshConflictRecoveryVisibility() {
   window.LifeLedgerViews.render("backupDialog");
@@ -92,19 +94,6 @@ export async function exportAndroidJsonBackup(backup, filename) {
     await sink.close().catch(() => {});
   }
 }
-export async function exportAndroidMediaBackup(backup, photos) {
-  const filename = `life-ledger-media-${backup.range.start.slice(0, 7)}-${isoDate(new Date())}.llmedia`;
-  const picked = await chunkBridge().pickExport(filename, "application/octet-stream");
-  if (picked?.cancelled || !picked?.uri) return;
-  const sink = await androidWriteSink(picked.uri);
-  try {
-    await window.LifeLedgerMediaBackup.writeBundle(sink, backup, photos);
-    await sink.close();
-    showToast(tr("toast.exported"));
-  } finally {
-    await (sink.abort || sink.close)().catch(() => {});
-  }
-}
 export async function saveBackupBlob(blob, filename) {
   if (!pageState.desktopNativeBackup) {
     triggerFileDownload(blob, filename);
@@ -120,20 +109,18 @@ export async function saveBackupBlob(blob, filename) {
   const result = await pageState.desktopBridge.saveBackupJson({ filename, contents });
   if (!result?.cancelled) showToast(tr("toast.exported"));
 }
-// Export from the dialog: { scope, month, date, includePhotos }.
-export async function exportBackup({ scope, month, date, includePhotos }) {
-  let backup;
+export { cancelExport };
+// Export from the dialog: { scope, month, date, includePhotos }. say(text) shows the progress of a media export.
+export async function exportBackup({ scope, month, date, includePhotos }, say = () => {}) {
+  const run = { signal: includePhotos ? startExport().signal : undefined, say };
   try {
-    backup = createBackupFile(scope, { month, date });
+    // What is left over goes before the next export.
+    await sweepExports().catch(error => console.warn("Temporary export files were not all removed", error));
+    const backup = createBackupFile(scope, { month, date });
     if (includePhotos) {
-      if (scope !== "month") throw new Error("photo-backup-month-only");
-      const photos = await pageState.photoMemories?.listRange(backup.range.start, backup.range.end) || [];
-      if (pageState.androidNativeBackup || pageState.desktopNativeBackup) {
-        await exportAndroidMediaBackup(backup, photos);
-      } else {
-        const blob = await window.LifeLedgerMediaBackup.createBundle(backup, photos);
-        await saveBackupBlob(blob, `life-ledger-media-${backup.range.start.slice(0, 7)}-${isoDate(new Date())}.llmedia`);
-      }
+      if (scope !== "month" && scope !== "all") throw new Error("photo-backup-month-only");
+      const native = pageState.androidNativeBackup || pageState.desktopNativeBackup;
+      await exportMediaBackup(backup, run, { bridge: native ? chunkBridge() : null, download: triggerFileDownload });
     } else {
       const filename = `life-ledger-backup-${scope}-${backup.range.start || "all"}-${isoDate(new Date())}.json`;
       if (pageState.androidNativeBackup) {
@@ -144,11 +131,21 @@ export async function exportBackup({ scope, month, date, includePhotos }) {
       }
     }
   } catch (error) {
+    // A cancelled export says nothing, except that the sign-in expired, and about a file it could not take back.
+    if (run.signal?.aborted) {
+      const said = [run.signal.reason === "signed-out" && tr("backup.exportSignedOut"), run.incomplete && tr("backup.exportIncomplete")].filter(Boolean);
+      if (said.length) void window.appAlert(said.join("\n"));
+      return;
+    }
     console.warn("Backup export failed", error);
-    void window.appAlert(error?.message === "photo-backup-month-only" ? tr("backup.mediaOnlyMonth")
+    // Noticed here before the sync does: an earlier download's temporary file goes too.
+    if (includePhotos && signedOut(error)) void clearExports().catch(failed => console.warn("Temporary export files were not all removed", failed));
+    const why = error?.message === "photo-backup-month-only" ? tr("backup.mediaOnlyMonth")
       : error?.message === "invalid-month" ? tr("backup.monthInvalid")
       // The Mac bridge rejects with a plain string, not an Error.
-      : String(error?.message || error).includes("disk-full") ? tr("backup.diskFull") : tr("backup.mediaInvalid"));
+      : includePhotos ? exportErrorText(error)
+      : String(error?.message || error).includes("disk-full") ? tr("backup.diskFull") : tr("backup.exportStopped");
+    void window.appAlert(run.incomplete ? `${why}\n${tr("backup.exportIncomplete")}` : why);
   }
 }
 
@@ -163,6 +160,11 @@ export function importStats(candidate) {
     date,
   });
 }
+// "<text>: day photos: 2 · …" for the counts above zero, or "".
+export function kindsLine(key, counts) {
+  const list = Object.entries(counts).filter(([, n]) => n).map(([kind, n]) => tr(`backup.kinds.${kind}`, { n }));
+  return list.length ? tr(key, { list: list.join(" · ") }) : "";
+}
 // What a media backup holds, by kind, and what it says it could not take along.
 function mediaContents(manifest) {
   if (!manifest) return [];
@@ -170,11 +172,7 @@ function mediaContents(manifest) {
   for (const photo of manifest.photos) {
     held[photo.date === "__wall__" ? "wall" : photo.date === "__insight__" ? "insight" : window.LifeLedgerMediaBackup.isSplashEntry(photo) ? "splash" : "day"] += 1;
   }
-  const line = (key, counts) => {
-    const list = Object.entries(counts).filter(([, n]) => n).map(([kind, n]) => tr(`backup.kinds.${kind}`, { n }));
-    return list.length ? tr(key, { list: list.join(" · ") }) : "";
-  };
-  return [line("backup.mediaHolds", held), line("backup.mediaLacks", manifest.missing || {})].filter(Boolean);
+  return [kindsLine("backup.mediaHolds", held), kindsLine("backup.mediaLacks", manifest.missing || {})].filter(Boolean);
 }
 // The picked backup (pendingImport / pendingMediaImport) and what the dialog shows for it (backupImportView).
 export function showImportPreview(candidate, media, name, badge) {

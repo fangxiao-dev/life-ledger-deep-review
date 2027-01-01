@@ -162,7 +162,7 @@ test("this device: a failure at any file stops the restore, and the next try com
   for (let at = 1; at <= EVERY.length; at++) {
     let calls = 0;
     await assert.rejects(restore(EVERY, text => { if (text.startsWith("backup.mediaProgress") && ++calls === at) disk.broken = new DOMException("full", "QuotaExceededError"); }), error => {
-      assert.equal(error.notice, at > 1 ? "backup.deviceFull\nbackup.mediaKept" : "backup.deviceFull", `at ${at}`);
+      assert.equal(error.notice, at > 1 ? "backup.siteFull\nbackup.mediaKept" : "backup.siteFull", `at ${at}`);
       return true;
     });
     disk.broken = null;
@@ -176,11 +176,25 @@ test("too little space stops before the first file; what is stored already does 
   let quota = 100;
   Object.defineProperty(navigator, "storage", { configurable: true, value: { estimate: async () => ({ quota, usage: 0 }) } });
   t.after(() => { delete navigator.storage; });
-  await assert.rejects(restore(EVERY), { notice: "backup.deviceFull" });
+  await assert.rejects(restore(EVERY), { notice: "backup.siteFull" });
   assert.deepEqual(await stored(), []);
   quota = 10_000;
   await restore(EVERY);
   quota = 1;
+  assert.equal((await restore(EVERY)).stored, 6);
+});
+
+// WebKit after a file in the private file system: far more used than the quota, and no usageDetails.
+test("this device: a usage without usageDetails does not refuse a restore that fits the quota", async t => {
+  let estimate;
+  Object.defineProperty(navigator, "storage", { configurable: true, value: { estimate: async () => estimate } });
+  t.after(() => { delete navigator.storage; });
+  for (const refused of [{ quota: 10_000, usage: 31_000, usageDetails: {} }, { quota: 100, usage: 0 }, { quota: 100, usage: 0, usageDetails: {} }]) {
+    estimate = refused;
+    await assert.rejects(restore(EVERY), { notice: "backup.siteFull" }, JSON.stringify(refused));
+    assert.deepEqual(await stored(), []);
+  }
+  estimate = { quota: 10_000, usage: 31_000 };
   assert.equal((await restore(EVERY)).stored, 6);
 });
 

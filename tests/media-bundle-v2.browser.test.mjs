@@ -126,9 +126,9 @@ both("pictures and music are restored next to three day photos, once, and can be
     assert.equal((await stored(page)).count, 2, "undo never deletes media");
   }
   const again = await page.evaluate(async () => {
-    const media = await import("/test-splash-media.js"), photos = await media.listForBackup();
+    const media = await import("/test-splash-media.js");
+    const photos = (await media.entries()).map(({ kind, ...row }) => ({ ...row, backupId: row.id, date: `__splash_${kind}__`, read: () => media.read(row.id) }));
     const file = await LifeLedgerMediaBackup.createBundle({ data: {} }, photos);
-    photos.forEach(photo => URL.revokeObjectURL(photo.url));
     await media.remove("img-1");
     return { file: [...new Uint8Array(await file.arrayBuffer())], left: await media.count() };
   });

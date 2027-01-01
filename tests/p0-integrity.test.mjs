@@ -85,7 +85,7 @@ test("P0 M2-2: cloud-hosted demo uses local transport and separate recovery/focu
 
 test("P0 M7-1: Android close failure rejects export without success toast", async () => {
   const text = source("ui/backup.js");
-  const fn = text.slice(text.indexOf("export async function exportAndroidJsonBackup"), text.indexOf("export async function exportAndroidMediaBackup")).replace(/^export /, "");
+  const fn = text.slice(text.indexOf("export async function exportAndroidJsonBackup"), text.indexOf("export async function saveBackupBlob")).replace(/^export /, "");
   const events = [];
   const context = { TextEncoder, tr: key => key, showToast: () => events.push("toast"),
     window: { LifeLedgerAndroidBackup: { pickExport: async () => ({ uri: "mock" }) } },

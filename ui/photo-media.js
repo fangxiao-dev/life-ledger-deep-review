@@ -244,6 +244,9 @@ export function localStore() {
       });
       return found.sort(byDayThenTime);
     },
+    count: () => run("readonly", store => store.count()),
+    // As read(), but the stored ArrayBuffer itself: writing it on needs no Blob beside it.
+    async bytes(id) { return (await run("readonly", store => store.get(id)))?.bytes || null; },
     // A Blob, or null when there is no such photo; any other failure throws.
     async read(id) {
       const record = await run("readonly", store => store.get(id));
@@ -299,6 +302,9 @@ export function cloudStore() {
     list: (from, to) => list(from, to),
     async entries(from = "0000-01-01", to = "9999-12-31") {
       return (await list(from, to, true)).map(({ url, ...entry }) => entry).sort(byDayThenTime);
+    },
+    async count() {
+      return (await list("0000-01-01", "9999-12-31", true)).length;
     },
     async read(id) {
       if (!isMediaId(id)) throw new Error("invalid photo id");

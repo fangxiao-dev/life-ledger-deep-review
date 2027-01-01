@@ -92,7 +92,7 @@ Leave yourself a note for next month: “Keep Wednesday evening open. No need to
 
 ## Where your data lives
 
-Local records stay in this browser profile. **Local storage is not a backup.** Before you switch devices or clear site data, export **All history** as JSON and export photos separately by month as `.llmedia` files. Keep those readable backups private.
+Local records stay in this browser profile. **Local storage is not a backup.** Before you switch devices or clear site data, export **All history** with **Include photos** ticked: one `.llmedia` file with your records, day photos, photo walls, insight originals and the opening quote's pictures and music. Keep those readable backups private.
 
 If you self-host, your records live in the cloud environment you choose. Cloudflare sync is not end-to-end encrypted. Account administrators may be able to read your data. [Privacy and third parties](PRIVACY.md) · [Backup and restore](docs/backup-and-restore.md)
 
@@ -114,4 +114,4 @@ Missing a card or a review you want? Build it. Life Ledger is meant to grow with
 
 Please use fictional examples in reports. Never attach personal statements, journal entries or backups.
 
-Backup safety: photo/video walls are not included in JSON or `.llmedia` backups. The in-app clear-records action now preserves wall media on this device; clearing browser/site data externally still removes it. A pending restore must be undone before another restore. Undo keeps a local recovery archive (up to five snapshots, then stops); export current records before recovery. Old bank imports without a post-import snapshot, or imports with later edits/links, cannot be safely undone automatically. AI keys and automatic processing are separate settings: automation is off until you explicitly consent to sending merchant/note text and applying names/categories. Manual suggestions still require confirmation.
+Backup safety: photo/video walls are not included in JSON backups or monthly `.llmedia` files; an All history export with photos includes them (not in the CloudBase edition). The in-app clear-records action now preserves wall media on this device; clearing browser/site data externally still removes it. A pending restore must be undone before another restore. Undo keeps a local recovery archive (up to five snapshots, then stops); export current records before recovery. Old bank imports without a post-import snapshot, or imports with later edits/links, cannot be safely undone automatically. AI keys and automatic processing are separate settings: automation is off until you explicitly consent to sending merchant/note text and applying names/categories. Manual suggestions still require confirmation.

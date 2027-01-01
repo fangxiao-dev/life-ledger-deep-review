@@ -56,6 +56,22 @@ async function get(id) {
 
 // For export and restore. The file as a Blob, or null when it really is not there; any other failure throws.
 export const readImage = async id => (cloud() ? readCloudMedia(id) : get(id));
+// Local editions: { id, size, type } of every stored picture, without loading a file; size is undefined without one.
+export async function listImages() {
+  const found = [];
+  await run(ns(), "readonly", store => {
+    const request = store.openCursor();
+    request.onsuccess = () => {
+      const cursor = request.result;
+      if (!cursor) return;
+      const { id, blob } = cursor.value;
+      found.push({ id, size: blob?.size, type: blob?.type });
+      cursor.continue();
+    };
+    return request;
+  });
+  return found;
+}
 // Never overwrites: "added", "same" or "different" (see media-store.js).
 export const addImage = async (id, blob) => (cloud() ? addCloudMedia(id, blob, blob.type || "image/jpeg")
   : addLocal((mode, work) => run(ns(), mode, work), { id, blob }));

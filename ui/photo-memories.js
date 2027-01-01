@@ -156,9 +156,20 @@ export function create(options) {
     return store.entries(from, to);
   }
 
+  async function countPhotos() {
+    if (!view.enabled) throw new Error(t("unavailable"));
+    return store.count();
+  }
+
   async function readPhoto(id) {
     if (!view.enabled) throw new Error(t("unavailable"));
     return store.read(id);
+  }
+
+  // For writing it on: the stored bytes on this device, the downloaded Blob in the cloud.
+  async function readPhotoData(id) {
+    if (!view.enabled) throw new Error(t("unavailable"));
+    return (store.bytes || store.read)(id);
   }
 
   async function restorePhoto(photo, blob) {
@@ -188,7 +199,9 @@ export function create(options) {
     load,
     listRange,
     listEntries,
+    countPhotos,
     readPhoto,
+    readPhotoData,
     restorePhoto,
     setLanguage(next) { setView({ language: copy[next] ? next : "en" }); },
     setEnabled(next) { setView({ enabled: Boolean(next) }); },

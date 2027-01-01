@@ -21,7 +21,7 @@ Your records save automatically in that browser on that device. On a phone, use 
 
 Before changing device, browser, or browser profile, open **Backup & restore**, export **All history**, move the JSON file privately, and restore it on the new device. A shared URL does not synchronize two devices; use Cloudflare or CloudBase below when you need live cross-device sync. See [Backup and restore](backup-and-restore.md).
 
-Export each month of photos as `.llmedia` in addition to the All history JSON. Keep the original material for Insights separately.
+To take photos and photo walls along, export **All history** with **Include photos** ticked: one `.llmedia` file holds everything (see [Backup and restore](backup-and-restore.md) for what it leaves out). Keep the original material for Insights separately.
 
 #### Desktop offline preview
 

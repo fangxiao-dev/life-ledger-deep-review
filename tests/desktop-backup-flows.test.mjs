@@ -10,6 +10,7 @@ import { crc32 } from "node:zlib";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import * as core from "../core/backup.js";
+import { privateFiles } from "./helpers/private-files.mjs";
 
 const KIB = 1024, MIB = 1024 * 1024;
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -18,11 +19,11 @@ const source = path => readFileSync(new URL(`../${path}`, import.meta.url), "utf
 // The flows with every other module of the page replaced by `__stubs`.
 const flows = (await build({
   absWorkingDir: root, bundle: true, format: "iife", globalName: "flows", write: false,
-  stdin: { resolveDir: root, contents: `export * as backup from "./ui/backup.js"; export * as restore from "./ui/restore-records.js";` },
+  stdin: { resolveDir: root, contents: `export * as backup from "./ui/backup.js"; export * as restore from "./ui/restore-records.js"; export * as bridge from "./ui/data-bridge.js"; export * as settings from "./ui/profile-settings.js";` },
   plugins: [{
     name: "stubs",
     setup(b) {
-      b.onResolve({ filter: /^\.\.?\// }, args => args.importer.includes("ui") && !/\/(backup|restore-records|media-restore)\.js$/.test(args.path) ? { path: "stubs", namespace: "stubs" } : undefined);
+      b.onResolve({ filter: /^\.\.?\// }, args => args.importer.includes("ui") && !/\/(backup|restore-records|media-restore|media-export|export-temp|data-bridge|profile-settings)\.js$/.test(args.path) ? { path: "stubs", namespace: "stubs" } : undefined);
       b.onLoad({ filter: /./, namespace: "stubs" }, () => ({ contents: "module.exports = __stubs;" }));
     },
   }],
@@ -109,14 +110,18 @@ const backupFile = () => ({
 });
 
 // One page: the flows, a Mac (or Android) bridge, and what the user would see.
-function page({ mac, android, restorePhoto, listEntries, wallAdd, dialog, photoCount = 3, saveBackupJson } = {}) {
+// bytes: this device has three day photos of these bytes, for an export.
+function page({ mac, android, restorePhoto, listEntries, wallAdd, dialog, bytes, saveBackupJson } = {}) {
   const seen = { alerts: [], toasts: [], notices: [], questions: [], written: null, wallRows: null };
   if (mac && saveBackupJson) mac.saveBackupJson = saveBackupJson;
   const pageState = {
     desktopBridge: mac || null, desktopNativeBackup: Boolean(mac), androidNativeBackup: Boolean(android),
     photosEnabled: true, currentLang: "en", i18n: { en: { locale: "en" } }, MAX_IMPORT_BYTES: 50 * MIB,
     stateStorage: { getItem: () => null }, RESTORE_SAFETY_KEY: "safety", STORAGE_KEY: "records",
-    photoMemories: { listRange: async () => photos(photoCount), listEntries: listEntries || (async () => []), restorePhoto: restorePhoto || (async () => {}) },
+    photoMemories: {
+      listEntries: listEntries || (async () => (bytes ? photos(3).map(({ url, ...photo }) => ({ ...photo, contentType: "image/jpeg", size: bytes.length })) : [])),
+      readPhoto: async () => new Blob([bytes], { type: "image/jpeg" }), readPhotoData: async () => bytes.slice().buffer, restorePhoto: restorePhoto || (async () => {}),
+    },
   };
   const window = {
     LifeLedgerViews: { render() {} }, LifeLedgerMediaBackup: mediaBackup(), LifeLedgerAndroidBackup: android,
@@ -128,6 +133,7 @@ function page({ mac, android, restorePhoto, listEntries, wallAdd, dialog, photoC
     showToast: message => seen.toasts.push(message), isoDate: () => "2026-04-01",
     // The wall and insight stores; the hosted edition's walls are tried in media-restore.test.mjs.
     wallStores: { wall: { cloudOn: () => false, add: wallAdd || (async () => "added") } }, MAX_PER_DAY: 3,
+    onClear: () => {}, cannotFit: async () => false,
     checkSampleUnchanged: async () => true, sampleRecordsUnchanged: () => true, isDemoWorkspaceActive: () => false, cleanStarterWorkspaceBase: () => ({}),
     orSayWhy: work => work.catch(error => seen.notices.push(error.notice)),
     replaceAndReload: async ({ prepare, build: records }) => { seen.written = records(await prepare()); },
@@ -143,7 +149,6 @@ async function withDir(work) {
   try { await work(dir); } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 const quiet = t => t.mock.method(console, "warn", () => {});
-const withPhotos = (t, bytes) => t.mock.method(globalThis, "fetch", photoResponse(bytes));
 
 test("over 160 MiB goes through the Mac bridge in small pieces and comes back unchanged", () => withDir(async dir => {
   const native = fakeNative(dir), bridge = macBridge(native.invoke).chunks, media = mediaBackup();
@@ -178,7 +183,6 @@ test("one read returns one native chunk, and the postMessage fallback's array is
 }));
 
 test("a Mac export that succeeds commits once and never aborts", t => withDir(async dir => {
-  withPhotos(t, photoBytes(1000));
   writeFileSync(join(dir, "backup.llmedia"), "old");
   const native = fakeNative(dir), { backup, seen } = page({ mac: macBridge(native.invoke) });
   await backup.exportBackup({ scope: "month", month: "2026-03", includePhotos: true });
@@ -190,9 +194,8 @@ test("a Mac export that succeeds commits once and never aborts", t => withDir(as
 
 test("a Mac export that fails aborts, never commits, and says the disk is full", t => withDir(async dir => {
   quiet(t);
-  withPhotos(t, photoBytes(1000));
   writeFileSync(join(dir, "backup.llmedia"), "old");
-  const native = fakeNative(dir, { failWrite: "disk-full" }), { backup, seen } = page({ mac: macBridge(native.invoke) });
+  const native = fakeNative(dir, { failWrite: "disk-full" }), { backup, seen } = page({ mac: macBridge(native.invoke), bytes: photoBytes(1000) });
   await backup.exportBackup({ scope: "month", month: "2026-03", includePhotos: true });
   assert.ok(native.calls.includes("backup_abort_write"));
   assert.ok(!native.calls.includes("backup_close_write"), "closing would rename half a file over the old one");
@@ -212,29 +215,27 @@ test("a full disk is named for the Mac JSON export too", async t => {
 
 test("an Android export that fails still closes the handle, once", async t => {
   quiet(t);
-  withPhotos(t, photoBytes(1000));
   const calls = [];
   const android = {
     pickExport: async () => ({ uri: "content://x" }), openWrite: async () => ({ handle: 1 }),
     writeChunk: async () => { calls.push("write"); throw "provider failed"; }, closeWrite: async () => { calls.push("close"); return {}; },
   };
-  const { backup, seen } = page({ android });
+  const { backup, seen } = page({ android, bytes: photoBytes(1000) });
   await backup.exportBackup({ scope: "month", month: "2026-03", includePhotos: true });
   assert.deepEqual(calls, ["write", "close"]);
-  assert.deepEqual(seen.alerts, ["backup.mediaInvalid"]);
+  assert.deepEqual(seen.alerts, ["backup.exportStopped\nbackup.exportIncomplete"]);
 });
 
-async function exported(dir, t) {
-  withPhotos(t, photoBytes(1000));
+async function exported(dir) {
   const native = fakeNative(dir);
-  await page({ mac: macBridge(native.invoke) }).backup.exportBackup({ scope: "month", month: "2026-03", includePhotos: true });
+  await page({ mac: macBridge(native.invoke), bytes: photoBytes(1000) }).backup.exportBackup({ scope: "month", month: "2026-03", includePhotos: true });
   native.close();
   assert.ok(existsSync(native.target));
   return native.target;
 }
 
 test("the Mac app previews and restores a media backup from the one file it opened", t => withDir(async dir => {
-  await exported(dir, t);
+  await exported(dir);
   const native = fakeNative(dir), restored = [];
   const app = page({ mac: macBridge(native.invoke), restorePhoto: async (photo, blob) => restored.push([photo.id, blob.size]) });
   await app.backup.chooseBackupFile(null);
@@ -248,7 +249,7 @@ test("the Mac app previews and restores a media backup from the one file it open
 
 test("a cut-off .llmedia is reported as a bad photo backup, not tried as JSON", t => withDir(async dir => {
   quiet(t);
-  const target = await exported(dir, t);
+  const target = await exported(dir);
   writeFileSync(target, readFileSync(target).subarray(0, -1));
   const native = fakeNative(dir), app = page({ mac: macBridge(native.invoke) });
   await app.backup.chooseBackupFile(null);
@@ -283,7 +284,7 @@ test("an Android document without an extension still opens as JSON", async t => 
 
 test("a full photo library on the Mac says the device is full, and no record is written", t => withDir(async dir => {
   quiet(t);
-  await exported(dir, t);
+  await exported(dir);
   const native = fakeNative(dir);
   const app = page({ mac: macBridge(native.invoke), restorePhoto: async () => { throw Object.assign(new Error("full"), { code: "PHOTO_LOCAL_FULL" }); } });
   await app.backup.chooseBackupFile(null);
@@ -407,13 +408,98 @@ test("a file picked or a dialog closed while the check runs ends the restore wit
 });
 
 test("picking a file in the Mac app reads its manifest, not its photos", t => withDir(async dir => {
-  withPhotos(t, photoBytes(1_000_000));
   const made = fakeNative(dir);
-  await page({ mac: macBridge(made.invoke) }).backup.exportBackup({ scope: "month", month: "2026-03", includePhotos: true });
+  await page({ mac: macBridge(made.invoke), bytes: photoBytes(1_000_000) }).backup.exportBackup({ scope: "month", month: "2026-03", includePhotos: true });
   made.close();
   const native = fakeNative(dir), app = page({ mac: macBridge(native.invoke) });
   await app.backup.chooseBackupFile(null);
   assert.equal(app.pageState.backupImportView.badge, "MEDIA");
   assert.ok(native.sizes.read.reduce((sum, n) => sum + n, 0) < 10_000, "no photo was read");
   native.close();
+}));
+
+test("a cancelled export says nothing; only Android, which cannot take the file back, names it incomplete", async () => {
+  const calls = [];
+  let app;
+  const native = async (dir) => {
+    const made = fakeNative(dir);
+    app = page({ mac: macBridge((command, ...rest) => { if (command === "backup_write_chunk") app.backup.cancelExport(); return made.invoke(command, ...rest); }), bytes: photoBytes(1000) });
+    await app.backup.exportBackup({ scope: "month", month: "2026-03", includePhotos: true });
+    assert.ok(made.calls.includes("backup_abort_write"));
+    assert.deepEqual([app.seen.alerts, app.seen.toasts, readdirSync(dir)], [[], [], []]);
+  };
+  await withDir(native);
+  const android = {
+    pickExport: async () => ({ uri: "content://x" }), openWrite: async () => ({ handle: 1 }),
+    writeChunk: async () => { calls.push("write"); app.backup.cancelExport(); }, closeWrite: async () => { calls.push("close"); return {}; },
+  };
+  app = page({ android, bytes: photoBytes(1000) });
+  await app.backup.exportBackup({ scope: "month", month: "2026-03", includePhotos: true });
+  assert.deepEqual(calls, ["write", "close"]);
+  assert.deepEqual([app.seen.alerts, app.seen.toasts], [["backup.exportIncomplete"], []]);
+});
+
+// This device's month export through the browser's download, with a private file system.
+function webExport(t) {
+  const disk = privateFiles(), seen = { downloads: 0 };
+  globalThis.document = { createElement: () => ({ style: {}, click() { seen.downloads += 1; }, remove() {} }), body: { append() {} } };
+  t.after(() => { disk.restore(); delete globalThis.document; });
+  t.mock.timers.enable({ apis: ["setTimeout"] }); // the five minutes of the temporary file
+  const app = page({ bytes: photoBytes(1000) });
+  const once = () => app.backup.exportBackup({ scope: "month", month: "2026-03", includePhotos: true });
+  return { app, disk, seen, once };
+}
+
+test("a second export with photos leaves the first one's temporary file to its own timer", { timeout: 10000 }, async t => {
+  const { app, disk, once } = webExport(t);
+  await once();
+  const [first] = disk.files.keys();
+  await once();
+  assert.deepEqual(app.seen.alerts, []);
+  assert.equal(disk.files.size, 2);
+  assert.ok(disk.files.has(first), "its download may still be reading");
+  t.mock.timers.tick(5 * 60 * 1000);
+  await disk.emptied;
+});
+
+test("an expired sign-in while a file is being written stops the export and says so", async t => {
+  const { app, disk, seen, once } = webExport(t);
+  let hooks, writes = 0;
+  globalThis.LifeLedgerCore.store = { onLocalSaveError() {}, subscribe() {} };
+  globalThis.LifeLedgerCore.cloud = { connect: given => { hooks = given; } };
+  app.bridge.connectData(); // the page's own status callback
+  disk.onWrite = () => { writes += 1; hooks.status("auth", "save.authExpired"); };
+  await once();
+  assert.deepEqual([writes, seen.downloads, [...disk.files.keys()]], [1, 0, []]);
+  assert.deepEqual([app.seen.alerts, app.seen.toasts], [["backup.exportSignedOut"], []]);
+});
+
+test("an export that finds the sign-in expired takes the earlier download's temporary file too", { timeout: 10000 }, async t => {
+  const { app, disk, once } = webExport(t);
+  await once();
+  assert.equal(disk.files.size, 1);
+  app.pageState.photoMemories.readPhotoData = async () => { throw Object.assign(new Error("login required"), { status: 401 }); };
+  await once();
+  assert.deepEqual(app.seen.alerts, ["backup.exportSignedOut"]);
+  await disk.emptied;
+});
+
+test("\"Clear this device\" while a file is being written stops the export without a word", async t => {
+  const { app, disk, seen, once } = webExport(t);
+  disk.onWrite = () => app.settings.clearLocalRecords(); // the question is answered with yes
+  await once();
+  assert.deepEqual([seen.downloads, [...disk.files.keys()], app.seen.alerts, app.seen.toasts], [0, [], [], []]);
+});
+
+test("a cancel between the Mac save window and the first write takes the picked file back", () => withDir(async dir => {
+  const made = fakeNative(dir);
+  const app = page({ bytes: photoBytes(1000), mac: macBridge(async (command, ...rest) => {
+    const answer = await made.invoke(command, ...rest);
+    if (command === "backup_pick_export") app.backup.cancelExport();
+    return answer;
+  }) });
+  await app.backup.exportBackup({ scope: "month", month: "2026-03", includePhotos: true });
+  made.close();
+  assert.deepEqual(made.calls, ["backup_pick_export", "backup_abort_write"]);
+  assert.deepEqual([readdirSync(dir), app.seen.alerts, app.seen.toasts], [[], [], []]);
 }));

@@ -23,3 +23,10 @@ export async function bundle(items, missing) {
   return Buffer.from(await blob.arrayBuffer());
 }
 export const bundleFile = async (items, missing) => ({ name: "example.llmedia", mimeType: "application/octet-stream", buffer: await bundle(items, missing) });
+// An exported file read back with the shipped reader: its manifest and every item with the hash of its bytes.
+export async function opened(buffer) {
+  const { manifest, entries } = await root.LifeLedgerMediaBackup.parseBundle(new Blob([buffer]));
+  const items = [];
+  for (const { photo, blob } of entries) items.push({ ...photo, hash: hash(new Uint8Array(await blob.arrayBuffer())) });
+  return { manifest, items };
+}
