@@ -197,6 +197,22 @@ export function stamp(state, before, minute, part) {
   return after;
 }
 
+// The times of an imported file, which is not trusted: only entries, and no deeper than the path of a record goes (four
+// names for days and check-ins, three elsewhere). Whether an entry fits its record is for timeOf(). Undefined: none.
+export function wellFormedTimes(times) {
+  const copy = (box, depth, limit) => {
+    const out = {};
+    for (const key of keysOf(box)) {
+      const value = box[key], names = limit ?? (key === "logs" || key === "done" ? 4 : 3);
+      const kept = !isObject(value) ? (minuteOf(value) ? value : undefined)
+        : depth + 1 < names ? copy(value, depth + 1, names) : undefined;
+      if (kept !== undefined) put(out, key, kept);
+    }
+    return Object.keys(out).length ? out : undefined;
+  };
+  return copy(times, 0);
+}
+
 // The content an entry at `path` belongs to.
 function contentOf(state) {
   const split = new Map();
@@ -242,4 +258,35 @@ export function follow(result, sources) {
     return latest;
   };
   return pick(sources.map(source => source?.times), []);
+}
+
+// The times a file holding only some of the records may carry: those that fit a record in it, and those of check-ins
+// cancelled on its days. Nothing about a deleted record, and none for the ledger settings, which such a file changes.
+export function timesWithin(file, times, inRange) {
+  const content = contentOf(file), habits = new Set(file.habits.map(habit => habit.id));
+  const pick = (value, path) => {
+    if (isObject(value)) {
+      const out = {};
+      for (const key of Object.keys(value)) {
+        const kept = pick(value[key], [...path, key]);
+        if (kept !== undefined) put(out, key, kept);
+      }
+      return Object.keys(out).length ? out : undefined;
+    }
+    const now = content(path), tick = isTick(path);
+    if (!fits(value, now, tick)) return undefined;
+    if (tick) return now || (habits.has(path[1]) && inRange(path[2] + path[3])) ? value : undefined;
+    return now === undefined || (path[0] === "ledger" && path[1] === "settings") ? undefined : value;
+  };
+  return pick(times, []);
+}
+
+// follow() onto restored records. Times that cannot be worked out must not stop a restore: they stay as they are.
+export function keepTimes(records, sources) {
+  try {
+    const times = follow(records, sources);
+    if (times === undefined) delete records.times;
+    else records.times = times;
+  } catch (error) { console.warn("Life Ledger: change times were not followed", error); }
+  return records;
 }

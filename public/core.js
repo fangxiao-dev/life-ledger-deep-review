@@ -2540,19 +2540,9 @@ var LifeLedgerCore = (() => {
       });
       return logs;
     }
-    function mergeById(left, right, { newerWins = false } = {}) {
-      const map = new Map((left || []).filter(Boolean).map((item) => [item.id, item]));
-      (right || []).filter(Boolean).forEach((item) => {
-        const mine = map.get(item.id);
-        if (newerWins && Number(mine?.updatedAt) > Number(item.updatedAt || 0)) return;
-        map.set(item.id, { ...item });
-      });
-      return [...map.values()];
-    }
-    function mergeBudgetsByMonthCategory(left, right) {
-      const map = /* @__PURE__ */ new Map();
-      (left || []).filter(Boolean).forEach((b) => map.set(`${b.month}:${b.categoryId}`, { ...b }));
-      (right || []).filter(Boolean).forEach((b) => map.set(`${b.month}:${b.categoryId}`, { ...b }));
+    function addMissing(mine, theirs) {
+      const map = new Map(mine.map((item) => [item.id, item]));
+      for (const item of theirs) if (!map.has(item.id)) map.set(item.id, item);
       return [...map.values()];
     }
     function mergeLedgerForBackup(current, incoming, options = {}) {
@@ -2570,40 +2560,22 @@ var LifeLedgerCore = (() => {
           return `#${seen2.get(v)}`;
         });
       };
-      const pristine = !base.transactions.length && !base.recurring.length && !base.budgets.length && !(base.meta.importBatches || []).length && shape(base) === shape(normalize(normalize(null, options), options));
-      if (!current || pristine) return add;
-      const localIbans = new Map(base.accounts.map((a) => [a.id, a.iban]));
-      for (const account of add.accounts) {
-        if (!account.iban && localIbans.get(account.id)) account.iban = localIbans.get(account.id);
-      }
+      const pristine = !base.transactions.length && !base.recurring.length && !base.budgets.length && !(base.meta.importBatches || []).length && [null, emptyLedger()].some((raw) => shape(base) === shape(normalize(normalize(raw, options), options)));
+      if (!current || pristine) return { ...add, recurring: [] };
+      const known = new Set(base.transactions.map((tx) => tx.id));
+      const added = add.transactions.filter((tx) => !known.has(tx.id));
+      const accountIds = new Set(added.flatMap((tx) => [tx.accountId, tx.transferAccountId]));
+      const categoryIds = new Set(added.map((tx) => tx.categoryId));
+      const mine = new Set(base.categories.map((c) => c.id));
+      for (const c of add.categories) if (categoryIds.has(c.id) && !mine.has(c.id)) categoryIds.add(c.parentId);
       return {
         ...base,
-        settings: {
-          ...base.settings,
-          ...add.settings,
-          ownerNames: [.../* @__PURE__ */ new Set([...base.settings.ownerNames, ...add.settings.ownerNames])].slice(0, 8),
-          fixedIncomeSources: [...new Map([...base.settings.fixedIncomeSources, ...add.settings.fixedIncomeSources].map((s) => [`${s.currency}:${s.merchantKey}`, s])).values()],
-          subscriptionSources: [...new Map([...base.settings.subscriptionSources, ...add.settings.subscriptionSources].map((s) => [subscriptionKey(s), s])).values()]
-        },
-        meta: {
-          ...base.meta,
-          noteCategoryHints: { ...base.meta.noteCategoryHints, ...add.meta.noteCategoryHints },
-          merchantNames: { ...base.meta.merchantNames, ...add.meta.merchantNames },
-          merchantIcons: { ...base.meta.merchantIcons, ...add.meta.merchantIcons },
-          recurringGroups: { ...base.meta.recurringGroups, ...add.meta.recurringGroups },
-          aiTried: [.../* @__PURE__ */ new Set([...base.meta.aiTried || [], ...add.meta.aiTried || []])].slice(-5e3),
-          dismissedRecurringKeys: [.../* @__PURE__ */ new Set([...base.meta.dismissedRecurringKeys, ...add.meta.dismissedRecurringKeys])],
-          // Earlier imports stay undoable after the merge (M3-23).
-          importBatches: mergeById(base.meta.importBatches || [], add.meta.importBatches || [])
-        },
-        accounts: mergeById(base.accounts, add.accounts),
-        categories: mergeById(base.categories, add.categories),
-        transactions: mergeById(base.transactions, add.transactions, { newerWins: true }).sort((a, b) => {
+        accounts: addMissing(base.accounts, add.accounts.filter((a) => accountIds.has(a.id))),
+        categories: addMissing(base.categories, add.categories.filter((c) => categoryIds.has(c.id))),
+        transactions: addMissing(base.transactions, added).sort((a, b) => {
           const byDate = String(a.date).localeCompare(String(b.date));
           return byDate || String(a.id).localeCompare(String(b.id));
-        }),
-        budgets: mergeBudgetsByMonthCategory(base.budgets, add.budgets),
-        recurring: mergeById(base.recurring, add.recurring)
+        })
       };
     }
     function scopeLedgerForBackup(ledger, withinRange2, options = {}) {
@@ -4849,7 +4821,7 @@ var LifeLedgerCore = (() => {
   var KEEP_ON_CLEAR = /* @__PURE__ */ new Set(["life-ledger-device-profile", "life-ledger-store-v1", THEME_KEY, "life-ledger-font", LANGUAGE_KEY, LANGUAGE_PREFERENCE_KEY, SIDEBAR_KEY, LOCAL_EDITION_KEY, LOCAL_BACKUP_KEY]);
   var FOCUS_ACTIVE_KEY = "life-ledger-focus-active" + workspaceSuffix;
   var BACKUP_FORMAT = "life-ledger-backup";
-  var BACKUP_SCHEMA_VERSION = 4;
+  var BACKUP_SCHEMA_VERSION = 5;
   var MAX_IMPORT_BYTES = 50 * 1024 * 1024;
   var CLOUD_API = "./api/state";
   var CLOUD_PARTS = ["ledger", "insights"];
@@ -4922,9 +4894,12 @@ var LifeLedgerCore = (() => {
   __export(times_exports, {
     follow: () => follow,
     joined: () => joined,
+    keepTimes: () => keepTimes,
     snapshot: () => snapshot,
     stamp: () => stamp,
-    timeOf: () => timeOf
+    timeOf: () => timeOf,
+    timesWithin: () => timesWithin,
+    wellFormedTimes: () => wellFormedTimes
   });
 
   // core/parts.js
@@ -5179,6 +5154,18 @@ var LifeLedgerCore = (() => {
     }
     return after;
   }
+  function wellFormedTimes(times) {
+    const copy = (box, depth, limit) => {
+      const out = {};
+      for (const key of keysOf(box)) {
+        const value = box[key], names = limit ?? (key === "logs" || key === "done" ? 4 : 3);
+        const kept = !isObject(value) ? minuteOf(value) ? value : void 0 : depth + 1 < names ? copy(value, depth + 1, names) : void 0;
+        if (kept !== void 0) put(out, key, kept);
+      }
+      return Object.keys(out).length ? out : void 0;
+    };
+    return copy(times, 0);
+  }
   function contentOf(state2) {
     const split = /* @__PURE__ */ new Map();
     return ([part, ...path]) => {
@@ -5217,6 +5204,34 @@ var LifeLedgerCore = (() => {
       return latest;
     };
     return pick2(sources.map((source) => source?.times), []);
+  }
+  function timesWithin(file, times, inRange) {
+    const content = contentOf(file), habits = new Set(file.habits.map((habit) => habit.id));
+    const pick2 = (value, path) => {
+      if (isObject(value)) {
+        const out = {};
+        for (const key of Object.keys(value)) {
+          const kept = pick2(value[key], [...path, key]);
+          if (kept !== void 0) put(out, key, kept);
+        }
+        return Object.keys(out).length ? out : void 0;
+      }
+      const now = content(path), tick = isTick(path);
+      if (!fits(value, now, tick)) return void 0;
+      if (tick) return now || habits.has(path[1]) && inRange(path[2] + path[3]) ? value : void 0;
+      return now === void 0 || path[0] === "ledger" && path[1] === "settings" ? void 0 : value;
+    };
+    return pick2(times, []);
+  }
+  function keepTimes(records, sources) {
+    try {
+      const times = follow(records, sources);
+      if (times === void 0) delete records.times;
+      else records.times = times;
+    } catch (error) {
+      console.warn("Life Ledger: change times were not followed", error);
+    }
+    return records;
   }
 
   // core/store.js
@@ -6007,8 +6022,7 @@ var LifeLedgerCore = (() => {
       exportedAt: (/* @__PURE__ */ new Date()).toISOString(),
       scope: "all",
       range: { scope: "all", start: "", end: "" },
-      // Without the times for now: they come with the backup version that reads them.
-      data: cloneDataFn(withoutTimes(currentState)),
+      data: cloneDataFn(currentState),
       ...preferences ? { preferences } : {}
     };
   }
@@ -7323,6 +7337,8 @@ var LifeLedgerCore = (() => {
         undo: "\u64A4\u9500\u4E0A\u4E00\u6B21\u6062\u590D",
         safety: "\u6062\u590D\u524D\u4F1A\u5728\u672C\u673A\u4FDD\u7559\u4E00\u4EFD\u5B89\u5168\u526F\u672C\u3002\u5B8C\u6574\u5907\u4EFD\u5C06\u66FF\u6362\u5F53\u524D\u8BB0\u5F55\uFF0C\u90E8\u5206\u5907\u4EFD\u5C06\u5408\u5E76\u5230\u73B0\u6709\u8BB0\u5F55\u3002",
         invalid: "\u65E0\u6CD5\u8BFB\u53D6\u8FD9\u4E2A\u5907\u4EFD\u3002\u8BF7\u9009\u62E9 Life Ledger \u5BFC\u51FA\u7684 JSON \u6587\u4EF6\u3002",
+        newerVersion: "\u8FD9\u4E2A\u6587\u4EF6\u6765\u81EA\u66F4\u65B0\u7248\u672C\u7684 Life Ledger\u3002\u8BF7\u5148\u66F4\u65B0\u8FD9\u91CC\u7684\u5E94\u7528\u3002\u6CA1\u6709\u505A\u4EFB\u4F55\u6539\u52A8\u3002",
+        olderVersions: "\u65E7\u7248 Life Ledger \u6253\u4E0D\u5F00\u8FD9\u4E2A\u6587\u4EF6\uFF0C\u8BF7\u5148\u66F4\u65B0\u53E6\u4E00\u53F0\u8BBE\u5907\u4E0A\u7684\u5E94\u7528\u3002",
         tooLarge: "\u5907\u4EFD\u6587\u4EF6\u8FC7\u5927\uFF0C\u65E0\u6CD5\u5B89\u5168\u5BFC\u5165\u3002",
         confirmFull: "\u8FD9\u4F1A\u7528\u5907\u4EFD\u66FF\u6362\u5F53\u524D\u8BB0\u5F55\u3002\u662F\u5426\u7EE7\u7EED\uFF1F",
         confirmPartial: "\u8FD9\u4F1A\u628A\u5907\u4EFD\u5185\u5BB9\u5408\u5E76\u5230\u5F53\u524D\u8BB0\u5F55\u3002\u662F\u5426\u7EE7\u7EED\uFF1F",
@@ -8129,6 +8145,8 @@ var LifeLedgerCore = (() => {
         undo: "Undo last restore",
         safety: "A safety copy stays on this device before restoration. Complete backups replace current records; partial backups merge with them.",
         invalid: "This backup could not be read. Choose a JSON file exported by Life Ledger.",
+        newerVersion: "This file was made by a newer version of Life Ledger. Update the app here first. Nothing was changed.",
+        olderVersions: "Older versions of Life Ledger cannot open this file. Update the app on the other device first.",
         tooLarge: "This backup is too large to import safely.",
         confirmFull: "This will replace the records currently on this device. Continue?",
         confirmPartial: "This will merge the backup into the records on this device. Continue?",
@@ -8935,6 +8953,8 @@ var LifeLedgerCore = (() => {
         undo: "Letzte Wiederherstellung r\xFCckg\xE4ngig",
         safety: "Vorher bleibt eine Sicherheitskopie auf diesem Ger\xE4t. Vollst\xE4ndige Sicherungen ersetzen bestehende Eintr\xE4ge; Teilsicherungen werden zusammengef\xFChrt.",
         invalid: "Diese Sicherung konnte nicht gelesen werden. W\xE4hle eine von Life Ledger exportierte JSON-Datei.",
+        newerVersion: "Diese Datei stammt aus einer neueren Version von Life Ledger. Aktualisiere zuerst die App hier. Es wurde nichts ge\xE4ndert.",
+        olderVersions: "\xC4ltere Versionen von Life Ledger k\xF6nnen diese Datei nicht \xF6ffnen. Aktualisiere zuerst die App auf dem anderen Ger\xE4t.",
         tooLarge: "Diese Sicherung ist zu gro\xDF f\xFCr einen sicheren Import.",
         confirmFull: "Die aktuellen Eintr\xE4ge auf diesem Ger\xE4t werden ersetzt. Fortfahren?",
         confirmPartial: "Die Sicherung wird mit den Eintr\xE4gen auf diesem Ger\xE4t zusammengef\xFChrt. Fortfahren?",
@@ -9532,6 +9552,8 @@ var LifeLedgerCore = (() => {
       if (range.scope !== "all") throw new Error("ledger-unavailable");
       result.ledger = cloneData(state2.ledger);
     }
+    const times = range.scope === "all" ? state2.times : timesWithin(result, state2.times, (date) => withinRange(date, range));
+    if (isRecord(times) && Object.keys(times).length) result.times = cloneData(times);
     return result;
   }
   function createBackup(scope, options = {}) {
@@ -9579,6 +9601,7 @@ var LifeLedgerCore = (() => {
     if (payload.focusSettings !== void 0 && !isRecord(payload.focusSettings)) throw new Error("invalid-focusSettings");
     const scope = modern ? raw.scope : payload.exportMeta === void 0 ? "all" : payload.exportMeta?.scope;
     if (!["all", "month", "week", "day"].includes(scope) || modern && payload.exportMeta?.scope !== void 0 && payload.exportMeta.scope !== scope) throw new Error("invalid-backup-scope");
+    const times = wellFormedTimes(payload.times);
     return {
       modern,
       scope,
@@ -9602,6 +9625,7 @@ var LifeLedgerCore = (() => {
         ...isRecord(payload.quoteSettings) ? { quoteSettings: cloneData(payload.quoteSettings) } : {},
         ...isRecord(payload.ledger) ? { ledger: cloneData(payload.ledger) } : {},
         ...isRecord(payload.insights) && isRecord(payload.insights.weeks) && isRecord(payload.insights.marks) ? { insights: cleanedInsights(payload.insights) } : {},
+        ...times ? { times } : {},
         ...isRecord(payload.health) && (isRecord(payload.health.sleep) || isRecord(payload.health.steps) || isRecord(payload.health.vitals)) ? { health: cloneData(payload.health) } : {}
       }
     };
@@ -9673,7 +9697,7 @@ ${b}`;
     const focusSessions = new Map((current.focusSessions || []).map((session) => [session.id, cloneData(session)]));
     (incoming.focusSessions || []).forEach((session) => focusSessions.set(session.id, cloneData(session)));
     const ledger = globalThis.LifeLedgerLedger?.mergeLedgerForBackup ? globalThis.LifeLedgerLedger.mergeLedgerForBackup(current.ledger, incoming.ledger, { lang }) : incoming.ledger ? cloneData(incoming.ledger) : current.ledger ? cloneData(current.ledger) : void 0;
-    return {
+    return keepTimes({
       ...cloneData(current),
       habits: [...habits.values()],
       logs: mergeDayLogs(current.logs || {}, incoming.logs || {}),
@@ -9687,7 +9711,7 @@ ${b}`;
       focusSettings: { ...current.focusSettings || seed.focusSettings },
       ...ledger ? { ledger } : {},
       ...current.insights || incoming.insights ? { insights: merge(current.insights, incoming.insights) } : {}
-    };
+    }, [current, incoming]);
   }
   function bytesToBase64(bytes) {
     let binary = "";
@@ -9929,7 +9953,8 @@ ${b}`;
         }
       }
     }
-    return { records: finished(records, current, { cloud, now, demo: sampleEnds ? void 0 : current.meta?.demo }), undoCopy, settings };
+    const next = finished(records, current, { cloud, now, demo: sampleEnds ? void 0 : current.meta?.demo });
+    return { records: keepTimes(next, [next, current]), undoCopy, settings };
   }
   function readUndoCopy(text2) {
     const copy = JSON.parse(text2);
@@ -9955,7 +9980,15 @@ ${b}`;
     setName(settings, cloud ? after ?? storedName(storage2) : after);
     records.profile = cloud ? after : cloneData(copy.stored.profile);
     if (cloud) records.prefs = copy.preferences && !suffix ? sharedChoices(settings) : cloneData(current.prefs);
-    return { records: finished(records, current, { cloud, now, demo: copy.stored.meta?.demo }), archive: kept, settings };
+    const next = finished(records, current, { cloud, now, demo: copy.stored.meta?.demo });
+    const times = isRecord(copy.stored.times) ? { ...copy.stored.times } : {};
+    if (cloud) for (const part of copy.preferences && !suffix ? ["wallMedia"] : ["wallMedia", "prefs"]) {
+      if (current.times?.[part] === void 0) delete times[part];
+      else times[part] = current.times[part];
+    }
+    delete next.times;
+    if (Object.keys(times).length) next.times = times;
+    return { records: next, archive: kept, settings };
   }
   function earlierRecords({ keys, recordKey, current, storage: storage2, suffix = "", cloud = false, now = Date.now() }) {
     let stored;

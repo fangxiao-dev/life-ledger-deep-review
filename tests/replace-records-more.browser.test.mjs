@@ -123,6 +123,28 @@ both("an older data core from a cache: undo and clearing change nothing and ask 
   assert.equal((await read(page)).mine, "My own example");
 });
 
+both("a restore and its undo keep when each record changed, also after the reload", async page => {
+  await open(page, LOCAL);
+  // Written long ago, so that anything stamped with now would show.
+  await page.evaluate(change => {
+    const { now } = Date;
+    Date.now = () => Date.parse("2025-01-01T10:00:00Z");
+    LifeLedgerData.update(new Function("data", change));
+    Date.now = now;
+  }, WRITE);
+  const times = () => page.evaluate(() => LifeLedgerData.read().times);
+  const before = await times();
+  assert.ok(before.logs["2020-01"]["-01"].note);
+  const same = { "2020-01-01": { completed: [], note: "My own example" } };
+  await restoreFile(page, { scope: "all", data: { habits: [], logs: { ...same, ...DAY_FILE.data.logs } } });
+  await reload(page);
+  const restored = await times();
+  assert.deepEqual([restored.logs["2020-01"], restored.logs["2020-02"]], [before.logs["2020-01"], undefined]);
+  await undoRestore(page);
+  await reload(page);
+  assert.deepEqual(await times(), before);
+});
+
 both("Undo asks and does nothing on no; when its write fails, the settings are back too", async page => {
   await open(page, LOCAL);
   await update(page, WRITE);
@@ -192,4 +214,26 @@ both("a file is not restored while another window's restore can still be undone"
   await reload(page);
   assert.deepEqual([(await read(page)).mine, await noteOn(page, "2020-02-02")], ["My own example", undefined]);
   assert.equal(await page.evaluate(() => LifeLedgerStateStore.getItem("life-ledger-restore-safety-v1")), '{"example":1}');
+});
+
+both("the export part says that older versions cannot open the file, and a newer file is refused as newer", async page => {
+  await open(page, LOCAL);
+  await update(page, WRITE);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(() => localStorage.setItem("life-ledger-language", "de"));
+  await reload(page);
+  await page.evaluate(() => LifeLedgerPage.openBackupDialog("export"));
+  const line = page.locator("#exportOlderNote");
+  await line.scrollIntoViewIfNeeded();
+  assert.match(await line.textContent(), /Ältere Versionen von Life Ledger können diese Datei nicht öffnen/);
+  assert.equal(await line.evaluate(node => {
+    const box = node.getBoundingClientRect(), dialog = node.closest("dialog");
+    return box.height > 0 && box.left >= 0 && box.right <= innerWidth && dialog.scrollWidth <= dialog.clientWidth;
+  }), true);
+  await page.locator("#backupImportTab").click();
+  await page.locator("#importFile").setInputFiles({ name: "backup.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify({ ...FILE, schemaVersion: 99 })) });
+  await page.locator("#importError").waitFor();
+  assert.match(await page.locator("#importError").textContent(), /neueren Version von Life Ledger.*Es wurde nichts geändert/);
+  assert.equal(await page.locator("#restoreImport").isVisible(), false);
+  assert.equal((await read(page)).mine, "My own example");
 });

@@ -120,12 +120,12 @@ test("a copy that already says it all is returned as it is, so nothing is writte
   assert.equal(sync.mergeCloudStates(base, newer, undefined), newer);
 });
 
-test("the conflict copy that can be downloaded carries no times", () => {
+test("the conflict copy that can be downloaded carries the times", () => {
   const losing = start();
   const plan = sync.planCloudStateConflict({ losingState: losing, storage: memory(), conflictBody: { revision: 2, payload: clone(losing) },
     encodePreferences: () => undefined, cloneDataFn: clone, seed: {}, base: undefined });
-  assert.equal(plan.record.backup.data.times, undefined);
-  assert.ok(losing.times, "the records themselves keep them");
+  assert.ok(losing.times);
+  assert.deepEqual(plan.record.backup.data.times, losing.times);
   assert.equal(tickTime(plan.adoptedState), 1);
 });
 

@@ -181,6 +181,7 @@ export function clearImportSelection() {
   if ($("#importFile")) $("#importFile").value = "";
   window.LifeLedgerViews.render("backupDialog");
 }
+const isNewer = error => error?.message === "unsupported-backup-version";
 export async function previewImportFile(file) {
   clearImportSelection();
   if (!file) return;
@@ -196,7 +197,7 @@ export async function previewImportFile(file) {
     showImportPreview(candidate, media, file.name, media ? "MEDIA" : "JSON");
   } catch (error) {
     console.warn("Backup validation failed", error);
-    showImportError(mediaBundle ? tr("backup.mediaInvalid") : tr("backup.invalid"));
+    showImportError(tr(isNewer(error) ? "backup.newerVersion" : mediaBundle ? "backup.mediaInvalid" : "backup.invalid"));
   }
 }
 // "Choose backup file": Android and Mac use their native pickers, the web the hidden file input.
@@ -244,7 +245,7 @@ export async function previewAndroidImport() {
     const message = String(error?.message || (mac && error) || "");
     if (message.includes("backup-cancelled")) return;
     console.warn("Native backup import failed", error);
-    showImportError(message.includes("too-large") ? tr("backup.tooLarge") : bundle ? tr("backup.mediaInvalid") : tr("backup.invalid"));
+    showImportError(tr(isNewer(error) ? "backup.newerVersion" : message.includes("too-large") ? "backup.tooLarge" : bundle ? "backup.mediaInvalid" : "backup.invalid"));
   }
 }
 export async function installApp() {

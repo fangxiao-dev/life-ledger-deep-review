@@ -8,6 +8,7 @@ import { cloneData, STARTER_PACK_VERSION } from "./config.js";
 import { importedPayload, isRecord, mergeBackupData } from "./backup.js";
 import { applyBackupPreferences, createRestoreSafetySnapshot, decodeBackupPreferences, encodeBackupPreferences, RESTORE_SAFETY_VERSION } from "./preferences.js";
 import { PROFILE_KEY, profileUpdatedAt, readProfile, SYNCED_PREF_KEYS } from "./profile.js";
+import { keepTimes } from "./times.js";
 
 // Changes to a storage that are only noted down: write() makes them, putBack() returns what was there.
 export function draftStorage(storage) {
@@ -66,7 +67,9 @@ export function restoredRecords({ picked, current, storage, suffix = "", cloud =
       }
     }
   }
-  return { records: finished(records, current, { cloud, now, demo: sampleEnds ? undefined : current.meta?.demo }), undoCopy, settings };
+  const next = finished(records, current, { cloud, now, demo: sampleEnds ? undefined : current.meta?.demo });
+  // The records bring the file's times; what stayed from this device keeps its own.
+  return { records: keepTimes(next, [next, current]), undoCopy, settings };
 }
 
 // The undo copy as stored; throws when its records cannot be read. Settings that cannot be read are left out. Early
@@ -100,7 +103,17 @@ export function undoneRecords({ copy, archive = [], current, storage, suffix = "
   records.profile = cloud ? after : cloneData(copy.stored.profile);
   if (cloud) records.prefs = copy.preferences && !suffix ? sharedChoices(settings) : cloneData(current.prefs);
   // Sample records come back with the notice that says what they are.
-  return { records: finished(records, current, { cloud, now, demo: copy.stored.meta?.demo }), archive: kept, settings };
+  const next = finished(records, current, { cloud, now, demo: copy.stored.meta?.demo });
+  // Undo puts things back as they were: the copy's own times, never a later one from now. Only what stayed on this
+  // device instead of coming from the copy (the wall list, choices that could not be read) keeps its time from now.
+  const times = isRecord(copy.stored.times) ? { ...copy.stored.times } : {};
+  if (cloud) for (const part of copy.preferences && !suffix ? ["wallMedia"] : ["wallMedia", "prefs"]) {
+    if (current.times?.[part] === undefined) delete times[part];
+    else times[part] = current.times[part];
+  }
+  delete next.times; // the copy's records brought them unfiltered
+  if (Object.keys(times).length) next.times = times;
+  return { records: next, archive: kept, settings };
 }
 
 // keys: what was set aside when the sample was loaded ({ storage key: text }). Only the records and the settings a

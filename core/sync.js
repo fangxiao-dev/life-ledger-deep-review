@@ -340,8 +340,7 @@ export function createConflictRecoveryPortableBackup(currentState, storage, {
     exportedAt: new Date().toISOString(),
     scope: "all",
     range: { scope: "all", start: "", end: "" },
-    // Without the times for now: they come with the backup version that reads them.
-    data: cloneDataFn(withoutTimes(currentState)),
+    data: cloneDataFn(currentState),
     ...(preferences ? { preferences } : {}),
   };
 }
