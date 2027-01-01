@@ -29,7 +29,7 @@ Reuse `life-ledger-deep-review-photos` when it already exists. Create it only wh
 npx wrangler r2 bucket create life-ledger-deep-review-photos
 ```
 
-The app compresses each photo in the browser, stores at most three photos per day, limits each compressed file to 1.2 MB, and enforces an 8 GB ceiling across the deployment. It also stops before 10,000 writes or 1,000,000 reads in one UTC calendar month—1% and 10% of R2's published Standard free allowances. These are application-level safeguards, not an account-level billing cap; other R2 usage in the same account, direct dashboard operations, or future price changes can still create charges. R2 objects are never exposed through a public bucket URL; authenticated Worker endpoints enforce ownership on every operation. The Timeline then presents photos beside the mood and reason for each day. Monthly `.llmedia` export and restore keep the media portable.
+The app compresses each photo in the browser, stores at most three photos per day, limits each compressed file to 1.2 MB, and enforces an 8 GB ceiling across the deployment. It also stops before 10,000 writes or 1,000,000 reads in one UTC calendar month—1% and 10% of R2's published Standard free allowances. These are application-level safeguards, not an account-level billing cap; other R2 usage in the same account, direct dashboard operations, or future price changes can still create charges. R2 objects are never exposed through a public bucket URL; authenticated Worker endpoints enforce ownership on every operation. The Timeline then presents photos beside the mood and reason for each day. A `.llmedia` export (all history or one month) and restore keep the media portable.
 
 ## Optional read-only Google Calendar
 

@@ -21,7 +21,7 @@ Deine Einträge werden automatisch in diesem Browser auf diesem Gerät gespeiche
 
 Bevor du Gerät, Browser oder Browserprofil wechselst, öffne **Sicherung und Wiederherstellung**, exportiere **Gesamter Verlauf**, übertrage die JSON-Datei privat und stelle sie auf dem neuen Gerät wieder her. Dieselbe URL synchronisiert nicht automatisch mehrere Geräte. Für Live-Synchronisierung nutzt du Cloudflare oder CloudBase. Weitere Hinweise stehen unter [Sicherung und Wiederherstellung](backup-and-restore.md).
 
-Exportiere zusätzlich zur JSON-Sicherung die Fotos für jeden Monat als `.llmedia`. Bewahre das Quellenmaterial für Einblicke separat auf.
+Für Fotos und Fotowände exportiere den **Gesamten Verlauf** mit **Fotos einschließen**: eine `.llmedia`-Datei enthält alles (was fehlt, steht unter [Sicherung und Wiederherstellung](backup-and-restore.md)). Bewahre das Quellenmaterial für Einblicke separat auf.
 
 #### Offline-Vorschau auf dem Desktop
 

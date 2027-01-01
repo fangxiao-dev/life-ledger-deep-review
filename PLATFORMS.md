@@ -16,7 +16,7 @@ Read this before any change that touches more than one platform, and before any 
 - Data model and storage keys, ledger/money calculations (`core/ledger-core.js`), habit and review metrics, long-range goals.
 - Backup format: `BACKUP_SCHEMA_VERSION` in `core/config.js` (built into `public/core.js`). Bump it for any format change; older builds refuse newer backups (`unsupported-backup-version`) instead of silently dropping fields. Keep that test green.
   - Exception (2026-12-30): the three phone-only settings (`androidTodayCards`, `androidDisplay`, `androidSplash`) and the quote mode `mixed` were added without a bump, so that a Mac or web build that was not updated yet can still restore a phone's records. Such a build ignores those settings and treats `mixed` as automatic.
-- Media backup format (`core/media-backup.js`), i18n keys and meanings. It has its own version: 2 when the opening quote's pictures or music are included, otherwise 1. Older builds refuse version 2.
+- Media backup format (`core/media-backup.js`), i18n keys and meanings. It has its own version: 2 when it holds photo walls, insight pictures or the opening quote's pictures or music, or notes missing files; otherwise 1. Older builds refuse version 2.
 
 Rules:
 - Calculations and data mutations live only in the shared core. Platform code renders, routes and calls native APIs; it never re-implements a rule or a total.

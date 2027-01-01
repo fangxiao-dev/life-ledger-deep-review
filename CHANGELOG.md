@@ -4,6 +4,7 @@ All notable changes are documented here.
 
 ## [Unreleased]
 
+- Backup: "All history" can now be exported with photos: records, day photos, photo walls, insight originals and the opening quote's pictures and music in one `.llmedia` file. A running export shows its progress and can be cancelled, pictures that are really gone are counted and asked about, any other problem makes no file, and the export tab says what the chosen file does not hold.
 - Backup: restoring a `.llmedia` file now also brings back the photo walls and insight pictures it holds (in the hosted edition the walls then show on your other devices too). Before confirming you see what is in the file and what will not fit; pictures are only added, and when a restore stops your records stay as they were.
 - Photos (hosted edition): an upload the server did not confirm, for example after the sign-in expired, is now reported as failed. Before, a restore could count such a photo as stored and replace the records.
 - Photos: a photo restored from a backup keeps the time it was added, so the photos of a day come back in the order they had. Before, each got the time of the restore and the order followed the file. The hosted edition sets the time on the server, as before.
