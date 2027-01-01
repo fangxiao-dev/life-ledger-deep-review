@@ -48,7 +48,7 @@ export function MoodEntry({ lang = "zh", value, onChange, onPhoto, onSubmit, tod
 
         <section>
           <div className="ll-mood-section"><h3>1. {t.moodHeading}</h3>{value.mood && <span>{t.picked(t.picker.moods[value.mood])}</span>}</div>
-          <MoodPicker value={{ mood: value.mood, reason: value.reason }} onChange={set} labels={t.picker} isDisabled={off} />
+          <MoodPicker value={{ mood: value.mood, reason: value.reason }} onChange={set} labels={isToday ? t.picker : { ...t.picker, title: t.picker.titleThatDay }} isDisabled={off} />
         </section>
 
         <section>
@@ -59,7 +59,7 @@ export function MoodEntry({ lang = "zh", value, onChange, onPhoto, onSubmit, tod
         <section>
           <div className="ll-mood-section"><h3>3. {t.noteHeading}</h3></div>
           <div className="ll-mood-note">
-            <textarea aria-label={t.noteHeading} placeholder={t.notePlaceholder} rows={3} value={value.note} disabled={off}
+            <textarea aria-label={t.noteHeading} placeholder={isToday ? t.notePlaceholder : t.notePlaceholderThatDay} rows={3} value={value.note} disabled={off}
               onChange={event => set({ note: event.target.value })} />
             <div className="ll-mood-note-foot">
               {onPhoto && <PhotoControl compact addLimit={1} value={value.photos} onChange={onPhoto} labels={t.photo} savedCount={savedPhotos}

@@ -87,7 +87,7 @@ test("R2: an existing user keeps every kept key through the four tabs and one ne
   await page.locator(".ll-money-sheet").waitFor();
   await toMoney(page);
   await page.keyboard.type("12");
-  await page.locator("[data-money-save]").click(); // Enter is the tapped section tab's
+  await page.keyboard.press("Enter");
   await page.waitForFunction(() => window.LifeLedgerData.read().ledger?.transactions.length === 1);
   await page.evaluate(() => window.LifeLedgerStateStore.flush());
   const before = JSON.parse(OLD), stored = await record(page);

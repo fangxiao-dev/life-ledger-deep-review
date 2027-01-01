@@ -57,9 +57,10 @@ export function MoneyEntry({ lang = "zh", value, onChange, onSubmit, onError, to
   const latest = useRef(null);
   const disabled = Boolean(saving) || reading || Boolean(unread);
   latest.current = { value, disabled, set, onError };
+  useLayoutEffect(() => () => { latest.current = null; }, []); // an answer after the form is gone changes nothing
   const paste = text => {
     const now = latest.current;
-    if (now.disabled) return;
+    if (!now || now.disabled) return;
     const expression = pasteAmount(text, now.value.currency);
     if (expression === null) now.onError?.("paste");
     else now.set({ expression });

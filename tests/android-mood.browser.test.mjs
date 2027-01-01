@@ -62,7 +62,7 @@ async function reach(page, screen, item, what) {
 for (const [where, screen] of Object.entries(SCREENS)) {
   test(`every control can be scrolled to and pressed: ${where}`, { skip }, async () => {
     const { page, problems } = await show(screen, "screen=mood&state=design");
-    const panel = page.locator(".preview-mood-sheet");
+    const panel = page.locator(".ll-money-sheet");
     const controls = panel.locator(".ll-mood-head button, .ll-mood-card, .ll-mood-reason, .ll-habit, .ll-photo-chip, .ll-mood-note textarea");
     const count = await controls.count();
     assert.equal(count, 1 + 3 + 1 + 7 + 1 + 1, "date, moods, reason, habits, note, photo");
@@ -174,11 +174,11 @@ test("changed note asks first and Back writes nothing; saving locks the panel", 
   await asked.page.keyboard.press("Escape");
   await dialog.waitFor({ state: "detached" });
   assert.deepEqual(await changes(asked.page), []);
-  assert.equal(await asked.page.locator(".preview-mood-sheet").count(), 1, "the panel stays");
+  assert.equal(await asked.page.locator(".ll-money-sheet").count(), 1, "the panel stays");
   await asked.page.close();
   const { page } = await show(PORTRAIT, "screen=mood&state=saving");
   await page.getByText("仍在保存").waitFor();
-  const panel = page.locator(".preview-mood-sheet");
+  const panel = page.locator(".ll-money-sheet");
   for (const item of await panel.locator(".ll-mood button:not(.ll-habit-slot), .ll-mood textarea").all()) assert.equal(await item.isDisabled(), true, await item.textContent());
   await page.close();
 });
@@ -186,7 +186,7 @@ test("changed note asks first and Back writes nothing; saving locks the panel", 
 test("screen readers get a name for every control", { skip }, async () => {
   for (const lang of ["zh", "en", "de"]) {
     const { page, problems } = await show(PORTRAIT, "screen=mood&state=design", lang);
-    const unnamed = await page.locator(".preview-mood-sheet :is(button, textarea)").evaluateAll(nodes => nodes
+    const unnamed = await page.locator(".ll-money-sheet :is(button, textarea)").evaluateAll(nodes => nodes
       .filter(node => !(node.getAttribute("aria-label") || node.textContent.trim())).map(node => node.outerHTML));
     assert.deepEqual(unnamed, []);
     assert.equal(await page.getByRole("button", { pressed: true }).count(), 6, "mood and five habits say they are on");

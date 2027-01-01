@@ -291,7 +291,7 @@ test("R27: the schema stays 4; a new user's first entry is exported and read bac
   await page.locator(".ll-money-sheet").waitFor();
   await toMoney(page);
   await page.keyboard.type("12");
-  await page.locator("[data-money-save]").click(); // Enter is the tapped section tab's
+  await page.keyboard.press("Enter");
   await page.waitForFunction(() => window.LifeLedgerData.read().ledger?.transactions.length === 1);
   const exported = await page.evaluate(() => JSON.stringify(window.LifeLedgerCore.backup.createBackup("all", { state: window.LifeLedgerData.read(), storage: localStorage, suffix: "" })));
   const read = importedPayload(JSON.parse(exported)).data;

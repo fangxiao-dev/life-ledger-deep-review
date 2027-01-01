@@ -86,6 +86,11 @@ function repaintDay() {
   if (drawerIsOpen()) renderDrawer();
 }
 
+function openFailed(error) {
+  console.error("Life Ledger: the entry panel did not open", error);
+  showToast(words().openFailed);
+}
+
 // The section on screen: after a switch, the one before stays until the draft of the new one is read.
 const onScreen = ({ segment, from }, states) => (from && !viewOf(states[segment]).shown ? from : segment);
 
@@ -121,6 +126,9 @@ const Panel = memo(function Panel({ sections, states, panel, lang, onSegment, on
   const [picking, setPicking] = useState(false);
   const segment = onScreen(panel, states);
   const draft = states[segment], { session } = sections[segment];
+  // Another section was asked for and its draft is still read: the one that stays on screen takes no input any more,
+  // or its save would close the panel over what is typed into the other.
+  const leaving = segment !== panel.segment;
   // Nothing is drawn, and the ledger not read, while the panel still waits for its draft.
   const drawn = Boolean(draft.row) && viewOf(draft).shown;
   const ledger = drawn && segment === "money" ? shownLedger() : null;
@@ -135,7 +143,7 @@ const Panel = memo(function Panel({ sections, states, panel, lang, onSegment, on
   if (segment === "mood") {
     const mood = moodProps(sections.mood, draft);
     return <>
-      <CaptureSheet {...shared} mood={{ ...mood, onPickDate: () => setPicking(true) }} />
+      <CaptureSheet {...shared} mood={{ ...mood, saving: mood.saving || leaving, onPickDate: () => setPicking(true) }} />
       <DatePicker open={picking && panel.open} onClose={() => setPicking(false)} title={t.date} closeLabel={t.close} value={mood.value.date}
         max={mood.today} locale={t.locale} prevLabel={t.prevMonth} nextLabel={t.nextMonth} onPick={date => session.change({ date })} />
     </>;
@@ -146,7 +154,7 @@ const Panel = memo(function Panel({ sections, states, panel, lang, onSegment, on
   return (
     <CaptureSheet {...shared}
       value={value} onChange={(next, patch) => session.change(patch)} onSubmit={session.save} onError={session.fail} error={draft.error || ""}
-      saving={view.saving} reading={view.reading} unread={view.unread ? { onRetry: session.retry, onDirect: session.direct } : null} direct={view.direct}
+      saving={view.saving || leaving} reading={view.reading} unread={view.unread ? { onRetry: session.retry, onDirect: session.direct } : null} direct={view.direct}
       draftRestored={draft.restored} today={today()} categories={ledger.categories} recentIds={recentIds}
       accounts={ledger.accounts.filter(account => !account.archived).map(account => ({ id: account.id, label: account.name }))}
       currencies={perEntryCurrency ? CURRENCIES : null} baseCurrency={defaultCurrency}
@@ -224,7 +232,11 @@ export function CaptureHost() {
   // A section is read when it is first shown, not before.
   const onSegment = segment => {
     const { session } = sections[segment];
-    if (session.getState().phase === "closed") session.open();
+    try {
+      if (session.getState().phase === "closed") session.open();
+    } catch (error) {
+      return openFailed(error); // the section on screen stays, and the tab can be pressed again
+    }
     setPanel(current => ({ ...current, segment, from: onScreen(current, states) }));
   };
 
@@ -242,8 +254,7 @@ export function CaptureHost() {
         setPanel({ open: true, segment, behind });
       } catch (error) {
         leave();
-        console.error("Life Ledger: the entry panel did not open", error);
-        showToast(words().openFailed);
+        openFailed(error);
       }
     });
     return () => setCaptureOpener(null);

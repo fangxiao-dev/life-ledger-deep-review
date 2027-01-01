@@ -1,9 +1,8 @@
 // Previews of the mood and habits section (?screen=mood&state=...) and of the photo control alone
 // (?screen=photos&count=0..3). Fictional data; nothing is saved. window.__changes records what was reported.
 import React, { useState } from "react";
-import { BottomSheet } from "../../ui/kit/BottomSheet.jsx";
 import { Pill } from "../../ui/kit/Pill.jsx";
-import { MoodEntry } from "../../ui/android/capture/MoodEntry.jsx";
+import { CaptureSheet } from "../../ui/android/capture/CaptureSheet.jsx";
 import { moodText } from "../../ui/android/capture/mood-text.js";
 import { PhotoControl } from "../../ui/android/shared/PhotoControl.jsx";
 
@@ -46,7 +45,6 @@ const apply = (photos, change) => {
 
 function MoodPreview({ t }) {
   const lang = t.locale.slice(0, 2);
-  const copy = moodText[lang];
   const name = new URLSearchParams(location.search).get("state");
   const preset = STATES[name] || {};
   const habits = Array.from({ length: preset.habits ?? 7 }, (_, i) => ({
@@ -63,22 +61,19 @@ function MoodPreview({ t }) {
   const [open, setOpen] = useState(Boolean(name));
   const [conflict, setConflict] = useState(null);
   const [failed, setFailed] = useState(Boolean(preset.photoError));
-  // Stand-in for the three-way switch of TKT-06 (Segmented); replaced when the two are joined.
-  const switcher = <div className="preview-switcher" data-placeholder="TKT-06">{["心情与习惯", "记一笔", "专注计时"].map((label, i) => <span key={label}>{lang === "zh" ? label : [["Mood", "Money", "Focus"], ["Stimmung", "Buchen", "Fokus"]][lang === "de" ? 1 : 0][i]}</span>)}</div>;
   return (
     <main className="preview-page">
       <Pill onPress={() => setOpen(true)}>{t.openSheet}</Pill>
-      <BottomSheet className="preview-mood-sheet" open={open} onOpenChange={setOpen} title={<span className="preview-sr">{copy.title}</span>} closeLabel={t.close}>
-        <MoodEntry lang={lang} value={value} today={TODAY} habits={habits} switcher={switcher}
-          progress={{ done: value.completed.length, total: habits.length }}
-          onChange={next => { record(next); setValue(next); }}
-          onPhoto={change => { record(change); setFailed(false); setValue(current => ({ ...current, photos: apply(current.photos, change) })); }}
-          onSubmit={() => (preset.conflict ? setConflict({ note: NOTE[lang].slice(0, 12) }) : record({ type: "submit" }))} onPickDate={() => record({ type: "pickDate" })}
-          changed={preset.changed || JSON.stringify(value) !== JSON.stringify(first)} savedPhotos={preset.saved}
-          saving={preset.saving} photoError={failed ? FAILED[lang] : ""} onRetryPhoto={() => { record({ type: "retry" }); setFailed(false); }}
-          draftRestored={preset.draftRestored} photoLost={preset.photoLost} conflict={conflict}
-          onConflictConfirm={() => { record({ type: "overwrite" }); setConflict(null); }} onConflictCancel={() => setConflict(null)} />
-      </BottomSheet>
+      <CaptureSheet open={open} onOpenChange={setOpen} segment="mood" onSegment={() => {}} onFocusTimer={() => setOpen(false)} lang={lang}
+        mood={{ value, today: TODAY, habits,
+          progress: { done: value.completed.length, total: habits.length },
+          onChange: next => { record(next); setValue(next); },
+          onPhoto: change => { record(change); setFailed(false); setValue(current => ({ ...current, photos: apply(current.photos, change) })); },
+          onSubmit: () => (preset.conflict ? setConflict({ note: NOTE[lang].slice(0, 12) }) : record({ type: "submit" })), onPickDate: () => record({ type: "pickDate" }),
+          changed: preset.changed || JSON.stringify(value) !== JSON.stringify(first), savedPhotos: preset.saved,
+          saving: preset.saving, photoError: failed ? FAILED[lang] : "", onRetryPhoto: () => { record({ type: "retry" }); setFailed(false); },
+          draftRestored: preset.draftRestored, photoLost: preset.photoLost, conflict,
+          onConflictConfirm: () => { record({ type: "overwrite" }); setConflict(null); }, onConflictCancel: () => setConflict(null) }} />
     </main>
   );
 }

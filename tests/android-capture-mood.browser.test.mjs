@@ -100,7 +100,7 @@ test("a text changed elsewhere is asked about; Back cancels and writes nothing",
   await note(page).fill("我的");
   await write(page, { [TODAY]: day({ mood: "很好", note: "别处" }) });
   await submit(page).click();
-  assert.match(await dialog(page).textContent(), /随记在你编辑时被改过.*别处/);
+  assert.match(await dialog(page).textContent(), /这一天已有内容.*现在的随记是：“别处”/);
   await settle(page);
   await page.evaluate(() => window.pressBack());
   await dialog(page).waitFor({ state: "detached" });

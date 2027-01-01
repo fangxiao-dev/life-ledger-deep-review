@@ -80,6 +80,8 @@ test("R19: every registered screen touches no network, storage or native call", 
     const address = page.url();
     assert.ok(await page.getByText(text.zh.badge).isVisible(), `${screen}: preview-only label`);
     const controls = "button:not([disabled]), a[href], input, select, textarea";
+    // What cannot be seen cannot be pressed: the file input behind the photo button.
+    const shown = scope => scope.locator(controls).filter({ visible: true });
     const layer = page.locator("[role=dialog], [role=alertdialog]");
     const escape = async () => {
       while (await layer.count()) {
@@ -87,22 +89,22 @@ test("R19: every registered screen touches no network, storage or native call", 
         await layer.first().waitFor({ state: "detached" });
       }
     };
-    const total = await page.locator(controls).count();
+    const total = await shown(page).count();
     for (let i = 0; i < total; i += 1) {
-      await page.locator(controls).nth(i).click();
+      await shown(page).nth(i).click();
       if (!await layer.count()) continue;
       // Press what the layer offers, reopening it when a control closed it.
       await settle(page);
       // Counted each time round: a press may add or remove controls.
       for (let j = 0; ; j += 1) {
-        if (!await layer.count()) { await page.locator(controls).nth(i).click(); await settle(page); }
-        if (j >= await layer.first().locator(controls).count()) break;
-        const control = layer.first().locator(controls).nth(j);
+        if (!await layer.count()) { await shown(page).nth(i).click(); await settle(page); }
+        if (j >= await shown(layer.first()).count()) break;
+        const control = shown(layer.first()).nth(j);
         if (await control.evaluate(node => !node.closest('[style*="width: 1px"]'))) await control.click();
         await settle(page);
         // A layer over the layer (a picker): press what follows its close handle, then close it.
         if (await layer.count() < 2) continue;
-        const above = layer.nth(1).locator(controls);
+        const above = shown(layer.nth(1));
         if (await above.count() > 1) { await above.nth(1).click(); await settle(page); }
         while (await layer.count() > 1) {
           await page.keyboard.press("Escape");
@@ -141,8 +143,11 @@ const SHELL_VARIABLES = [
 test("R19: screens come from ui/, and no look is hard-coded", async () => {
   const imports = async file => [...(await readFile(new URL(file, root), "utf8")).matchAll(/^import .*?from "([^"]+)"|^import "([^"]+)"/gm)].map(match => match[1] || match[2]);
   const registry = (await imports("tests/preview/screens.jsx")).filter(from => !from.startsWith("../../ui/"));
-  assert.deepEqual(registry, ["react", "./ComponentsPage.jsx"]);
-  assert.deepEqual((await imports("tests/preview/ComponentsPage.jsx")).filter(from => !from.startsWith("../../ui/")), ["react"]);
+  // mood-screens.jsx only registers placeholder state for screens of ui/, so it is held to the same imports.
+  assert.deepEqual(registry, ["react", "./ComponentsPage.jsx", "./mood-screens.jsx"]);
+  for (const file of ["ComponentsPage.jsx", "mood-screens.jsx"]) {
+    assert.deepEqual((await imports(`tests/preview/${file}`)).filter(from => !from.startsWith("../../ui/")), ["react"], file);
+  }
 
   const tokens = await readFile(new URL("public/tokens.css", root), "utf8");
   const defined = new Set([...tokens.matchAll(/(--[\w-]+)\s*:/g)].map(match => match[1]));
