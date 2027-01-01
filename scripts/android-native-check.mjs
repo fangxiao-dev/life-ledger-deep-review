@@ -42,13 +42,34 @@ const note = message => {
 };
 const SDK = Number(sh("getprop ro.build.version.sdk"));
 
-let port;
+// One forwarded port to the page's debugger, made again only for a new app process or when it stops answering.
+let port, forwarded; // forwarded: the pid the port leads to
+function dropForward() {
+  // A remove that fails has nothing left to remove: adb drops forwards itself when adbd or the device goes.
+  if (port) try { adb("forward", "--remove", `tcp:${port}`); } catch { /* already gone */ }
+  port = forwarded = undefined;
+}
+
+async function debuggerUrl() {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      const pid = sh(`pidof ${APP}`).split(" ")[0];
+      if (pid !== forwarded) {
+        dropForward();
+        port = adb("forward", "tcp:0", `localabstract:webview_devtools_remote_${pid}`).toString().trim();
+        forwarded = pid;
+      }
+      const pages = await (await fetch(`http://127.0.0.1:${port}/json`, { signal: AbortSignal.timeout(5000) })).json();
+      return pages.find(page => page.type === "page").webSocketDebuggerUrl;
+    } catch (error) {
+      dropForward();
+      if (attempt === 2) throw error;
+    }
+  }
+}
+
 async function js(expression, userGesture = false) {
-  const pid = sh(`pidof ${APP}`).split(" ")[0];
-  if (port) adb("forward", "--remove", `tcp:${port}`);
-  port = adb("forward", "tcp:0", `localabstract:webview_devtools_remote_${pid}`).toString().trim();
-  const pages = await (await fetch(`http://127.0.0.1:${port}/json`, { signal: AbortSignal.timeout(5000) })).json();
-  const socket = new WebSocket(pages.find(page => page.type === "page").webSocketDebuggerUrl);
+  const socket = new WebSocket(await debuggerUrl());
   let timer;
   try {
     const answer = await new Promise((resolve, reject) => {
@@ -382,7 +403,7 @@ async function openTouchScreen() {
     adb("root"); // restarts adbd, which drops the forwarded port; it exits 0 also where it refuses
     await sleep(2000);
     adb("wait-for-device");
-    port = undefined;
+    dropForward();
     if (sh("id -u") !== "0") return null;
     rooted = true;
   }
@@ -806,9 +827,7 @@ async function checkPanelHaptic() {
 // Kills the app as soon as the page itself says it shows the amount "45": after a painted frame it logs a line, this
 // script hears it on the debug socket and sends force-stop. The taps run beside, so that the line is heard at once.
 async function killWhenShown(taps) {
-  await js("1"); // forwards the port to the app that is running now
-  const pages = await (await fetch(`http://127.0.0.1:${port}/json`, { signal: AbortSignal.timeout(5000) })).json();
-  const socket = new WebSocket(pages.find(page => page.type === "page").webSocketDebuggerUrl);
+  const socket = new WebSocket(await debuggerUrl());
   const mark = "ll-draft-shown";
   const watch = `new MutationObserver((_, observer) => {
     if (document.querySelector("${PANEL} .ll-money-number")?.textContent !== "45") return;
@@ -1207,7 +1226,7 @@ async function finish(code) {
       if (screen) sh(`rm -rf ${TOUCH_FILES}`);
       if (rooted) adb("unroot");
     } catch (error) { console.error(`could not leave the touch driver as it was: ${error.message}`); }
-    if (port) try { adb("forward", "--remove", `tcp:${port}`); } catch { /* the emulator is gone */ }
+    dropForward();
   });
   await restoring;
   process.exit(code);
