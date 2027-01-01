@@ -140,11 +140,13 @@ both("pictures and music are restored next to three day photos, once, and can be
 
 both("a damaged or wrongly marked bundle changes nothing", async page => {
   const good = await bundle(), text = good.toString("latin1");
-  for (const bad of [good.subarray(0, -1), Buffer.from(text.replace('"audio/mpeg"', '"video/mpeg"'), "latin1"), Buffer.from(text.replace('"version":2', '"version":3'), "latin1")]) {
+  for (const [bad, said] of [[good.subarray(0, -1), "This photo backup could not be read"],
+    [Buffer.from(text.replace('"audio/mpeg"', '"video/mpeg"'), "latin1"), "This photo backup could not be read"],
+    [Buffer.from(text.replace('"version":2', '"version":3'), "latin1"), "made by a newer version"]]) {
     assert.notDeepEqual(bad, good);
     const before = await page.evaluate(() => JSON.stringify(LifeLedgerData.read()));
     await pick(page, bad);
-    await page.waitForFunction(() => /could not be|not valid|invalid/i.test(document.querySelector("#exportDialog").innerText));
+    await page.waitForFunction(said => document.querySelector("#exportDialog").innerText.includes(said), said);
     assert.equal(await page.locator("#restoreImport").isVisible(), false);
     assert.equal(await page.evaluate(() => JSON.stringify(LifeLedgerData.read())), before);
     assert.deepEqual([(await stored(page)).count, (await stored(page)).photos.length], [0, 0]);

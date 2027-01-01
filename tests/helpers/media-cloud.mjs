@@ -53,7 +53,8 @@ export async function pick(page, file) {
 }
 export async function restore(page, file) {
   await pick(page, file);
-  await Promise.all([page.waitForEvent("load"), page.locator("#restoreImport").click()]);
+  await Promise.all([page.waitForEvent("load"), page.locator("#restoreImport").click()])
+    .catch(async error => { throw new Error(`${error.message}\nThe app said: ${await page.evaluate(() => window.alerts)}`); });
   await loaded(page);
 }
 export const inCloud = page => page.evaluate(() => fetch("/api/state").then(r => r.json()).then(({ payload }) => ({

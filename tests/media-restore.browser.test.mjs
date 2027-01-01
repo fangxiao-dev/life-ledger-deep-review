@@ -67,7 +67,7 @@ after(() => server.kill("SIGTERM"));
 
 const loaded = async page => { await page.evaluate(() => window.LifeLedgerStateStore?.ready); await page.locator(".main-nav > .nav-item").first().waitFor({ state: "attached" }); };
 
-for (const mac of [false, true]) test(`every kind comes back as it was, and a second restore adds nothing (${mac ? "Mac shell" : "web"})`, { skip: !hasPlaywright, timeout: 60000 }, async () => {
+for (const mac of [false, true]) test(`every kind comes back as it was, and a restore after its undo adds nothing (${mac ? "Mac shell" : "web"})`, { skip: !hasPlaywright, timeout: 60000 }, async () => {
   const pw = await import(join(playwrightRoot, "index.mjs"));
   // Not a private window: WebKit keeps no Blobs in IndexedDB there, and the app's own window is not one.
   const profile = mkdtempSync(join(tmpdir(), "ll-media-"));
@@ -89,6 +89,14 @@ for (const mac of [false, true]) test(`every kind comes back as it was, and a se
     await loaded(page);
     const file = await bundleFile(ITEMS, { wall: 1 });
     for (let round = 0; round < 2; round++) {
+      // Only one restore waits for its undo at a time: the first one is undone, as a user does, before the second.
+      if (round) {
+        await page.evaluate(() => { window.appConfirm = async () => true; LifeLedgerPage.openBackupDialog("import"); });
+        await Promise.all([page.waitForEvent("load"), page.locator("#undoRestore").click()]);
+        await loaded(page);
+        assert.equal(await page.evaluate(() => LifeLedgerData.read().logs["2026-02-02"]), undefined);
+        assert.deepEqual(byPlace(await stored(page)), byPlace(EXPECTED), "undo deletes no media");
+      }
       // The Mac shell puts its own dialogs in place of the ones above.
       await page.evaluate(() => { window.appConfirm = async () => true; window.appAlert = async text => { window.alerts.push(text); }; LifeLedgerPage.openBackupDialog("import"); });
       await page.locator("#importFile").setInputFiles(file);
@@ -97,7 +105,8 @@ for (const mac of [false, true]) test(`every kind comes back as it was, and a se
         "In the file: day photos: 2 · photo wall items: 3 · insight pictures: 1 · quote pictures and music: 2",
         "Missing from the file: photo wall items: 1",
       ]);
-      await Promise.all([page.waitForEvent("load"), page.locator("#restoreImport").click()]);
+      await Promise.all([page.waitForEvent("load"), page.locator("#restoreImport").click()])
+        .catch(async error => { throw new Error(`${error.message}\nThe app said: ${await page.evaluate(() => window.alerts)}`); });
       await loaded(page);
       assert.deepEqual(byPlace(await stored(page)), byPlace(EXPECTED));
       assert.deepEqual(await page.evaluate(() => window.alerts), []);
