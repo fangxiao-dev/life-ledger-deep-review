@@ -71,6 +71,9 @@ export function mergeRemoteIntoLocal(remoteState) {
   const baseline = readSyncBase() || (JSON.stringify(state.habits) === JSON.stringify(seed.habits) ? { habits: seed.habits } : undefined);
   const merged = mergeCloudStates(baseline, state, remoteState);
   const remoteText = JSON.stringify(remoteState);
+  // Now, before the records are replaced and their write is waited for: they can be the cloud's copy itself, and an
+  // edit made during the wait would go out as that copy's hash, so its content would never be uploaded.
+  parts.noteUnchanged(remoteState, merged);
   if (merged !== state) {
     replaceState(merged);
     writeLocal();
@@ -364,6 +367,7 @@ async function fetchRemoteOutcome() {
   );
   if (pendingResolved) {
     const remoteText = JSON.stringify(pendingResolved.remoteState);
+    parts.noteUnchanged(pendingResolved.remoteState, pendingResolved.adoptedState); // as in mergeRemoteIntoLocal
     replaceState(pendingResolved.adoptedState);
     writeLocal();
     const persistenceError = await stateStorage.flush?.();
@@ -371,7 +375,6 @@ async function fetchRemoteOutcome() {
     writeSyncBase(remoteText);
     if (JSON.stringify(getState()) !== remoteText) runtime.state.dirty = true;
     revisionTracker.noteRemoteBody({ revision: pendingResolved.remoteRevision });
-    parts.noteUnchanged(pendingResolved.remoteState, getState());
     hooks.adoptRemote(remote?.payload, { full: true });
     hooks.remoteApplied();
     hooks.conflictChanged();
@@ -383,7 +386,6 @@ async function fetchRemoteOutcome() {
   if (remoteState) {
     const before = getState();
     if (await mergeRemoteIntoLocal(remoteState) !== before) hooks.remoteApplied();
-    parts.noteUnchanged(remoteState, getState());
   }
   hooks.adoptRemote(remote?.payload, { full: true });
   authExpired = false;
