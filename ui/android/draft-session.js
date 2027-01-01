@@ -84,6 +84,9 @@ export function createDraftSession({ form, rules, store, on, timers = globalThis
     /** Something to tell about the input, without changing it. */
     fail(error) { if (now.phase === "editing") set({ ...now, error }); },
 
+    /** A write under way says so at once, not only after SLOW_SAVE_MS. */
+    hurry() { if (now.phase === "saving" && !now.slow) set({ ...now, slow: true }); },
+
     async save() {
       if (now.phase !== "editing") return;
       const { row, direct, restored } = now;

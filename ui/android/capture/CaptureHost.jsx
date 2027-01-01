@@ -295,7 +295,10 @@ export function CaptureHost() {
     money: useSyncExternalStore(money.session.subscribe, money.session.getState),
   };
   useSyncExternalStore(mood.photos.subscribe, mood.photos.getState);
+  // While a money entry is being saved the panel stays: closed, the entry could be changed on the Money page before a
+  // failed save is tried again, and the retry would report as saved what it did not write.
   const close = () => {
+    if (money.session.getState().phase === "saving") return void money.session.hurry();
     leave();
     setPanel(current => ({ ...current, open: false }));
     // A direct entry is gone with the panel, its photo too; a draft's stays in memory.
@@ -336,6 +339,16 @@ export function CaptureHost() {
     });
     return () => setCaptureOpener(null);
   }, [sections]);
+  // The Back controller skips a layer that ignored a close, and the next Back would leave the app: each press gets a
+  // new one, above the sheet's own (as while an import runs, FirstRun.jsx).
+  const holding = panel.open && states.money.phase === "saving";
+  useLayoutEffect(() => {
+    if (!holding) return undefined;
+    let drop;
+    const hold = () => { drop = registerBackLayer("dialog", () => { drop(); hold(); money.session.hurry(); }); };
+    hold();
+    return () => drop();
+  }, [holding, money]);
   const segment = onScreen(panel, states);
   const shown = panel.open && viewOf(states[segment]).shown;
   // Once the money form is on screen: the write copies the whole record.
