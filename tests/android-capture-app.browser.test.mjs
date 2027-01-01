@@ -32,13 +32,13 @@ async function longPress(page) {
 }
 
 test("R13: every old entry point opens this panel, and no old entry sheet", { skip }, app(async page => {
-  const opens = async (how, act) => {
+  const opens = async (how, act, section = "记一笔 €") => {
     await act();
     await opened(page);
-    assert.equal(await page.getByRole("tab", { name: "记一笔 €" }).getAttribute("aria-selected"), "true", how);
+    assert.equal(await page.getByRole("tab", { name: section }).getAttribute("aria-selected"), "true", how);
     await closePanel(page);
   };
-  await opens("plus", () => page.locator(".ll-android-nav .kit-add").click());
+  await opens("plus", () => page.locator(".ll-android-nav .kit-add").click(), "心情与习惯");
   await openTab(page, "ledger");
   await opens("money page button", () => page.locator("#ledgerView [data-money-add]").click());
   await opens("N", () => page.keyboard.press("n"));
@@ -65,14 +65,8 @@ test("R13: a category picked by hand stays when the note changes; a guessed one 
   assert.equal(await chip(page), "交通");
 }));
 
-test("the mood section points to Today; focus opens the focus page", { skip }, app(async page => {
+test("focus opens the focus page", { skip }, app(async page => {
   await openTab(page, "ledger");
-  await plus(page);
-  await page.getByRole("tab", { name: "心情与习惯" }).click();
-  await page.getByRole("button", { name: "去今日页记心情" }).click();
-  await closed(page);
-  await page.waitForFunction(() => document.body.dataset.activeView === "today");
-  assert.ok(await page.locator("#todayView .mood-card").isVisible());
   await plus(page);
   await page.getByRole("tab", { name: "专注计时" }).click();
   await closed(page);

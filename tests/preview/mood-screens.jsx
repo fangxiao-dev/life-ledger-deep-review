@@ -73,7 +73,7 @@ function MoodPreview({ t }) {
           progress={{ done: value.completed.length, total: habits.length }}
           onChange={next => { record(next); setValue(next); }}
           onPhoto={change => { record(change); setFailed(false); setValue(current => ({ ...current, photos: apply(current.photos, change) })); }}
-          onSubmit={() => (preset.conflict ? setConflict(NOTE[lang].slice(0, 12)) : record({ type: "submit" }))} onPickDate={() => record({ type: "pickDate" })}
+          onSubmit={() => (preset.conflict ? setConflict({ note: NOTE[lang].slice(0, 12) }) : record({ type: "submit" }))} onPickDate={() => record({ type: "pickDate" })}
           changed={preset.changed || JSON.stringify(value) !== JSON.stringify(first)} savedPhotos={preset.saved}
           saving={preset.saving} photoError={failed ? FAILED[lang] : ""} onRetryPhoto={() => { record({ type: "retry" }); setFailed(false); }}
           draftRestored={preset.draftRestored} photoLost={preset.photoLost} conflict={conflict}

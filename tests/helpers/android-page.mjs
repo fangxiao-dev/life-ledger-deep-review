@@ -74,6 +74,13 @@ export const nativeBridge = () => {
 
 export const ready = page => page.waitForFunction(() => window.LifeLedgerUI && window.LifeLedgerTodayWidgets && document.querySelector("#todayHabits .habit-card"));
 
+// "+" opens the mood section; the money form is one tap further. Nothing to press when the panel came back to it.
+export async function toMoney(page) {
+  const tab = page.locator('.ll-money-sheet [role=tab][data-key="money"]');
+  if (await tab.getAttribute("aria-selected") !== "true") await tab.click();
+  await page.locator(".ll-money").waitFor();
+}
+
 export async function openTab(page, view) {
   await page.locator(".ll-android-nav .kit-tab").nth(TABS.indexOf(view)).click();
   await page.waitForFunction(v => document.body.dataset.activeView === v, view);

@@ -300,6 +300,36 @@ for (const [name, start, patch, changed, back] of [
   });
 }
 
+test("only the mood changed on Today: the draft's ticks, reason and note stay, stored, after a restart and submitted", async () => {
+  const world = app({ [TODAY]: day() });
+  await world.open();
+  await world.change({ mood: "很好" });
+  await world.change({ completed: ["h1", "h2"] });
+  await world.change({ reason: "原因" });
+  await world.change({ note: "条目" });
+  world.close();
+  world.write(TODAY, { mood: "低落" });
+  const kept = { reason: "原因", note: "条目", habits: { h1: true, h2: true } };
+  const shown = view => [view.mood, view.completed, view.reason, view.note];
+  assert.deepEqual(shown(await world.open()), ["低落", ["h1", "h2"], "原因", "条目"]);
+  assert.deepEqual(world.stored().values, kept);
+  world.boot(); // only the storage is left
+  assert.deepEqual(shown(await world.open()), ["低落", ["h1", "h2"], "原因", "条目"]);
+  await world.submit();
+  assert.deepEqual(world.data.logs[TODAY], day({ mood: "低落", completed: ["h1", "h2"], moodReason: "原因", note: "条目" }));
+  assert.equal(world.stored(), undefined);
+});
+
+test("the clock set back two days, a note submitted as it is: written to that today only, no mood or tick changes", async () => {
+  const back = "2026-12-29";
+  const logs = { [TODAY]: day({ mood: "平静", completed: ["h2"] }), [back]: day({ mood: "低落", completed: ["h1"] }) };
+  const world = panel(logs);
+  world.type({ mood: "很好", completed: ["h1", "h2"], note: "条目" });
+  world.today = back;
+  assert.deepEqual(await world.save(), { ok: true });
+  assert.deepEqual(world.data.logs, { [TODAY]: logs[TODAY], [back]: { ...logs[back], note: "条目" } });
+});
+
 // The old writes, copied from the Today page: setMood and toggleHabit (ui/today-actions.js), the reason dialog and the
 // day note (ui/views/DailyToolCard.jsx). Each reads logOn(), the getLog() of the page, and writes the whole day back.
 const OLD = {

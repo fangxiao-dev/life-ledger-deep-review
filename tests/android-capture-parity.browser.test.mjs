@@ -8,7 +8,7 @@ import "../core/ledger-core.js";
 import { hasPlaywright, playwrightRoot, openView } from "./playwright-resolve.mjs";
 import { serve } from "./helpers/static-server.mjs";
 import { androidDist, assertAndroidDistFresh } from "./helpers/android-dist.mjs";
-import { nativeBridge } from "./helpers/android-page.mjs";
+import { nativeBridge, toMoney } from "./helpers/android-page.mjs";
 import { existingUser } from "./helpers/existing-user.mjs";
 import { deleteDraft } from "./helpers/android-drafts.mjs";
 import { blankValue } from "../ui/android/capture/money-draft.js";
@@ -124,6 +124,7 @@ async function panel(ledger, input, { keep = false } = {}) {
   await page.locator(".ll-android-nav .kit-add").click();
   const sheet = page.locator(".ll-money-sheet");
   await sheet.waitFor();
+  await toMoney(page);
   const picker = page.locator(".ll-picker-sheet");
   const shut = async () => { await page.keyboard.press("Escape"); await picker.waitFor({ state: "detached" }); };
   await page.keyboard.type(input.amount);

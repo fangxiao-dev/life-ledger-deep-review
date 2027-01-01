@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import test, { before } from "node:test";
 import { hasPlaywright } from "./playwright-resolve.mjs";
 import { assertAndroidDistFresh } from "./helpers/android-dist.mjs";
-import { nativeBridge, onAndroid } from "./helpers/android-page.mjs";
+import { nativeBridge, onAndroid, toMoney } from "./helpers/android-page.mjs";
 import { muteKeys, readerClick, touches } from "./helpers/touches.mjs";
 
 const skip = !hasPlaywright;
@@ -12,7 +12,7 @@ before(async () => { if (!skip) await assertAndroidDistFresh(); });
 
 const sheet = page => page.locator(".ll-money-sheet");
 const settled = page => page.waitForTimeout(600); // a sheet still sliding in is not where its keys will be
-const open = async page => { await page.locator(".ll-android-nav .kit-add").click(); await sheet(page).waitFor(); await settled(page); };
+const open = async page => { await page.locator(".ll-android-nav .kit-add").click(); await sheet(page).waitFor(); await toMoney(page); await settled(page); };
 const pause = page => page.waitForTimeout(250); // past the library's 80 ms click of its own
 const shows = async (page, digits) => { await pause(page); assert.equal(await page.locator(".ll-money-number").textContent(), digits); };
 const entries = page => page.evaluate(() => (window.LifeLedgerData.read().ledger?.transactions || []).map(entry => entry.amountMinor));
@@ -191,6 +191,8 @@ for (const oneStamp of [true, false]) {
     await say(".ll-android-nav .kit-add");
     await sheet(page).waitFor();
     await settled(page);
+    await say('.ll-money-sheet [role=tab][data-key="money"]');
+    await page.locator(".ll-money").waitFor();
     for (const digit of ["4", "5", "5", "back"]) await say(`.ll-money-sheet [data-money-key="${digit}"]`);
     await shows(page, "45");
     const chip = page.locator(".ll-money-chips .kit-pill").first();
@@ -209,7 +211,7 @@ test("a finger already down where a key appears types nothing", { skip }, () => 
   await page.evaluate(() => window.pressBack());
   await sheet(page).waitFor({ state: "detached" });
   await hand.down(five);
-  await page.evaluate(() => document.querySelector(".ll-android-nav .kit-add").click());
+  await page.keyboard.press("m"); // straight to the money form, as "+" goes to the mood section
   await sheet(page).waitFor();
   await settled(page);
   await hand.move({ ...five, x: five.x + 4 });

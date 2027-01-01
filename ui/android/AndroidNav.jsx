@@ -20,7 +20,7 @@ const TABS = {
 
 // The capture panel over whatever page is shown. The "+" button itself sends the haptic (ui/kit/AddButton.jsx).
 function addEntry() {
-  openCapture("money", { behind: true }); // TKT-31 changes this to "mood", the spec's default section, once that has its content.
+  openCapture("mood", { behind: true });
 }
 
 const useShell = () => useSyncExternalStore(shell.subscribe, shell.getSnapshot);

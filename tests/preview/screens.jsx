@@ -82,9 +82,8 @@ function CapturePreview({ t }) {
         rate={value.currency === "USD" ? { rate: 0.92, rateDate: "2026-11-24", source: "estimate" } : null}
         learnKey={globalThis.LifeLedgerLedger.merchantKey(value.note)} error={error} saving={preset.saving}
         draftRestored={preset.draftRestored} reading={preset.reading} locked={preset.reading || preset.unread}
-        unread={preset.unread ? { onRetry: () => {}, onDirect: () => {} } : null}>
-        <p>{t.body}</p>
-      </CaptureSheet>
+        unread={preset.unread ? { onRetry: () => {}, onDirect: () => {} } : null}
+        mood={{ value: { date: TODAY, mood: "", reason: "", completed: [], note: "", photos: [] }, today: TODAY, habits: [], onChange() {} }} />
     </main>
   );
 }

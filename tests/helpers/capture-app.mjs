@@ -2,7 +2,7 @@
 // that can be failed or held, and the steps on its panel.
 import assert from "node:assert/strict";
 import { hasPlaywright } from "../playwright-resolve.mjs";
-import { nativeBridge, onAndroid } from "./android-page.mjs";
+import { nativeBridge, onAndroid, toMoney } from "./android-page.mjs";
 
 export const skip = !hasPlaywright;
 
@@ -61,7 +61,7 @@ export async function opened(page) { await sheet(page).waitFor(); await settle(p
 
 export const closed = page => sheet(page).waitFor({ state: "detached" });
 
-export async function plus(page) { await page.locator(".ll-android-nav .kit-add").click(); await opened(page); }
+export async function plus(page) { await page.locator(".ll-android-nav .kit-add").click(); await opened(page); await toMoney(page); }
 
 export const back = async page => { await page.waitForFunction(() => window.backListeners() === 1); return page.evaluate(() => window.pressBack()); };
 
