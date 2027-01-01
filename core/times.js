@@ -243,3 +243,13 @@ export function follow(result, sources) {
   };
   return pick(sources.map(source => source?.times), []);
 }
+
+// follow() onto restored records. Times that cannot be worked out must not stop a restore: they stay as they are.
+export function keepTimes(records, sources) {
+  try {
+    const times = follow(records, sources);
+    if (times === undefined) delete records.times;
+    else records.times = times;
+  } catch (error) { console.warn("Life Ledger: change times were not followed", error); }
+  return records;
+}

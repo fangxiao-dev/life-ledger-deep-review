@@ -7,6 +7,7 @@ import { validPlanning } from "./planning.js";
 import { merge as mergeInsights, safeUrl } from "./insights.js";
 import { canonicalJson } from "./parts.js";
 import { writtenReview } from "./reviews.js";
+import { keepTimes } from "./times.js";
 
 const pad = value => String(value).padStart(2, "0");
 const dayKey = date => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
@@ -250,7 +251,8 @@ export function mergeBackupData(current, incoming, lang) {
   const ledger = globalThis.LifeLedgerLedger?.mergeLedgerForBackup
     ? globalThis.LifeLedgerLedger.mergeLedgerForBackup(current.ledger, incoming.ledger, { lang })
     : (incoming.ledger ? cloneData(incoming.ledger) : current.ledger ? cloneData(current.ledger) : undefined);
-  return {
+  // The content is decided without the times; each record then takes the one that fits what is there.
+  return keepTimes({
     ...cloneData(current),
     habits: [...habits.values()],
     logs: mergeDayLogs(current.logs || {}, incoming.logs || {}),
@@ -264,7 +266,7 @@ export function mergeBackupData(current, incoming, lang) {
     focusSettings: { ...(current.focusSettings || seed.focusSettings) },
     ...(ledger ? { ledger } : {}),
     ...(current.insights || incoming.insights ? { insights: mergeInsights(current.insights, incoming.insights) } : {}),
-  };
+  }, [current, incoming]);
 }
 
 // ——— Native file bridges ———
