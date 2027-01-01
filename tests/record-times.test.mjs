@@ -172,6 +172,15 @@ test("anything else a file may hold is no time", () => {
   }
 });
 
+// A restored file's ledger is stored as it is until Money tidies it. Noting must never make that save fail.
+test("records of the wrong shape do not stop a save from being noted", () => {
+  for (const ledger of [{ budgets: [null, 5, "x"], accounts: {}, categories: "no" }, { budgets: {} }, { budgets: "x", transactions: 3 }, "junk", null]) {
+    const state = { logs: { "2026-12-31": "junk" }, weeklyGoals: { w: [null, "old goal"] }, planning: 5, ledger };
+    edit(state, 100, s => { s.ledger = { accounts: [{ id: "a" }], budgets: [] }; });
+    assert.equal(timeOf(state, ["ledger", "accounts", "a"]), 100);
+  }
+});
+
 test("put together from several copies, each item takes the latest time that fits what is there", () => {
   const first = fresh(), second = fresh();
   edit(first, 100, s => { s.logs["2026-12-31"].note = "same"; s.logs["2026-12-31"].completed = ["walk"]; s.prefs = { a: 1 }; });

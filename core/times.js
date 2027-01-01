@@ -20,8 +20,9 @@ const text = value => (value === undefined || value === null || value === "" ? u
 const OWN_TIME = null;
 
 const each = (object, item) => Object.fromEntries(keysOf(object).map(key => [key, item(object[key])]));
-const byId = (list, item = text) => Object.fromEntries((Array.isArray(list) ? list : [])
-  .filter(record => record?.id != null).map(record => [record.id, item(record)]));
+// A restored file is stored as it is: whatever has the wrong shape holds no record, and must not fail the save.
+const listOf = list => (Array.isArray(list) ? list : []);
+const byId = (list, item = text) => Object.fromEntries(listOf(list).filter(record => record?.id != null).map(record => [record.id, item(record)]));
 const ownTimes = list => byId(list, () => OWN_TIME);
 const texts = object => each(object, text);
 
@@ -41,7 +42,7 @@ const SPLIT = {
     categories: byId(ledger?.categories),
     recurring: byId(ledger?.recurring),
     // By month and category: an old budget may have no id.
-    budgets: Object.fromEntries((ledger?.budgets || []).map(({ id, ...budget }) => [`${budget.month}/${budget.categoryId}`, text(budget)])),
+    budgets: Object.fromEntries(listOf(ledger?.budgets).filter(isObject).map(({ id, ...budget }) => [`${budget.month}/${budget.categoryId}`, text(budget)])),
     transactions: ownTimes(ledger?.transactions),
     settings: text(ledger?.settings),
   }),
