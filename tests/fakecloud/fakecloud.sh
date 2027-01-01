@@ -16,7 +16,8 @@ else
   rsync -a "$STUB/functions/" "$DIR/functions/"
   # The real cloud state code, not a hand-kept copy.
   cp "$ROOT/src/state-store.js" "$DIR/functions/_state.js"
-  cp "$STUB/schema-qa.sql" "$DIR/schema.sql"
+  cp "$ROOT/src/photos.js" "$ROOT/src/wall.js" "$DIR/functions/_lib/"
+  cat "$STUB/schema-qa.sql" "$ROOT/migrations/0005_photo_attachments.sql" > "$DIR/schema.sql"
 fi
 printf 'window.LIFE_LEDGER_DEPLOYMENT_MODE = window.LIFE_LEDGER_DEPLOYMENT_MODE || "cloudflare";\n' > "$DIR/deployment-mode.js"
 cat > "$DIR/wrangler.toml" <<'EOF'
