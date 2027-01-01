@@ -106,7 +106,9 @@
       width: photo.width || 0,
       height: photo.height || 0,
       createdAt: photo.createdAt || 0,
-      ...((isSplashEntry(photo) || photo.date === WALL) && photo.name ? { name: String(photo.name).slice(0, 80) } : {}),
+      ...(isSplashEntry(photo) && photo.name ? { name: String(photo.name).slice(0, 80) } : {}),
+      // A wall item's name is its file name and comes back exactly.
+      ...(photo.date === WALL && photo.name !== undefined ? { name: photo.name } : {}),
       ...(photo.date === WALL ? { wall: photo.wall, x: photo.x, y: photo.y } : {}),
     };
   }

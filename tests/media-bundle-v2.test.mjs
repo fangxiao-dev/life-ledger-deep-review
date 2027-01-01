@@ -122,7 +122,7 @@ test("an export that could not be read back fails before anything is written", a
 
 const MIB = 1024 * 1024;
 const uuid = n => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
-const WALL = { id: uuid(1), date: "__wall__", wall: "wall2", name: "Example lake.mp4", x: 0, y: 100, contentType: "video/mp4", width: 0, height: 0, createdAt: 11, content: bytes(2000, 5) };
+const WALL = { id: uuid(1), date: "__wall__", wall: "wall2", name: `Beispiel Seeufer äöü 示例湖边 ${"long-name-".repeat(18)}.mp4`, x: 0, y: 100, contentType: "video/mp4", width: 0, height: 0, createdAt: 11, content: bytes(2000, 5) };
 const SHOT = { id: uuid(2), date: "__insight__", contentType: "image/webp", width: 20, height: 10, createdAt: 13, content: bytes(900, 6) };
 // An entry the writer reads itself, counting how often.
 const lazy = ({ content, ...photo }, reads = []) => ({ ...photo, size: content.length, read: async () => { reads.push(photo.id); return new Blob([content]); } });
