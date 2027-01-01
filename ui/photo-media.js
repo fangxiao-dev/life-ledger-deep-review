@@ -214,10 +214,15 @@ export function localStore() {
     });
   };
   // Bytes, not Blobs: WebKit refuses Blobs in IndexedDB in some modes (private windows), ArrayBuffers always work.
-  const row = record => {
-    if (!objectUrls.has(record.id)) objectUrls.set(record.id, URL.createObjectURL(new Blob([record.bytes], { type: record.type })));
-    return { id: record.id, backupId: record.backupId, date: record.date, url: objectUrls.get(record.id), width: record.width, height: record.height, contentType: record.type, createdAt: record.createdAt };
-  };
+  // The URL is made when first read: a URL keeps its bytes until the page goes, and a restore saves many photos that
+  // nobody looks at (copying a row with a spread would read it).
+  const row = record => ({
+    id: record.id, backupId: record.backupId, date: record.date, width: record.width, height: record.height, contentType: record.type, createdAt: record.createdAt,
+    get url() {
+      if (!objectUrls.has(record.id)) objectUrls.set(record.id, URL.createObjectURL(new Blob([record.bytes], { type: record.type })));
+      return objectUrls.get(record.id);
+    },
+  });
   return {
     async list(from, to) {
       const records = await run("readonly", store => store.index("date").getAll(IDBKeyRange.bound(from, to)));
@@ -280,7 +285,10 @@ export function cloudStore() {
   async function list(from, to, strict = false) {
     const photos = [];
     for (let page = 0; page < 50; page++) {
-      const data = await responseJson(await fetch(`/api/photos?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}&offset=${photos.length}`, { credentials: "same-origin" }));
+      const response = await request(`/api/photos?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}&offset=${photos.length}`);
+      // The sign-in page can also answer in place, with 200.
+      if (response.ok && response.headers.get("content-type")?.startsWith("text/html")) throw Object.assign(new Error("sign-in page"), { code: "MEDIA_REDIRECTED" });
+      const data = await responseJson(response);
       if (strict && !Array.isArray(data.photos)) throw Object.assign(new Error("Not a photo list"), { code: "PHOTO_LIST_INCOMPLETE" });
       photos.push(...(data.photos || []));
       if (!data.more) return photos; // the library has more than one page: keep reading (M1-13)

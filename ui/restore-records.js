@@ -3,8 +3,9 @@
 import { readData } from "./data-store.js";
 import { tr, languageText } from "./i18n.js";
 import { chunkBridge } from "./backup.js";
-import { explained, leftOut, mediaQuestion, restoreMedia } from "./media-restore.js";
+import { explained, leftOut, mediaQuestion, restoreMedia, uncheckedText } from "./media-restore.js";
 import { pageState } from "./page.js";
+import { $ } from "./runtime.js";
 import { cleanStarterWorkspaceBase, isDemoWorkspaceActive, checkSampleUnchanged, sampleRecordsUnchanged } from "./demo.js";
 import { noticeAfterReload, olderFiles, olderFilesText, orSayWhy, replaceAndReload } from "./replace-records.js";
 
@@ -28,10 +29,13 @@ export const restorePendingImport = () => askedOnce(async () => {
   const picked = pageState.pendingImport, media = pageState.pendingMediaImport;
   if (!picked) return;
   if (undoCopyWaits()) { void window.appAlert(undoFirst()); return; }
-  let note;
-  try { note = await mediaQuestion(media); } catch (error) {
-    console.warn("The media of the file could not be compared with what is here", error);
-    void window.appAlert(tr("backup.mediaNoCheck"));
+  let note, failed;
+  try { note = await mediaQuestion(media); } catch (error) { failed = error; }
+  // That takes a moment. Another file picked, or the dialog closed (Escape leaves the file picked), ends this quietly.
+  if (pageState.pendingImport !== picked || $("#exportDialog")?.open === false) return;
+  if (failed) {
+    console.warn("The media of the file could not be compared with what is here", failed);
+    void window.appAlert(uncheckedText(failed));
     return;
   }
   if (!await window.appConfirm(`${tr(picked.scope === "all" ? "backup.confirmFull" : "backup.confirmPartial")}${pageState.cloudMode ? `\n\n${tr("backup.cloudWarning")}` : ""}${note && `\n\n${note}`}`)) return;

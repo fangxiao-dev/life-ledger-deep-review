@@ -109,7 +109,7 @@ const backupFile = () => ({
 });
 
 // One page: the flows, a Mac (or Android) bridge, and what the user would see.
-function page({ mac, android, restorePhoto, listEntries, wallAdd, photoCount = 3, saveBackupJson } = {}) {
+function page({ mac, android, restorePhoto, listEntries, wallAdd, dialog, photoCount = 3, saveBackupJson } = {}) {
   const seen = { alerts: [], toasts: [], notices: [], questions: [], written: null, wallRows: null };
   if (mac && saveBackupJson) mac.saveBackupJson = saveBackupJson;
   const pageState = {
@@ -124,7 +124,7 @@ function page({ mac, android, restorePhoto, listEntries, wallAdd, photoCount = 3
     appAlert: async message => seen.alerts.push(message), appConfirm: async question => { seen.questions.push(question); return true; },
   };
   const stubs = {
-    pageState, tr: key => key, languageText: zh => zh, $: () => null, $$: () => [], readData: () => ({}),
+    pageState, tr: key => key, languageText: zh => zh, $: () => dialog || null, $$: () => [], readData: () => ({}),
     showToast: message => seen.toasts.push(message), isoDate: () => "2026-04-01",
     // The wall and insight stores; the hosted edition's walls are tried in media-restore.test.mjs.
     wallStores: { wall: { cloudOn: () => false, add: wallAdd || (async () => "added") } }, MAX_PER_DAY: 3,
@@ -378,6 +378,32 @@ test("photos that do not fit are said in the question; without knowing that ther
   await opened(blind, bytes);
   await blind.restore.restorePendingImport();
   assert.deepEqual([blind.seen.alerts, blind.seen.questions, blind.seen.written], [["backup.mediaNoCheck"], [], null]);
+  const offline = page({ listEntries: async () => { throw new TypeError("Failed to fetch"); } });
+  offline.pageState.cloudMode = true;
+  await opened(offline, bytes);
+  await offline.restore.restorePendingImport();
+  assert.deepEqual([offline.seen.alerts, offline.seen.written], [["backup.mediaOffline"], null]);
+});
+
+test("a file picked or a dialog closed while the check runs ends the restore without a word", async t => {
+  quiet(t);
+  const bytes = handMade({ version: 2, photos: [DAY] }, Buffer.alloc(1));
+  const ways = {
+    "another file": app => opened(app, bytes),
+    "dialog closed by its button": app => app.backup.clearImportSelection(),
+    "dialog closed by Escape": (app, dialog) => { dialog.open = false; },
+  };
+  for (const [way, act] of Object.entries(ways)) for (const fails of [false, true]) {
+    const dialog = { open: true };
+    let answer;
+    const app = page({ dialog, listEntries: () => new Promise((resolve, reject) => { answer = fails ? () => reject(new Error("no")) : () => resolve([]); }) });
+    await opened(app, bytes);
+    const restoring = app.restore.restorePendingImport();
+    await act(app, dialog);
+    answer();
+    await restoring;
+    assert.deepEqual([app.seen.questions, app.seen.alerts, app.seen.written], [[], [], null], `${way}, check ${fails ? "failed" : "answered"}`);
+  }
 });
 
 test("picking a file in the Mac app reads its manifest, not its photos", t => withDir(async dir => {

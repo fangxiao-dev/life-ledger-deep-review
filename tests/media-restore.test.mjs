@@ -6,11 +6,13 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import * as coreBackup from "../core/backup.js";
+import { translate } from "../core/i18n.js";
+import { createCloudSyncRuntime } from "../core/sync.js";
 import { restoredRecords, undoneRecords, readUndoCopy } from "../core/restore.js";
 import { handlePhotoRequest, PhotoRequestError } from "../src/photos.js";
 import { handleWallRequest, WALL_TYPES } from "../src/wall.js";
 import { addImage, readImage } from "../ui/insight-media.js";
-import { CLOUD_TYPES, leftOut, mediaQuestion, restoreMedia } from "../ui/media-restore.js";
+import * as mediaRestore from "../ui/media-restore.js";
 import { pageState } from "../ui/page.js";
 import { create } from "../ui/photo-memories.js";
 import * as splashMedia from "../ui/splash-media.js";
@@ -22,11 +24,12 @@ await import("../core/media-backup.js");
 globalThis.document = { addEventListener() {}, getElementById: () => null };
 globalThis.LifeLedgerCore = {
   backup: coreBackup,
-  i18n: { translate: (lang, path, vars = {}) => (vars.n === undefined || vars.i ? path : `${path}:${vars.n}`) },
+  i18n: { translate: (lang, path, vars = {}) => (vars.n === undefined ? path : `${path}:${vars.i ? `${vars.i}/` : ""}${vars.n}`) },
 };
 let records, writes;
 globalThis.LifeLedgerData = { read: () => records, update: change => { writes += 1; change(records); } };
 
+const { CLOUD_TYPES, leftOut, mediaQuestion, restoreMedia } = mediaRestore;
 const disk = fakeIndexedDB();
 const uuid = n => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const JPEG = [0xff, 0xd8, 0xff], PNG = [0x89, 0x50, 0x4e, 0x47], MP4 = [0, 0, 0, 8, 0x66, 0x74, 0x79, 0x70];
@@ -158,7 +161,7 @@ test("the question cannot be worked out when the photos here cannot be read", as
 test("this device: a failure at any file stops the restore, and the next try completes without doubles", async () => {
   for (let at = 1; at <= EVERY.length; at++) {
     let calls = 0;
-    await assert.rejects(restore(EVERY, () => { if (++calls === at) disk.broken = new DOMException("full", "QuotaExceededError"); }), error => {
+    await assert.rejects(restore(EVERY, text => { if (text.startsWith("backup.mediaProgress") && ++calls === at) disk.broken = new DOMException("full", "QuotaExceededError"); }), error => {
       assert.equal(error.notice, at > 1 ? "backup.deviceFull\nbackup.mediaKept" : "backup.deviceFull", `at ${at}`);
       return true;
     });
@@ -179,6 +182,18 @@ test("too little space stops before the first file; what is stored already does 
   await restore(EVERY);
   quota = 1;
   assert.equal((await restore(EVERY)).stored, 6);
+});
+
+test("this device: restoring photos of many days makes no object URL until a photo is shown", async t => {
+  const made = t.mock.method(URL, "createObjectURL");
+  await pageState.photoMemories.load("2026-08-01"); // the day that is open
+  await restore(Array.from({ length: 20 }, (_, i) => dayPhoto(i + 1, `2026-08-${String(i + 2).padStart(2, "0")}`)));
+  assert.equal(made.mock.callCount(), 0);
+  const [row] = await pageState.photoMemories.listRange("2026-08-02", "2026-08-02");
+  assert.equal(made.mock.callCount(), 0);
+  assert.match(row.url, /^blob:/);
+  assert.equal(row.url, row.url);
+  assert.equal(made.mock.callCount(), 1);
 });
 
 test("a damaged entry stops before the first write", async () => {
@@ -250,8 +265,76 @@ test("hosted: a photo of this device that cannot be uploaded stops the restore",
   await wallStores.wall.add({ id: uuid(1), name: "mine", type: "image/jpeg", blob: new Blob([bytes(JPEG, 1)]), created: 5, x: 1, y: 2 });
   edition(true);
   refuse = (n, method, url) => url.endsWith(uuid(1)) && new TypeError("offline");
-  await assert.rejects(restore([wallItem(11)]), { notice: "backup.mediaOffline" });
-  assert.equal(bucket.size, 0);
+  await assert.rejects(restore([wallItem(11)]), { notice: "backup.mediaOffline\nbackup.mediaKept" });
+  assert.equal(serverFile(uuid(1)), undefined);
+});
+
+const mine = (n, seed = n) => wallStores.wall.add({ id: uuid(n), name: `mine${n}.jpg`, type: "image/jpeg", blob: new Blob([bytes(JPEG, seed)]), created: n, x: 1, y: 2 });
+
+test("hosted: this device's photos stay here when nothing of the file reaches their wall", async () => {
+  await mine(1);
+  edition(true);
+  records = { wallMedia: {} };
+  const done = await restore([wallItem(11, "wall", { contentType: "image/avif" })]);
+  assert.deepEqual([done.rows, done.left.type, bucket.size], [{}, 1, 0]);
+});
+
+test("hosted: a photo of this device whose id holds another picture in the cloud stops the restore and is not listed", async () => {
+  await mine(1);
+  edition(true);
+  records = { wallMedia: {} };
+  await wallStores.wall.add({ id: uuid(1), type: "image/jpeg", blob: new Blob([bytes(JPEG, 99)]) });
+  await assert.rejects(restore([wallItem(11)]), { notice: "backup.mediaWallConflict\nbackup.mediaKept" });
+  assert.deepEqual(serverFile(uuid(1)), bytes(JPEG, 99));
+});
+
+test("hosted: other bytes in the file under the id of a photo waiting here do not take its place in the cloud", async () => {
+  await mine(1);
+  edition(true);
+  records = { wallMedia: {} };
+  const done = await restore([wallItem(1, "wall", { content: bytes(JPEG, 50) }), wallItem(11)]);
+  assert.deepEqual([done.rows.wall.map(row => row.name), done.left.different], [["mine1.jpg", "w11.jpg"], 1]);
+  assert.deepEqual(serverFile(uuid(1)), bytes(JPEG, 1));
+});
+
+test("hosted: the question says how many of this device's photos go up too", async () => {
+  await mine(1);
+  await mine(2);
+  await wallStores.wall.store.put({ id: uuid(3), name: "lost", type: "image/jpeg", created: 3 });
+  edition(true);
+  records = { wallMedia: {} };
+  assert.equal(await mediaQuestion(await bundle([wallItem(11)])), "backup.mediaAlsoUpload:2");
+  assert.equal(await mediaQuestion(await bundle([wallItem(11, "wall", { contentType: "image/avif" })])), "backup.mediaTypeAsk:1");
+  records = { wallMedia: { wall: [] } };
+  assert.equal(await mediaQuestion(await bundle([wallItem(11)])), "");
+  assert.equal(bucket.size, 0, "asking uploads nothing");
+});
+
+test("hosted: why the question could not be worked out: no connection, signed out, or only that", async () => {
+  edition(true);
+  const file = await bundle([dayPhoto(1)]);
+  const redirected = () => { const response = Response.json({}); Object.defineProperty(response, "redirected", { value: true }); return response; };
+  for (const [answer, reason] of [
+    [() => new TypeError("offline"), "mediaOffline"],
+    [redirected, "mediaSignedOut"],
+    [() => new Response("<html>sign in</html>", { headers: { "content-type": "text/html; charset=utf-8" } }), "mediaSignedOut"],
+    [() => Response.json({ error: "login required" }, { status: 401 }), "mediaSignedOut"],
+    [() => Response.json({ error: "down" }, { status: 503 }), "mediaNoCheck"],
+  ]) {
+    refuse = answer;
+    const error = await mediaQuestion(file).then(() => assert.fail("the question was answered"), error => error);
+    assert.equal(mediaRestore.uncheckedText(error), `backup.${reason}`);
+  }
+});
+
+test("hosted: a new account, whose first pull found nothing, restores walls without a reload", async t => {
+  edition(true);
+  globalThis.LifeLedgerCloudPulled = false; // only a pull that brought records sets it
+  const runtime = createCloudSyncRuntime({ getCloudMode: () => true, getAuthExpired: () => false });
+  await runtime.pullLifecycle({ performGet: async () => "missing", performMissingInit: async () => true });
+  globalThis.LifeLedgerCore.cloud = { syncReady: () => runtime.state.syncReady };
+  t.after(() => { delete globalThis.LifeLedgerCore.cloud; });
+  assert.equal((await restore([wallItem(11)])).rows.wall.length, 1);
 });
 
 test("hosted: a wall that cannot be read yet stops before anything is written", async () => {
@@ -310,6 +393,33 @@ test("hosted: the connection lost at any request leaves the records and the list
   assert.deepEqual(done.rows.wall.map(row => row.id), [uuid(1), uuid(11)]);
   assert.equal(bucket.size, 5, "each file once");
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM photo_attachments").get().n, 1);
+});
+
+test("the progress says when the file is checked, counts its items, and then this device's own wall photos", async () => {
+  const said = [], say = text => said.push(text);
+  await restore([wallItem(11), splash("img-1")], say);
+  assert.deepEqual(said, ["backup.mediaChecking", "backup.mediaProgress:1/2", "backup.mediaProgress:2/2"]);
+  await mine(1);
+  await mine(2);
+  edition(true);
+  records = { wallMedia: {} };
+  said.length = 0;
+  await restore([wallItem(12)], say);
+  assert.deepEqual(said, ["backup.mediaChecking", "backup.mediaProgress:1/1", "backup.mediaOwnProgress:1/3", "backup.mediaOwnProgress:2/3", "backup.mediaOwnProgress:3/3"]);
+});
+
+test("several reasons at once are listed after a sentence that promises nothing, in all three languages", t => {
+  const stub = globalThis.LifeLedgerCore.i18n;
+  globalThis.LifeLedgerCore.i18n = { translate };
+  t.after(() => { globalThis.LifeLedgerCore.i18n = stub; pageState.currentLang = undefined; });
+  const said = (lang, left) => { pageState.currentLang = lang; return leftOut({ day: 0, type: 0, different: 0, ...left }).split("\n"); };
+  assert.deepEqual(said("zh", { day: 1, type: 2, different: 3 }), ["备份已恢复", "有 1 张照片没有恢复：那一天已经有 3 张照片。",
+    "有 3 项没有恢复：这里已经有同一编号但内容不同的文件，保留了原来的。", "有 2 项没有恢复：这里存不了它的格式。"]);
+  assert.deepEqual(said("en", { day: 1, type: 2 }), ["Backup restored", "1 photo(s) were not restored: that day already has three photos.",
+    "2 item(s) were not restored: their format cannot be stored here."]);
+  assert.deepEqual(said("de", { day: 1, different: 3 }), ["Sicherung wiederhergestellt", "1 Foto(s) nicht wiederhergestellt: Der Tag hat bereits drei Fotos.",
+    "3 Element(e) nicht wiederhergestellt: Hier liegt bereits eine andere Datei mit derselben Kennung; sie bleibt."]);
+  assert.deepEqual(said("en", { day: 2 }), ["Everything else was restored; 2 photo(s) were left out because that day already has three photos."]);
 });
 
 // ---- The one write of the records.
