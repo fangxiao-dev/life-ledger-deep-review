@@ -4902,7 +4902,8 @@ var LifeLedgerCore = (() => {
     snapshot: () => snapshot,
     stamp: () => stamp,
     timeOf: () => timeOf,
-    timesWithin: () => timesWithin
+    timesWithin: () => timesWithin,
+    wellFormedTimes: () => wellFormedTimes
   });
 
   // core/parts.js
@@ -5156,6 +5157,18 @@ var LifeLedgerCore = (() => {
       after.parts.set("times", timesText(times));
     }
     return after;
+  }
+  function wellFormedTimes(times) {
+    const copy = (box, depth, limit) => {
+      const out = {};
+      for (const key of keysOf(box)) {
+        const value = box[key], names = limit ?? (key === "logs" || key === "done" ? 4 : 3);
+        const kept = !isObject(value) ? minuteOf(value) ? value : void 0 : depth + 1 < names ? copy(value, depth + 1, names) : void 0;
+        if (kept !== void 0) put(out, key, kept);
+      }
+      return Object.keys(out).length ? out : void 0;
+    };
+    return copy(times, 0);
   }
   function contentOf(state2) {
     const split = /* @__PURE__ */ new Map();
@@ -9564,6 +9577,7 @@ var LifeLedgerCore = (() => {
     if (payload.focusSettings !== void 0 && !isRecord(payload.focusSettings)) throw new Error("invalid-focusSettings");
     const scope = modern ? raw.scope : payload.exportMeta === void 0 ? "all" : payload.exportMeta?.scope;
     if (!["all", "month", "week", "day"].includes(scope) || modern && payload.exportMeta?.scope !== void 0 && payload.exportMeta.scope !== scope) throw new Error("invalid-backup-scope");
+    const times = wellFormedTimes(payload.times);
     return {
       modern,
       scope,
@@ -9587,8 +9601,7 @@ var LifeLedgerCore = (() => {
         ...isRecord(payload.quoteSettings) ? { quoteSettings: cloneData(payload.quoteSettings) } : {},
         ...isRecord(payload.ledger) ? { ledger: cloneData(payload.ledger) } : {},
         ...isRecord(payload.insights) && isRecord(payload.insights.weeks) && isRecord(payload.insights.marks) ? { insights: cleanedInsights(payload.insights) } : {},
-        // Anything else in it reads as an unknown time (core/times.js), so it is not checked and never refuses the file.
-        ...isRecord(payload.times) ? { times: cloneData(payload.times) } : {},
+        ...times ? { times } : {},
         ...isRecord(payload.health) && (isRecord(payload.health.sleep) || isRecord(payload.health.steps) || isRecord(payload.health.vitals)) ? { health: cloneData(payload.health) } : {}
       }
     };
