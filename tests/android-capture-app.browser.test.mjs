@@ -130,6 +130,8 @@ test("R10: the draft survives Back and a reload, is cleared by saving, and never
 test("R11: a failed write keeps the panel and the draft and takes the entry back; retrying books it once", { skip }, app(async page => {
   await plus(page);
   await page.keyboard.type("9");
+  // The form stores the default categories in the background: the failure is for the entry, not for that write.
+  await page.waitForFunction(() => window.LifeLedgerData.read().ledger?.categories?.length);
   await page.evaluate(() => window.LifeLedgerStateStore.flush());
   await page.evaluate(() => { window.__fail = 1; });
   await save(page);

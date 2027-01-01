@@ -26,7 +26,7 @@ export function MoodEntry({ lang = "zh", value, onChange, onPhoto, onSubmit, tod
   const shared = moneyText[lang] || moneyText.en; // what both sections say about their drafts
   const set = patch => onChange({ ...value, ...patch });
   const isToday = value.date === today;
-  const day = new Intl.DateTimeFormat(t.locale, { month: "short", day: "numeric", timeZone: "UTC" }).format(new Date(`${value.date}T00:00:00Z`));
+  const day = new Intl.DateTimeFormat(t.locale, { year: value.date.slice(0, 4) === today.slice(0, 4) ? undefined : "numeric", month: "short", day: "numeric", timeZone: "UTC" }).format(new Date(`${value.date}T00:00:00Z`));
   const dayLabel = isToday ? `${t.today} ${day}` : day;
   const off = Boolean(saving) || reading || Boolean(unread);
   const conflictBody = !conflict ? "" : !("reason" in conflict) ? t.conflictBody(conflict.note)

@@ -176,6 +176,8 @@ export async function panel(ledger, input, { keep = false } = {}) {
   await Promise.race([sheet.waitFor({ state: "detached" }), shown.waitFor()]);
   const error = (await shown.count()) ? await shown.textContent() : "";
   if (error) {
+    // The save key was off while saving and lost the focus; the sheet takes it back within a few frames.
+    await page.waitForFunction(() => document.querySelector(".ll-money-sheet").contains(document.activeElement));
     await page.keyboard.press("Escape");
     await sheet.waitFor({ state: "detached" });
   }
