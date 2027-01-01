@@ -1,13 +1,13 @@
 // The bottom sheet and the confirm dialog: drag, focus, staying in place, scrolling, and icon contrast.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { browser, drag, open, openSheet, settle, sheetOf, skip, url } from "./preview/harness.mjs";
+import { browser, drag, open, openSheet, settle, sheetOf, skip, url, hasFocus } from "./preview/harness.mjs";
 import { text } from "./preview/text.js";
 
 test("the sheet drags closed, springs back, keeps focus inside and returns it", { skip }, async () => {
   const { page, problems } = await open({ hasTouch: true });
   const trigger = page.getByRole("button", { name: text.zh.openSheet });
-  const returned = () => trigger.evaluate(node => node === document.activeElement);
+  const returned = () => hasFocus(trigger);
   const gone = () => sheetOf(page).waitFor({ state: "detached" });
   await openSheet(page);
   for (let i = 0; i < 40; i += 1) {

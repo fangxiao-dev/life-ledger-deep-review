@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFile, readdir } from "node:fs/promises";
 import test from "node:test";
-import { open, openSheet, root, server, settle, sheetOf, skip } from "./preview/harness.mjs";
+import { open, openSheet, root, server, settle, sheetOf, skip, hasFocus } from "./preview/harness.mjs";
 import { buildUI } from "../scripts/build-ui.mjs";
 import { text } from "./preview/text.js";
 
@@ -30,7 +30,7 @@ for (const lang of ["zh", "en", "de"]) {
     assert.equal(await page.locator(".kit-handle").getAttribute("aria-label"), t.close);
     await page.keyboard.press("Escape");
     await sheetOf(page).waitFor({ state: "detached" });
-    assert.ok(await page.getByRole("button", { name: t.openSheet }).evaluate(node => node === document.activeElement), "focus returns");
+    assert.ok(await hasFocus(page.getByRole("button", { name: t.openSheet })), "focus returns");
 
     const trigger = page.getByRole("button", { name: t.openConfirm });
     const dialog = page.getByRole("alertdialog");
@@ -39,11 +39,11 @@ for (const lang of ["zh", "en", "de"]) {
       await trigger.click();
       await dialog.waitFor();
       await check("dialog");
-      assert.ok(await page.locator("[data-kit=cancel]").evaluate(node => node === document.activeElement), "cancel is focused");
+      assert.ok(await hasFocus(page.locator("[data-kit=cancel]")), "cancel is focused");
       await dismiss();
       await dialog.waitFor({ state: "detached" });
       assert.equal(await presses.textContent(), `${t.presses} 0`, "nothing confirmed");
-      assert.ok(await trigger.evaluate(node => node === document.activeElement), "focus returns");
+      assert.ok(await hasFocus(trigger), "focus returns");
     }
     await trigger.click();
     await page.locator("[data-kit=ok]").click();
