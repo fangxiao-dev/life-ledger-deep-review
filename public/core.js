@@ -4825,7 +4825,7 @@ var LifeLedgerCore = (() => {
   var KEEP_ON_CLEAR = /* @__PURE__ */ new Set(["life-ledger-device-profile", "life-ledger-store-v1", THEME_KEY, "life-ledger-font", LANGUAGE_KEY, LANGUAGE_PREFERENCE_KEY, SIDEBAR_KEY, LOCAL_EDITION_KEY, LOCAL_BACKUP_KEY]);
   var FOCUS_ACTIVE_KEY = "life-ledger-focus-active" + workspaceSuffix;
   var BACKUP_FORMAT = "life-ledger-backup";
-  var BACKUP_SCHEMA_VERSION = 4;
+  var BACKUP_SCHEMA_VERSION = 5;
   var MAX_IMPORT_BYTES = 50 * 1024 * 1024;
   var CLOUD_API = "./api/state";
   var CLOUD_PARTS = ["ledger", "insights"];
@@ -4901,7 +4901,9 @@ var LifeLedgerCore = (() => {
     keepTimes: () => keepTimes,
     snapshot: () => snapshot,
     stamp: () => stamp,
-    timeOf: () => timeOf
+    timeOf: () => timeOf,
+    timesWithin: () => timesWithin,
+    wellFormedTimes: () => wellFormedTimes
   });
 
   // core/parts.js
@@ -5156,6 +5158,18 @@ var LifeLedgerCore = (() => {
     }
     return after;
   }
+  function wellFormedTimes(times) {
+    const copy = (box, depth, limit) => {
+      const out = {};
+      for (const key of keysOf(box)) {
+        const value = box[key], names = limit ?? (key === "logs" || key === "done" ? 4 : 3);
+        const kept = !isObject(value) ? minuteOf(value) ? value : void 0 : depth + 1 < names ? copy(value, depth + 1, names) : void 0;
+        if (kept !== void 0) put(out, key, kept);
+      }
+      return Object.keys(out).length ? out : void 0;
+    };
+    return copy(times, 0);
+  }
   function contentOf(state2) {
     const split = /* @__PURE__ */ new Map();
     return ([part, ...path]) => {
@@ -5194,6 +5208,24 @@ var LifeLedgerCore = (() => {
       return latest;
     };
     return pick2(sources.map((source) => source?.times), []);
+  }
+  function timesWithin(file, times, inRange) {
+    const content = contentOf(file), habits = new Set(file.habits.map((habit) => habit.id));
+    const pick2 = (value, path) => {
+      if (isObject(value)) {
+        const out = {};
+        for (const key of Object.keys(value)) {
+          const kept = pick2(value[key], [...path, key]);
+          if (kept !== void 0) put(out, key, kept);
+        }
+        return Object.keys(out).length ? out : void 0;
+      }
+      const now = content(path), tick = isTick(path);
+      if (!fits(value, now, tick)) return void 0;
+      if (tick) return now || habits.has(path[1]) && inRange(path[2] + path[3]) ? value : void 0;
+      return now === void 0 || path[0] === "ledger" && path[1] === "settings" ? void 0 : value;
+    };
+    return pick2(times, []);
   }
   function keepTimes(records, sources) {
     try {
@@ -5966,8 +5998,7 @@ var LifeLedgerCore = (() => {
       exportedAt: (/* @__PURE__ */ new Date()).toISOString(),
       scope: "all",
       range: { scope: "all", start: "", end: "" },
-      // Without the times for now: they come with the backup version that reads them.
-      data: cloneDataFn(withoutTimes(currentState)),
+      data: cloneDataFn(currentState),
       ...preferences ? { preferences } : {}
     };
   }
@@ -7282,6 +7313,8 @@ var LifeLedgerCore = (() => {
         undo: "\u64A4\u9500\u4E0A\u4E00\u6B21\u6062\u590D",
         safety: "\u6062\u590D\u524D\u4F1A\u5728\u672C\u673A\u4FDD\u7559\u4E00\u4EFD\u5B89\u5168\u526F\u672C\u3002\u5B8C\u6574\u5907\u4EFD\u5C06\u66FF\u6362\u5F53\u524D\u8BB0\u5F55\uFF0C\u90E8\u5206\u5907\u4EFD\u5C06\u5408\u5E76\u5230\u73B0\u6709\u8BB0\u5F55\u3002",
         invalid: "\u65E0\u6CD5\u8BFB\u53D6\u8FD9\u4E2A\u5907\u4EFD\u3002\u8BF7\u9009\u62E9 Life Ledger \u5BFC\u51FA\u7684 JSON \u6587\u4EF6\u3002",
+        newerVersion: "\u8FD9\u4E2A\u6587\u4EF6\u6765\u81EA\u66F4\u65B0\u7248\u672C\u7684 Life Ledger\u3002\u8BF7\u5148\u66F4\u65B0\u8FD9\u91CC\u7684\u5E94\u7528\u3002\u6CA1\u6709\u505A\u4EFB\u4F55\u6539\u52A8\u3002",
+        olderVersions: "\u65E7\u7248 Life Ledger \u6253\u4E0D\u5F00\u8FD9\u4E2A\u6587\u4EF6\uFF0C\u8BF7\u5148\u66F4\u65B0\u53E6\u4E00\u53F0\u8BBE\u5907\u4E0A\u7684\u5E94\u7528\u3002",
         tooLarge: "\u5907\u4EFD\u6587\u4EF6\u8FC7\u5927\uFF0C\u65E0\u6CD5\u5B89\u5168\u5BFC\u5165\u3002",
         confirmFull: "\u8FD9\u4F1A\u7528\u5907\u4EFD\u66FF\u6362\u5F53\u524D\u8BB0\u5F55\u3002\u662F\u5426\u7EE7\u7EED\uFF1F",
         confirmPartial: "\u8FD9\u4F1A\u628A\u5907\u4EFD\u5185\u5BB9\u5408\u5E76\u5230\u5F53\u524D\u8BB0\u5F55\u3002\u662F\u5426\u7EE7\u7EED\uFF1F",
@@ -8088,6 +8121,8 @@ var LifeLedgerCore = (() => {
         undo: "Undo last restore",
         safety: "A safety copy stays on this device before restoration. Complete backups replace current records; partial backups merge with them.",
         invalid: "This backup could not be read. Choose a JSON file exported by Life Ledger.",
+        newerVersion: "This file was made by a newer version of Life Ledger. Update the app here first. Nothing was changed.",
+        olderVersions: "Older versions of Life Ledger cannot open this file. Update the app on the other device first.",
         tooLarge: "This backup is too large to import safely.",
         confirmFull: "This will replace the records currently on this device. Continue?",
         confirmPartial: "This will merge the backup into the records on this device. Continue?",
@@ -8894,6 +8929,8 @@ var LifeLedgerCore = (() => {
         undo: "Letzte Wiederherstellung r\xFCckg\xE4ngig",
         safety: "Vorher bleibt eine Sicherheitskopie auf diesem Ger\xE4t. Vollst\xE4ndige Sicherungen ersetzen bestehende Eintr\xE4ge; Teilsicherungen werden zusammengef\xFChrt.",
         invalid: "Diese Sicherung konnte nicht gelesen werden. W\xE4hle eine von Life Ledger exportierte JSON-Datei.",
+        newerVersion: "Diese Datei stammt aus einer neueren Version von Life Ledger. Aktualisiere zuerst die App hier. Es wurde nichts ge\xE4ndert.",
+        olderVersions: "\xC4ltere Versionen von Life Ledger k\xF6nnen diese Datei nicht \xF6ffnen. Aktualisiere zuerst die App auf dem anderen Ger\xE4t.",
         tooLarge: "Diese Sicherung ist zu gro\xDF f\xFCr einen sicheren Import.",
         confirmFull: "Die aktuellen Eintr\xE4ge auf diesem Ger\xE4t werden ersetzt. Fortfahren?",
         confirmPartial: "Die Sicherung wird mit den Eintr\xE4gen auf diesem Ger\xE4t zusammengef\xFChrt. Fortfahren?",
@@ -9491,6 +9528,8 @@ var LifeLedgerCore = (() => {
       if (range.scope !== "all") throw new Error("ledger-unavailable");
       result.ledger = cloneData(state2.ledger);
     }
+    const times = range.scope === "all" ? state2.times : timesWithin(result, state2.times, (date) => withinRange(date, range));
+    if (isRecord(times) && Object.keys(times).length) result.times = cloneData(times);
     return result;
   }
   function createBackup(scope, options = {}) {
@@ -9538,6 +9577,7 @@ var LifeLedgerCore = (() => {
     if (payload.focusSettings !== void 0 && !isRecord(payload.focusSettings)) throw new Error("invalid-focusSettings");
     const scope = modern ? raw.scope : payload.exportMeta === void 0 ? "all" : payload.exportMeta?.scope;
     if (!["all", "month", "week", "day"].includes(scope) || modern && payload.exportMeta?.scope !== void 0 && payload.exportMeta.scope !== scope) throw new Error("invalid-backup-scope");
+    const times = wellFormedTimes(payload.times);
     return {
       modern,
       scope,
@@ -9561,6 +9601,7 @@ var LifeLedgerCore = (() => {
         ...isRecord(payload.quoteSettings) ? { quoteSettings: cloneData(payload.quoteSettings) } : {},
         ...isRecord(payload.ledger) ? { ledger: cloneData(payload.ledger) } : {},
         ...isRecord(payload.insights) && isRecord(payload.insights.weeks) && isRecord(payload.insights.marks) ? { insights: cleanedInsights(payload.insights) } : {},
+        ...times ? { times } : {},
         ...isRecord(payload.health) && (isRecord(payload.health.sleep) || isRecord(payload.health.steps) || isRecord(payload.health.vitals)) ? { health: cloneData(payload.health) } : {}
       }
     };
@@ -9921,6 +9962,7 @@ ${b}`;
       if (current.times?.[part] === void 0) delete times[part];
       else times[part] = current.times[part];
     }
+    delete next.times;
     if (Object.keys(times).length) next.times = times;
     return { records: next, archive: kept, settings };
   }

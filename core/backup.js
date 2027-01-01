@@ -7,7 +7,7 @@ import { validPlanning } from "./planning.js";
 import { merge as mergeInsights, safeUrl } from "./insights.js";
 import { canonicalJson } from "./parts.js";
 import { writtenReview } from "./reviews.js";
-import { keepTimes } from "./times.js";
+import { keepTimes, timesWithin, wellFormedTimes } from "./times.js";
 
 const pad = value => String(value).padStart(2, "0");
 const dayKey = date => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
@@ -93,6 +93,9 @@ export function scopedState(state, range, lang) {
     if (range.scope !== "all") throw new Error("ledger-unavailable");
     result.ledger = cloneData(state.ledger);
   }
+  // A partial file may be given to someone else: its times name only what is in it.
+  const times = range.scope === "all" ? state.times : timesWithin(result, state.times, date => withinRange(date, range));
+  if (isRecord(times) && Object.keys(times).length) result.times = cloneData(times);
   return result;
 }
 
@@ -150,6 +153,7 @@ export function importedPayload(raw) {
   const scope = modern ? raw.scope : payload.exportMeta === undefined ? "all" : payload.exportMeta?.scope;
   if (!["all", "month", "week", "day"].includes(scope) ||
       (modern && payload.exportMeta?.scope !== undefined && payload.exportMeta.scope !== scope)) throw new Error("invalid-backup-scope");
+  const times = wellFormedTimes(payload.times);
   return {
     modern,
     scope,
@@ -173,6 +177,7 @@ export function importedPayload(raw) {
       ...(isRecord(payload.quoteSettings) ? { quoteSettings: cloneData(payload.quoteSettings) } : {}),
       ...(isRecord(payload.ledger) ? { ledger: cloneData(payload.ledger) } : {}),
       ...(isRecord(payload.insights) && isRecord(payload.insights.weeks) && isRecord(payload.insights.marks) ? { insights: cleanedInsights(payload.insights) } : {}),
+      ...(times ? { times } : {}),
       ...(isRecord(payload.health) && (isRecord(payload.health.sleep) || isRecord(payload.health.steps) || isRecord(payload.health.vitals)) ? { health: cloneData(payload.health) } : {}),
     },
   };

@@ -298,12 +298,9 @@ const timed = () => written(written({ habits: [], logs: {}, meta: {} }, 100, s =
   s.ledger = { accounts: [{ id: "a", name: "Cash" }], transactions: [] };
   s.wallMedia = { wall2: [{ id: "one", x: 1 }] };
 }), 110, s => { s.habits = [habit("walk")]; });
-// A file whose records say when they were written. Backup files carry no times yet, so they are put on the picked data.
-const timedFile = (data, minute, more) => {
-  const raw = file(null, { data, ...more }), picked = importedPayload(raw);
-  picked.data.times = written({ habits: [], logs: {} }, minute, s => Object.assign(s, plain(data))).times;
-  return [raw, { picked }];
-};
+// A file whose records say when they were written.
+const timedFile = (data, minute, more) =>
+  [file(null, { schemaVersion: 5, data: { ...data, times: written({ habits: [], logs: {} }, minute, s => Object.assign(s, plain(data))).times }, ...more })];
 
 test("a complete restore keeps the times that fit, and its undo returns every time as it was", () => {
   const here = timed(), d = device(here);
@@ -327,14 +324,14 @@ test("a deleted habit that a file brings back has no time from before", () => {
 
 test("restoring a day: a joined note is unknown, the others keep theirs, and twice is the same as once", () => {
   const d = device(timed());
-  const [raw, more] = timedFile({ habits: [], logs: { [D]: day("other"), "2026-09-03": day("new") } }, 200, { scope: "day" });
-  d.restore(raw, more);
+  const [raw] = timedFile({ habits: [], logs: { [D]: day("other"), "2026-09-03": day("new") } }, 200, { scope: "day" });
+  d.restore(raw);
   assert.equal(d.records.logs[D].note, "same\n\nother");
   assert.deepEqual([NOTE, TICK, ["logs", "2026-09", "-02", "note"], ["logs", "2026-09", "-03", "note"], RUN].map(path => timeOf(d.records, path)),
     [undefined, 100, 100, 200, 110]);
   const once = plain(d.records);
   d.undo = undefined;
-  d.restore(raw, more);
+  d.restore(raw);
   assert.deepEqual(d.records, once);
 });
 
@@ -383,7 +380,7 @@ test("undo copies of earlier versions still work, and their times are unknown", 
   }
   const conflict = { version: 1, detectedAt: 5, provider: "cloudflare", baseRevision: 1, remoteRevision: 2,
     backup: { format: "life-ledger-backup", schemaVersion: 4, scope: "all", data: JSON.parse(state) } };
-  const { backup } = decodeSyncConflictRecord(conflict, { backupFormat: "life-ledger-backup", backupSchemaVersion: 4 });
+  const { backup } = decodeSyncConflictRecord(conflict, { backupFormat: "life-ledger-backup", backupSchemaVersion: 5 });
   const d = device(timed());
   d.restore(backup);
   assert.deepEqual([d.records.logs, timeOf(d.records, NOTE)], [JSON.parse(state).logs, undefined]);

@@ -111,6 +111,7 @@ export function undoneRecords({ copy, archive = [], current, storage, suffix = "
     if (current.times?.[part] === undefined) delete times[part];
     else times[part] = current.times[part];
   }
+  delete next.times; // the copy's records brought them unfiltered
   if (Object.keys(times).length) next.times = times;
   return { records: next, archive: kept, settings };
 }
