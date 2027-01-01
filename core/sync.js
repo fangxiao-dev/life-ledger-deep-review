@@ -1,6 +1,8 @@
 // Sync engine: push/pull gate, three-way merge, revision tracking and conflict records. Pure logic with no
 // DOM access; the store (core/store.js) and the cloud transport (core/cloud.js) drive it.
 import { backupPrefIsRecord, decodeBackupPreferences } from "./preferences.js";
+import { canonicalJson } from "./parts.js";
+import { follow } from "./times.js";
 
 /* life-ledger-cloud-sync-gate-start */
 export function createCloudSyncRuntime(deps) {
@@ -146,6 +148,18 @@ export function createCloudSyncRuntime(deps) {
   };
 }
 /* life-ledger-cloud-sync-gate-end */
+// Each record's last change (core/times.js) takes no part in deciding which content stays: records are merged
+// without the times, and each record then takes the time that fits what stayed.
+export function withoutTimes(records) {
+  if (records?.times === undefined) return records;
+  const { times, ...rest } = records;
+  return rest;
+}
+// `records` itself when its times already say so: a caller can tell that nothing is to be written or uploaded.
+export function withTimes(records, sources) {
+  const times = follow(records, sources);
+  return canonicalJson(times) === canonicalJson(records.times) ? records : { ...records, times };
+}
 /* life-ledger-cloud-revision-start */
 export const SYNC_CONFLICT_STORAGE_KEY = "life-ledger-sync-conflict-v1";
 export const SYNC_CONFLICT_RECORD_VERSION = 1;
@@ -282,6 +296,11 @@ export function mergeSyncValue(base, local, remote, localNewer) {
 export function mergeCloudStates(base, local, remote) {
   if (!syncIsObject(local)) return remote;
   if (!syncIsObject(remote)) return local;
+  const here = withoutTimes(local), there = withoutTimes(remote);
+  const merged = mergeRecords(withoutTimes(base), here, there);
+  return withTimes(merged === here ? local : merged === there ? remote : merged, [local, remote]);
+}
+function mergeRecords(base, local, remote) {
   const [l, r] = [JSON.stringify(local), JSON.stringify(remote)];
   if (l === r) return local;
   const localAt = Number(local.meta?.updatedAt) || 0;
@@ -312,7 +331,8 @@ export function createConflictRecoveryPortableBackup(currentState, storage, {
     exportedAt: new Date().toISOString(),
     scope: "all",
     range: { scope: "all", start: "", end: "" },
-    data: cloneDataFn(currentState),
+    // Without the times for now: they come with the backup version that reads them.
+    data: cloneDataFn(withoutTimes(currentState)),
     ...(preferences ? { preferences } : {}),
   };
 }

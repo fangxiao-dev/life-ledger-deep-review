@@ -4,6 +4,7 @@ All notable changes are documented here.
 
 ## [Unreleased]
 
+- Records: the app now remembers the minute each entry was last changed, such as a day's note, a single check-in or a habit. Nothing looks or syncs differently, and backup files do not carry these times yet.
 - Today: a word an input method had not finished when the day changed is no longer saved after switching back to that day (#132).
 - Voice dialog (hosted edition): a recording that could not be added to the journal stays, with a note saying so, also when the dialog was closed before the failure (only the latest, until the app is closed). A save that is still running no longer closes or replaces a second recording, and one that is written on this device but not uploaded is reported as saved and waiting to sync.
 - Dictation in the browser: "Stop" now also works after going to a future day, where it did nothing; dictation ends by itself when its stop button cannot be pressed (another page, a collapsed card, something open on top); a refused microphone no longer leaves the button on "listening" (Safari); a start that fails can be tried again; and words that arrive after Stop are saved to the day the dictation began in, also in the larger window.

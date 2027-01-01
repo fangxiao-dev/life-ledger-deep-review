@@ -10,7 +10,7 @@ import { encodeBackupPreferences } from "./preferences.js";
 import { createPartCodec } from "./parts.js";
 import {
   createCloudSyncRuntime, createCloudRevisionTracker, mergeCloudStates, mergeSyncObject, mergeRemoteCloudPayload,
-  shouldBackfillCloudLedger, planCloudStateConflict, commitCloudConflictPlan, resolvePendingConflictOnRemoteGet,
+  shouldBackfillCloudLedger, planCloudStateConflict, withoutTimes, withTimes, commitCloudConflictPlan, resolvePendingConflictOnRemoteGet,
   readSyncConflictRecord, writeSyncConflictRecord, syncConflictRecordPendingRemote, activateSyncConflictStorageBlock,
   cloudSyncStorageBlockPaused, cloudStateRevision,
 } from "./sync.js";
@@ -256,9 +256,9 @@ export async function push(options = {}) {
         const adoptedPlan = commit.plan;
         // Changes made after this conflict was planned are newer than the plan, even with clock skew.
         const latest = getState();
-        const adopted = mergeSyncObject(losingState, latest, adoptedPlan.adoptedState, "always");
-        adopted.meta = { ...adopted.meta, updatedAt: Math.max(Number(latest.meta?.updatedAt) || 0, Number(adoptedPlan.adoptedState.meta?.updatedAt) || 0) };
-        replaceState(adopted);
+        const records = mergeSyncObject(withoutTimes(losingState), withoutTimes(latest), withoutTimes(adoptedPlan.adoptedState), "always");
+        records.meta = { ...records.meta, updatedAt: Math.max(Number(latest.meta?.updatedAt) || 0, Number(adoptedPlan.adoptedState.meta?.updatedAt) || 0) };
+        replaceState(withTimes(records, [latest, adoptedPlan.adoptedState]));
         writeLocal();
         const persistenceError = await stateStorage.flush?.();
         if (persistenceError) throw persistenceError;
