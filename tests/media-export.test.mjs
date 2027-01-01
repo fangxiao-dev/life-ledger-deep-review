@@ -55,7 +55,7 @@ const folder = {
 };
 const fileSystem = {
   getDirectory: async () => ({ getDirectoryHandle: async (_, { create }) => { if (!made && !create) throw gone(); made = true; return folder; } }),
-  estimate: async () => ({ quota: faults.quota ?? 1e12, usage: 0 }),
+  estimate: async () => faults.estimate ?? { quota: faults.quota ?? 1e12, usage: 0 },
 };
 const lockManager = {
   async request(name, options, callback) {
@@ -303,6 +303,23 @@ for (const [name, arrange] of Object.entries(NO_TEMP)) test(`built in memory: ${
   await exportAll(backup("all", INSIGHTS));
   assert.deepEqual(listed((await opened()).rows), EXPECTED);
   assert.deepEqual([asked, temporary()], [[], []]);
+});
+
+// WebKit after a file in the private file system: far more used than the quota, and no usageDetails.
+test("a usage without usageDetails is not believed: only more than the quota has no room", async () => {
+  for (const [estimate, bytes, room] of [
+    [{ quota: 1000, usage: 31000 }, 120, true],
+    [{ quota: 1000, usage: 31000, usageDetails: {} }, 120, false],
+    [{ quota: 1000, usage: 900, usageDetails: {} }, 120, false],
+    [{ quota: 100, usage: 0 }, 120, false],
+    [{ quota: 100, usage: 0, usageDetails: {} }, 120, false],
+    [{ quota: 1000, usage: 880, usageDetails: {} }, 120, true],
+  ]) {
+    faults.estimate = estimate;
+    const temp = await openTemp(bytes);
+    assert.equal(Boolean(temp), room, JSON.stringify(estimate));
+    await temp?.drop();
+  }
 });
 
 test("a full store while writing: the file goes, and it starts over in memory", async () => {

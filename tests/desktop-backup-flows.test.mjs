@@ -133,7 +133,7 @@ function page({ mac, android, restorePhoto, listEntries, wallAdd, dialog, bytes,
     showToast: message => seen.toasts.push(message), isoDate: () => "2026-04-01",
     // The wall and insight stores; the hosted edition's walls are tried in media-restore.test.mjs.
     wallStores: { wall: { cloudOn: () => false, add: wallAdd || (async () => "added") } }, MAX_PER_DAY: 3,
-    onClear: () => {},
+    onClear: () => {}, cannotFit: async () => false,
     checkSampleUnchanged: async () => true, sampleRecordsUnchanged: () => true, isDemoWorkspaceActive: () => false, cleanStarterWorkspaceBase: () => ({}),
     orSayWhy: work => work.catch(error => seen.notices.push(error.notice)),
     replaceAndReload: async ({ prepare, build: records }) => { seen.written = records(await prepare()); },

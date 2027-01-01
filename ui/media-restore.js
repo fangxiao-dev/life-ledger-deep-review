@@ -4,7 +4,7 @@
 import { tr } from "./i18n.js";
 import { pageState } from "./page.js";
 import { addImage, readImage } from "./insight-media.js";
-import { sameBytes } from "./media-store.js";
+import { cannotFit, sameBytes } from "./media-store.js";
 import { MAX_PER_DAY } from "./photo-media.js";
 import * as splashMedia from "./splash-media.js";
 import { wallStores } from "./wall-store.js";
@@ -83,15 +83,10 @@ export function explained(error, stored) {
   return Object.assign(failure, { notice: stored ? `${why}\n${tr("backup.mediaKept")}` : why });
 }
 
-// Local editions: what is not stored yet against the browser's estimate. Without an estimate the restore goes on.
+// Local editions: what is not stored yet against the browser's estimate. When that is not certain the restore goes on.
 async function checkSpace(photos) {
-  let free;
-  try {
-    const { quota, usage = 0 } = await navigator.storage.estimate();
-    if (quota > 0) free = quota - usage;
-  } catch { /* no estimate */ }
   const sizes = list => list.reduce((sum, photo) => sum + Number(photo.size), 0);
-  if (free === undefined || sizes(photos) <= free) return;
+  if (!await cannotFit(sizes(photos))) return;
   let need = sizes((await dayPlan(photos.filter(isDay))).fresh);
   const walls = {};
   for (const photo of photos) {
@@ -101,7 +96,7 @@ async function checkSpace(photos) {
       : photo.date === INSIGHT ? await readImage(photo.id) : await splashMedia.has(photo.backupId);
     if (!here) need += Number(photo.size);
   }
-  if (need > free) throw fail(fullStore());
+  if (await cannotFit(need)) throw fail(fullStore());
 }
 
 // Hosted edition: of the walls the file adds to, those without a list yet, with this device's photos that belong in

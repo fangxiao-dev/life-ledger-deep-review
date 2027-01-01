@@ -184,6 +184,20 @@ test("too little space stops before the first file; what is stored already does 
   assert.equal((await restore(EVERY)).stored, 6);
 });
 
+// WebKit after a file in the private file system: far more used than the quota, and no usageDetails.
+test("this device: a usage without usageDetails does not refuse a restore that fits the quota", async t => {
+  let estimate;
+  Object.defineProperty(navigator, "storage", { configurable: true, value: { estimate: async () => estimate } });
+  t.after(() => { delete navigator.storage; });
+  for (const refused of [{ quota: 10_000, usage: 31_000, usageDetails: {} }, { quota: 100, usage: 0 }, { quota: 100, usage: 0, usageDetails: {} }]) {
+    estimate = refused;
+    await assert.rejects(restore(EVERY), { notice: "backup.siteFull" }, JSON.stringify(refused));
+    assert.deepEqual(await stored(), []);
+  }
+  estimate = { quota: 10_000, usage: 31_000 };
+  assert.equal((await restore(EVERY)).stored, 6);
+});
+
 test("this device: restoring photos of many days makes no object URL until a photo is shown", async t => {
   const made = t.mock.method(URL, "createObjectURL");
   await pageState.photoMemories.load("2026-08-01"); // the day that is open

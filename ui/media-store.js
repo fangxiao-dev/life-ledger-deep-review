@@ -7,6 +7,15 @@ function wallUrl(id) {
   return `/api/wall/${id}`;
 }
 
+// Whether the browser says for certain that `bytes` more do not fit here. Without an estimate, writing tells.
+export async function cannotFit(bytes) {
+  try {
+    const { quota, usage = 0, usageDetails } = await navigator.storage.estimate();
+    // Without usageDetails (WebKit) the usage can be far too high after a private file was written: only the quota holds.
+    return quota > 0 && bytes > (usageDetails ? quota - usage : quota);
+  } catch { return false; }
+}
+
 export async function request(url, options) {
   // Never followed: a 307 or 308 would send the picture on to another address. A redirect is the sign-in page,
   // not the server's answer.

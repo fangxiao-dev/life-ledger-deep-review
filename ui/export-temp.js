@@ -2,6 +2,7 @@
 // photos, so it is deleted as soon as nothing needs it. Each export has its own file and holds a Web Lock of that name
 // while the file is needed: another window's cleaner leaves it alone, and a closed window's file is anyone's to delete.
 import { onClear } from "./replace-records.js";
+import { cannotFit } from "./media-store.js";
 
 const FOLDER = "life-ledger-export";
 const KEEP_MS = 5 * 60 * 1000; // a download may still be reading
@@ -20,11 +21,7 @@ const hold = name => new Promise((held, failed) => {
 
 // null when there is no private file system to write to, or not room for `bytes` (what is known of the size).
 export async function openTemp(bytes) {
-  if (!able()) return null;
-  try {
-    const { quota, usage = 0 } = await navigator.storage.estimate();
-    if (quota > 0 && quota - usage < bytes) return null;
-  } catch { /* no estimate: writing tells */ }
+  if (!able() || await cannotFit(bytes)) return null;
   const name = `export-${crypto.randomUUID()}`;
   let release, writable, timer;
   const drop = async () => {
