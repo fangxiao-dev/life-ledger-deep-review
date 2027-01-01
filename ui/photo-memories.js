@@ -156,6 +156,11 @@ export function create(options) {
     return store.entries(from, to);
   }
 
+  async function countPhotos() {
+    if (!view.enabled) throw new Error(t("unavailable"));
+    return store.count();
+  }
+
   async function readPhoto(id) {
     if (!view.enabled) throw new Error(t("unavailable"));
     return store.read(id);
@@ -188,6 +193,7 @@ export function create(options) {
     load,
     listRange,
     listEntries,
+    countPhotos,
     readPhoto,
     restorePhoto,
     setLanguage(next) { setView({ language: copy[next] ? next : "en" }); },

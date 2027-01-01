@@ -4,6 +4,7 @@
 // that reads LifeLedgerData.
 
 import { tr } from "./i18n.js";
+import { clearExports } from "./export-temp.js";
 import { renderAll } from "./page-render.js";
 import { showToast } from "./toast-store.js";
 import { pageState } from "./page.js";
@@ -40,7 +41,11 @@ export function connectData() {
   globalThis.LifeLedgerData = { read: store.getState, update: store.update, tidy: store.tidy, save: store.save, subscribe: store.subscribe, saved: store.lastSaveSucceeded };
   store.subscribe(() => globalThis.LifeLedgerUI?.notify());
   cloud.connect({
-    status: (mode, key) => setSaveMode(mode, tr(key)),
+    status: (mode, key) => {
+      setSaveMode(mode, tr(key));
+      // Signed out: no photos of this account stay behind in a temporary file.
+      if (mode === "auth") void clearExports().catch(error => console.warn("Temporary export files were not all removed", error));
+    },
     toast: key => showToast(tr(key)),
     remoteApplied: () => renderAll(),
     adoptRemote(payload, { full }) {

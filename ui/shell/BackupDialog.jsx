@@ -4,14 +4,15 @@
 // to reset the form. Everything shown here is derived on each paint.
 /* global localStorage, sessionStorage */
 import { pageState } from "../page.js";
-import React, { useLayoutEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { dataReady, readData, useViewTick } from "../data-store.js";
 import { T, useLang } from "../kit/T.jsx";
 import { tr, languageText } from "../i18n.js";
 import { isoDate } from "../../core/model.js";
 import { pulseBackupTabSwitch } from "../page-render.js";
 import { undoLastRestore, restorePendingImport } from "../restore-records.js";
-import { clearImportSelection, chooseBackupFile, previewImportFile, dismissStoredConflictRecovery, downloadStoredConflictRecovery, exportBackup } from "../backup.js";
+import { clearImportSelection, chooseBackupFile, previewImportFile, dismissStoredConflictRecovery, downloadStoredConflictRecovery, exportBackup, cancelExport, kindsLine } from "../backup.js";
+import { countMedia, leftOutKeys } from "../media-export.js";
 import { syncConflictRecordOptions } from "../data-bridge.js";
 import { Tabs } from "../kit/Tabs.jsx";
 
@@ -45,6 +46,13 @@ const SCOPES = [["all", "export.all", "全部历史", "export.allHelp", "所有�
   ["week", "export.week", "指定一周", "export.weekHelp", "输入该周中的任意日期", "exportWeek"],
   ["day", "export.day", "指定一天", "export.dayHelp", "仅导出当天内容", "exportDay"]];
 
+// What the file of the chosen scope does not hold. `held`: how many pictures there are here, as far as known.
+function LeftOut({ scope, photos, held }) {
+  const lines = leftOutKeys(scope, photos, pageState.photosEnabled)
+    .map(key => key === "leftOutHeld" ? held && kindsLine("backup.leftOutHeld", held) : tr(`backup.${key}`));
+  return <p className="export-left-out" id="exportLeftOut">{lines.filter(Boolean).map(line => <span key={line}>{line}</span>)}</p>;
+}
+
 export function BackupDialog() {
   useViewTick("backupDialog");
   const opened = useViewTick("backupOpen");
@@ -57,6 +65,8 @@ export function BackupDialog() {
   const [date, setDate] = useState("");
   const [photos, setPhotos] = useState(false);
   const [exporting, setExporting] = useState("");
+  const [progress, setProgress] = useState("");
+  const [held, setHeld] = useState(null);
   const fileInput = useRef(null);
   useLayoutEffect(() => {
     if (!opened) return;
@@ -70,23 +80,32 @@ export function BackupDialog() {
   };
   const pickScope = next => {
     setScope(next);
-    if (next !== "month") setPhotos(false);
+    if (next !== "month" && next !== "all") setPhotos(false);
   };
   const close = () => {
     clearImportSelection();
     document.querySelector("#exportDialog").close();
   };
+  const counting = live && tab === "export" && scope === "all" && !photos && Boolean(pageState.photosEnabled);
+  useEffect(() => {
+    if (!counting) return undefined;
+    let current = true;
+    setHeld(null);
+    void countMedia(readData()).then(found => { if (current) setHeld(found); });
+    return () => { current = false; };
+  }, [counting, opened]);
+  const cancellable = exporting === "media";
   const record = live ? pageState.readSyncConflictRecord(pageState.stateStorage, syncConflictRecordOptions()) : null;
   const fallback = live && pageState.conflictRecoveryStorageFallbackActive(record, pageState.cloudProvider, localStorage, sessionStorage);
   const undo = live && Boolean(pageState.stateStorage.getItem(pageState.RESTORE_SAFETY_KEY));
   const view = live ? pageState.backupImportView : null;
   const preview = view && !view.error ? view : null;
   return (
-    <dialog id="exportDialog" className="export-dialog">
+    <dialog id="exportDialog" className="export-dialog" onClose={cancelExport}>
       <form method="dialog" id="exportForm" onSubmit={async event => {
         event.preventDefault();
-        setExporting(photos ? "media" : "plain");
-        try { await exportBackup({ scope, month, date, includePhotos: pageState.photosEnabled && photos }); } finally { setExporting(""); }
+        setExporting(pageState.photosEnabled && photos ? "media" : "plain");
+        try { await exportBackup({ scope, month, date, includePhotos: pageState.photosEnabled && photos }, setProgress); } finally { setExporting(""); setProgress(""); }
       }}>
         <header>
           <div>
@@ -136,12 +155,13 @@ export function BackupDialog() {
           </div>
           {" "}
           <label className="media-backup-option" id="mediaBackupOption" hidden={!live || !pageState.photosEnabled}>
-            <input id="includePhotos" type="checkbox" checked={photos} disabled={live ? scope !== "month" : undefined} onChange={event => setPhotos(event.target.checked)} />
+            <input id="includePhotos" type="checkbox" checked={photos} disabled={live ? scope !== "month" && scope !== "all" : undefined} onChange={event => setPhotos(event.target.checked)} />
             <span>
               <strong id="mediaBackupTitle"><T k="backup.mediaTitle">{"包含照片"}</T></strong>
               <small id="mediaBackupHelp"><T k="backup.mediaHelp">{"照片备份按月份生成独立的便携文件。"}</T></small>
             </span>
           </label>
+          {live ? <LeftOut scope={scope} photos={photos} held={held} /> : null}
         </section>
         <section className="backup-section restore-section" id="backupImportPanel" role="tabpanel" aria-labelledby="backupImportTab" data-backup-panel="import" hidden={tab !== "import"}>
           <div className="backup-section-heading">
@@ -204,9 +224,11 @@ export function BackupDialog() {
           <button className="text-button undo-restore-button" id="undoRestore" type="button" hidden={!undo} onClick={() => undoLastRestore()}>{text("backup.undo", "撤销上一次恢复")}</button>
         </section>
         <footer>
-          <button className="secondary-button close-export-dialog" type="button" id="exportCancel" onClick={close}><T k="export.cancel">{"完成"}</T></button>
+          <button className="secondary-button close-export-dialog" type="button" id="exportCancel" onClick={cancellable ? cancelExport : close}>
+            {cancellable ? tr("backup.exportCancel") : <T k="export.cancel">{"完成"}</T>}
+          </button>
           <button className="primary-button" type="submit" id="exportConfirm" hidden={tab !== "export" ? true : undefined} disabled={exporting ? true : undefined}>
-            {exporting === "media" ? tr("backup.mediaExporting") : text("export.confirm", "导出备份")}
+            {exporting === "media" ? progress || tr("backup.mediaExporting") : text("export.confirm", "导出备份")}
           </button>
         </footer>
       </form>

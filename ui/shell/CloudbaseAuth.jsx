@@ -5,6 +5,7 @@ import { T, useLang } from "../kit/T.jsx";
 import { i18nReady, tr } from "../i18n.js";
 import { pageState } from "../page.js";
 import { pullCloudState, markAuthExpired } from "../data-bridge.js";
+import { clearExports } from "../export-temp.js";
 
 const listeners = new Set();
 let account = { user: null, status: "", error: false };
@@ -79,6 +80,7 @@ export function CloudbaseAuthDialog() {
 
   async function signOut() {
     await pageState.cloudBaseAdapter.signOut();
+    void clearExports().catch(error => console.warn("Temporary export files were not all removed", error));
     markAuthExpired();
     set({ user: null, status: tr("cloudbase.signedOut"), error: false });
   }

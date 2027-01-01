@@ -57,9 +57,12 @@ export function leftOut({ day, type, different }) {
 const fail = (reason, cause) => Object.assign(new Error(reason, { cause }), { restoreFailure: reason });
 const fromFile = work => work.catch(cause => { throw fail("mediaBroken", cause); });
 
-function reasonOf(error) {
+// In a browser the room that ran out is what it gives this site, not the whole device.
+const fullStore = () => pageState.desktopNativeBackup || pageState.androidNativeBackup ? "deviceFull" : "siteFull";
+
+export function reasonOf(error) {
   if (error.restoreFailure) return error.restoreFailure;
-  if (error.code === "PHOTO_LOCAL_FULL" || error.name === "QuotaExceededError") return "deviceFull";
+  if (error.code === "PHOTO_LOCAL_FULL" || error.name === "QuotaExceededError") return fullStore();
   if (error.code === "PHOTO_LIBRARY_FULL" || error.code === "PHOTO_MONTHLY_LIMIT") return "mediaCloudFull";
   if (error.code === "MEDIA_REDIRECTED" || error.status === 401 || error.status === 403) return "mediaSignedOut";
   // fetch() without a connection throws a TypeError.
@@ -98,7 +101,7 @@ async function checkSpace(photos) {
       : photo.date === INSIGHT ? await readImage(photo.id) : await splashMedia.has(photo.backupId);
     if (!here) need += Number(photo.size);
   }
-  if (need > free) throw fail("deviceFull");
+  if (need > free) throw fail(fullStore());
 }
 
 // Hosted edition: of the walls the file adds to, those without a list yet, with this device's photos that belong in
