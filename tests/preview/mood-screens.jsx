@@ -8,7 +8,8 @@ import { PhotoControl } from "../../ui/android/shared/PhotoControl.jsx";
 
 const TODAY = "2026-11-25";
 const picture = (a, b) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="640" height="420"><rect width="640" height="420" fill="${a}"/><circle cx="170" cy="150" r="90" fill="${b}"/><path d="M0 420 250 220l150 120 90-80 150 160z" fill="${b}"/></svg>`)}`;
-const PHOTOS = [["#8fb7c9", "#f4d37a"], ["#b9d3b0", "#4f7d63"], ["#e7c2b4", "#8a5b7a"]].map(([a, b], i) => ({ id: `p${i + 1}`, url: picture(a, b), x: 50, y: 50, fit: "cover" }));
+const token = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const PHOTOS = [["--accent", "--amber"], ["--sage-light", "--sage"], ["--coral", "--muted"]].map(pair => pair.map(token)).map(([a, b], i) => ({ id: `p${i + 1}`, url: picture(a, b), x: 50, y: 50, fit: "cover" }));
 const HABITS = {
   zh: ["阅读 20 分钟", "23:30 前睡", "运动", "饮水", "深度工作", "德语词", "冥想"],
   en: ["Read 20 minutes", "In bed by 23:30", "Exercise", "Water", "Deep work", "German words", "Meditate"],
@@ -64,7 +65,7 @@ function MoodPreview({ t }) {
   return (
     <main className="preview-page">
       <Pill onPress={() => setOpen(true)}>{t.openSheet}</Pill>
-      <CaptureSheet open={open} onOpenChange={setOpen} segment="mood" onSegment={() => {}} onFocusTimer={() => setOpen(false)} lang={lang}
+      <CaptureSheet open={open} onOpenChange={setOpen} segment="mood" locked={Boolean(preset.saving)} onSegment={() => {}} onFocusTimer={() => setOpen(false)} lang={lang}
         mood={{ value, today: TODAY, habits,
           progress: { done: value.completed.length, total: habits.length },
           onChange: next => { record(next); setValue(next); },
@@ -82,7 +83,7 @@ function PhotosPreview({ t }) {
   const count = Number(new URLSearchParams(location.search).get("count") ?? 3);
   const [photos, setPhotos] = useState(() => PHOTOS.slice(0, count));
   return (
-    <main className="preview-page" style={{ paddingTop: "var(--space-6)", marginTop: "var(--ll-safe-top, 0px)" }}>
+    <main className="preview-page" style={{ paddingTop: "var(--space-6)" }}>
       <PhotoControl value={photos} labels={moodText[t.locale.slice(0, 2)].photo}
         onChange={change => { record(change); setPhotos(current => apply(current, change)); }} />
     </main>

@@ -55,7 +55,9 @@ export const reload = async page => {
 
 export const sheet = page => page.locator(".ll-money-sheet");
 
-export const settle = page => page.evaluate(() => Promise.all(document.getAnimations().map(animation => animation.finished.catch(() => {}))));
+// Not the ones that never end: Today's ring turns for good once every habit is done.
+export const settle = page => page.evaluate(() => Promise.all(document.getAnimations()
+  .filter(animation => animation.effect.getComputedTiming().endTime !== Infinity).map(animation => animation.finished.catch(() => {}))));
 
 export async function opened(page) { await sheet(page).waitFor(); await settle(page); }
 

@@ -179,7 +179,8 @@ test("changed note asks first and Back writes nothing; saving locks the panel", 
   const { page } = await show(PORTRAIT, "screen=mood&state=saving");
   await page.getByText("仍在保存").waitFor();
   const panel = page.locator(".ll-money-sheet");
-  for (const item of await panel.locator(".ll-mood button:not(.ll-habit-slot), .ll-mood textarea").all()) assert.equal(await item.isDisabled(), true, await item.textContent());
+  assert.equal(await panel.locator(".ll-segmented-wide").evaluate(node => node.inert), true, "the sections cannot be switched");
+  for (const item of await panel.locator(".ll-mood button:not(.ll-habit-slot, [role=tab]), .ll-mood textarea").all()) assert.equal(await item.isDisabled(), true, await item.textContent());
   await page.close();
 });
 

@@ -47,7 +47,9 @@ export async function open({ lang = "zh", width = 412, screen = "components", in
   return { page, problems, external };
 }
 
-export const settle = page => page.evaluate(() => Promise.all(document.getAnimations().map(animation => animation.finished.catch(() => {}))));
+// Not the ones that never end.
+export const settle = page => page.evaluate(() => Promise.all(document.getAnimations()
+  .filter(animation => animation.effect.getComputedTiming().endTime !== Infinity).map(animation => animation.finished.catch(() => {}))));
 export const sheetOf = page => page.locator("[data-kit=sheet]");
 
 export async function openSheet(page, t = text.zh) {

@@ -89,8 +89,9 @@ test("R19: every registered screen touches no network, storage or native call", 
         await layer.first().waitFor({ state: "detached" });
       }
     };
-    const total = await shown(page).count();
-    for (let i = 0; i < total; i += 1) {
+    assert.ok(await shown(page).count() > 0, screen);
+    // Counted each time round here too: removing a photo takes its button away.
+    for (let i = 0; i < await shown(page).count(); i += 1) {
       await shown(page).nth(i).click();
       if (!await layer.count()) continue;
       // Press what the layer offers, reopening it when a control closed it.
@@ -113,7 +114,6 @@ test("R19: every registered screen touches no network, storage or native call", 
       }
       await escape();
     }
-    assert.ok(total > 0, screen);
     assert.deepEqual(await page.evaluate(() => window.__touched), [], screen);
     assert.deepEqual([external, problems, page.url()], [[], [], address], screen);
     await page.close();
