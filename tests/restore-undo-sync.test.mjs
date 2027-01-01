@@ -16,14 +16,14 @@ const BACKUP_PAGE = new vm.Script(fs.readFileSync(new URL("../ui/backup.js", imp
 const IMPORTS = new vm.Script(`
   const core = LifeLedgerCore, nothing = () => {}, toasts = [];
   var readData = () => core.store.getState(), localPrefs = () => core.devicePrefs.sharedPrefs({ seed: false, defaultLayout: true });
-  var readDeviceProfile = raw => core.preferences.readProfile(raw), isDemoWorkspaceActive = () => false;
+  var readDeviceProfile = raw => core.profile.readProfile(raw), isDemoWorkspaceActive = () => false;
   var tr = key => key, languageText = (zh, en) => en, $ = () => null, showToast = message => toasts.push(message);
   var renderAll = nothing, renderDrawer = nothing, renderNavOrderSettings = nothing, renderDeviceProfile = nothing,
     syncWeekCollapseState = nothing, reloadReminders = nothing, applyFont = nothing, applyTheme = nothing;
   window.appConfirm = async () => true;
   window.LifeLedgerViews = { render: nothing };
   var pageState = { coreStore: core.store, stateStorage: localStorage, cloudMode: true, currentLang: "en", supportedLanguages: ["en"],
-    RESTORE_SAFETY_KEY: "life-ledger-restore-safety-v1", profileFrame: core.preferences.profileFrame,
+    RESTORE_SAFETY_KEY: "life-ledger-restore-safety-v1", profileFrame: core.preferences.profileFrame, PROFILE_KEY: core.profile.PROFILE_KEY,
     cloneData: value => value === undefined ? undefined : JSON.parse(JSON.stringify(value)) };
   var done = () => toasts.at(-1);
 `);
