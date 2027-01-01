@@ -290,3 +290,18 @@ test("a full photo library on the Mac says the device is full, and no record is 
   assert.equal(app.seen.written, null);
   native.close();
 }));
+
+test("a file from a newer version is named as that, in the web picker and through the native one", t => withDir(async dir => {
+  quiet(t);
+  const newer = { ...backupFile(), schemaVersion: 99 }, json = join(dir, "newer.json"), bundle = join(dir, "newer.llmedia");
+  writeFileSync(json, JSON.stringify(newer));
+  writeFileSync(bundle, new Uint8Array(await (await mediaBackup().createBundle(newer, [])).arrayBuffer()));
+  for (const path of [json, bundle]) {
+    const web = page();
+    await web.backup.previewImportFile(Object.assign(new Blob([readFileSync(path)]), { name: path }));
+    const native = fakeNative(dir, { pick: path }), mac = page({ mac: macBridge(native.invoke) });
+    await mac.backup.previewAndroidImport();
+    native.close();
+    for (const { pageState } of [web, mac]) assert.deepEqual(pageState.backupImportView, { error: "backup.newerVersion" }, path);
+  }
+}));
