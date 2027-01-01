@@ -912,7 +912,7 @@ async function checkTouches(finger) {
     ["4 twice, quickly", 8, () => ["44", `${press(four)}; sleep 0.05; ${press(four)}`]],
     // Both down, then the two lifts close together, each finger first in turn.
     ["two fingers", 8, i => ["45", [finger.down(0, four), "sleep 0.04", finger.down(1, five), "sleep 0.03",
-      finger.up(i % 2, false), "sleep 0.02", finger.up(1 - (i % 2))].join("; ")]],
+      finger.up(i % 2, false), finger.up(1 - (i % 2))].join("; ")]],
   ];
   await clearAmount();
   for (const [name, rounds, make] of cases) {
