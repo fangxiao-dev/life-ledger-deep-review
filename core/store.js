@@ -4,6 +4,7 @@ import {
   STORAGE_KEY, STARTER_PACK_VERSION, LEGACY_STARTER_HABIT_IDS, CURRENT_STARTER_HABIT_IDS,
   cloneData, seed, requestedMode, cloudBaseConfigured,
 } from "./config.js";
+import { snapshot, joined, stamp } from "./times.js";
 
 // The state and other full-copy keys live in IndexedDB via state-store.js (no ~5 MB cap); small prefs stay in localStorage.
 export const stateStorage = globalThis.LifeLedgerStateStore || globalThis.localStorage;
@@ -49,6 +50,8 @@ export function loadState() {
 }
 
 let state = loadState();
+// The records as of the last save, in pieces: what the next save is compared with (core/times.js).
+let seen = snapshot(state);
 let revision = 0;
 const listeners = new Set();
 // Set by core/cloud.js: decides whether a save counts as a new edit and queues the upload.
@@ -58,8 +61,17 @@ let onSaveError = error => console.error("Life Ledger: saving on this device fai
 export function getState() { return state; }
 export function getRevision() { return revision; }
 // Replaces the whole state without saving (loading, merging a cloud copy, restoring a backup).
-export function replaceState(next) { state = next; }
+export function replaceState(next) { state = next; seen = snapshot(state); }
+// The app tidying the records in memory is no edit of the user's: nothing is saved, and each time stays with the
+// content it belongs to.
+export function tidy(change) { change(state); seen = stamp(state, seen, null); }
 export function writeLocal() { stateStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
+// A save: notes when the records changed (minute; undefined: the changes are not the user's) and writes the same text
+// as writeLocal(), put together from the pieces that noting already made.
+function writeNoted(minute) {
+  seen = stamp(state, seen, minute);
+  stateStorage.setItem(STORAGE_KEY, joined(seen));
+}
 export function subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); }
 export function notify() { revision++; listeners.forEach(listener => listener(state)); }
 export function connectSyncGate(gate) { syncGate = gate; }
@@ -88,7 +100,7 @@ export function save(options = {}) {
   const touchUpdatedAt = syncGate.shouldTouchUpdatedAt(options);
   state.meta = { ...(state.meta || {}), updatedAt: touchUpdatedAt ? Date.now() : priorUpdatedAt };
   lastSaveOk = true;
-  try { writeLocal(); }
+  try { writeNoted(options.preserveUpdatedAt ? undefined : Math.floor(Date.now() / 60_000)); }
   catch (error) { lastSaveOk = false; onSaveError(error); }
   requestPersistentStorage();
   syncGate.afterLocalSave(options);
