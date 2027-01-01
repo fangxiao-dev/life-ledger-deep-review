@@ -150,9 +150,15 @@ export function create(options) {
     return store.list(from, to);
   }
 
+  // For export: the photos without their bytes (all of them without a range), then one file at a time.
+  async function listEntries(from, to) {
+    if (!view.enabled) throw new Error(t("unavailable"));
+    return store.entries(from, to);
+  }
+
   async function restorePhoto(photo, blob) {
     if (!view.enabled) throw new Error(t("unavailable"));
-    const saved = await store.save(photo.date, blob, photo.width, photo.height, photo.backupId || photo.id);
+    const saved = await store.save(photo.date, blob, photo.width, photo.height, photo.backupId || photo.id, photo.createdAt);
     if (date === photo.date && !photos().some(item => item.id === saved.id)) setView({ photos: [...photos(), saved] });
     return saved;
   }
@@ -176,6 +182,8 @@ export function create(options) {
   return {
     load,
     listRange,
+    listEntries,
+    readPhoto: id => store.read(id),
     restorePhoto,
     setLanguage(next) { setView({ language: copy[next] ? next : "en" }); },
     setEnabled(next) { setView({ enabled: Boolean(next) }); },

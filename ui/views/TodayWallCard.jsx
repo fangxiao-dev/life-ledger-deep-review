@@ -1,15 +1,14 @@
 // Photo walls on Today (any number of instances, user 10/21: wall, wall2, wall3), converted from
 // public/today-widgets.js (858ede8 today-extras wall). Each wall has its own store and prefs (suffix "", "-2", "-3").
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { readData, renderView, updateData, useViewTick } from "../data-store.js";
-import { pageState } from "../page.js";
+import { readData, renderView, useViewTick } from "../data-store.js";
 import { checkSampleUnchanged } from "../demo.js";
 import { unfinished } from "../replace-records.js";
 import { useTw } from "./today-widget-text.js";
-import { NS, readPref, savePref } from "./today-prefs.js";
+import { readPref, savePref } from "./today-prefs.js";
+import { wallStores } from "../wall-store.js";
 import { Art } from "./TodayWidgetShells.jsx";
 
-const MEDIA_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 const view = () => document.getElementById("todayView");
 const cardEl = id => document.querySelector(`#todayView > [data-card="${id}"]`);
@@ -19,70 +18,12 @@ const pos = row => `${row.x ?? 50}% ${row.y ?? 50}%`;
 const sampleActive = () => Boolean(globalThis.LifeLedgerDemoWorkspace?.isDemoActive?.(readData()));
 
 function makeWall(id, suffix) {
-  // Local edition: a tiny IndexedDB store per wall.
-  const local = (() => {
-    let db;
-    const open = () => db ||= new Promise((ok, no) => { const r = indexedDB.open("life-ledger-wall" + suffix + NS(), 1); r.onupgradeneeded = () => r.result.createObjectStore("photos", { keyPath: "id" }); r.onsuccess = () => { r.result.onversionchange = () => { r.result.close(); db = null; }; ok(r.result); }; r.onerror = () => no(r.error); });
-    const run = (mode, fn) => open().then(d => new Promise((ok, no) => { const tx = d.transaction("photos", mode), q = fn(tx.objectStore("photos")); tx.oncomplete = () => ok(q.result); tx.onerror = tx.onabort = () => no(tx.error || q.error); }));
-    return { all: () => run("readonly", s => s.getAll()), put: row => run("readwrite", s => s.put(row)), delete: key => run("readwrite", s => s.delete(key)) };
-  })();
-  // Cloud edition (user 10/28): files in your own R2 (/api/wall/<id>), the list in the synced record (wallMedia),
-  // so every device shows the same wall. The first device that opens with photos in its browser brings them up.
-  const cloudOn = () => !NS() && pageState.cloudMode && pageState.cloudProvider === "cloudflare";
-  const cloud = (() => {
-    const blobs = new Map();
-    const list = () => (Array.isArray(readData().wallMedia?.[id]) ? readData().wallMedia[id] : null);
-    const writeList = rows => { updateData(data => { data.wallMedia = { ...(data.wallMedia || {}), [id]: rows.map(({ blob, ...row }) => row) }; }); };
-    async function upload(row) {
-      const r = await fetch(`/api/wall/${row.id}`, { method: "PUT", headers: { "content-type": row.type }, body: row.blob, credentials: "same-origin" });
-      if (!r.ok) throw new Error(`upload ${r.status}`);
-      blobs.set(row.id, row.blob);
-    }
-    async function blob(row) {
-      if (blobs.has(row.id)) return blobs.get(row.id);
-      const r = await fetch(`/api/wall/${row.id}`, { credentials: "same-origin" });
-      if (!r.ok) throw new Error(`read ${r.status}`);
-      const b = await r.blob(); blobs.set(row.id, b); return b;
-    }
-    return {
-      list,
-      async all() {
-        let rows = list();
-        if (!rows) {
-          // Seed only after the cloud record has been read, so another device's wall is never overwritten.
-          if (!globalThis.LifeLedgerCloudPulled) { w.waiting = true; return []; }
-          w.waiting = false;
-          const mine = (await local.all().catch(() => [])).filter(r => MEDIA_ID.test(r.id) && r.blob).sort((a, b) => a.created - b.created);
-          if (!mine.length) return [];
-          for (const row of mine) await upload(row);
-          if (!list()) writeList(mine);
-          rows = list() || [];
-        }
-        const out = [];
-        let failed = 0;
-        for (const row of rows) { try { out.push({ ...row, blob: await blob(row) }); } catch { failed += 1; /* tried again below */ } }
-        out.failed = failed;
-        return out;
-      },
-      async put(row) {
-        if (!(list() || []).some(r => r.id === row.id)) await upload(row);
-        // The list is read after the upload, so photos synced in meanwhile are kept (M5-8).
-        const rows = list() || [], known = rows.some(r => r.id === row.id);
-        writeList(known ? rows.map(r => (r.id === row.id ? row : r)) : rows.concat(row));
-      },
-      async delete(mediaId) {
-        const r = await fetch(`/api/wall/${mediaId}`, { method: "DELETE", credentials: "same-origin" });
-        if (!r.ok) throw new Error(`delete ${r.status}`);
-        blobs.delete(mediaId); writeList((list() || []).filter(row => row.id !== mediaId));
-      },
-    };
-  })();
-  const store = { all: () => (cloudOn() ? cloud : local).all(), put: row => (cloudOn() ? cloud : local).put(row), delete: key => (cloudOn() ? cloud : local).delete(key) };
+  const files = wallStores[id], { store, cloudOn } = files;
   const listeners = new Set();
   const PREFS = "life-ledger-wall-prefs" + suffix;
   let at = 0;
   const w = {
-    id, all: [], loaded: false, hold: false, waiting: false, sig: "", version: 0,
+    id, all: [], loaded: false, hold: false, sig: "", version: 0,
     // Sample photos are on the wall only while the sample is there.
     get rows() { return sampleActive() ? w.all : w.all.filter(row => !String(row.id).startsWith("demo-")); },
     get at() { return Math.max(0, Math.min(at, w.rows.length - 1)); },
@@ -96,7 +37,7 @@ function makeWall(id, suffix) {
     setHold(on) { w.hold = on; w.emit(); },
     load() {
       if (w.loaded || cardEl(id)?.hidden !== false) return;
-      w.loaded = true; w.sig = cloudOn() ? JSON.stringify(cloud.list()) : "";
+      w.loaded = true; w.sig = cloudOn() ? JSON.stringify(files.cloudList()) : "";
       store.all().then(rows => {
         const failed = rows.failed || 0;
         w.all = rows.sort((a, b) => a.created - b.created); w.emit();
@@ -137,7 +78,7 @@ function makeWall(id, suffix) {
       w.loaded = false; globalThis.LifeLedgerTodayCards?.show(id); w.load();
     },
     // Another device changed this wall (cloud edition): load it again.
-    sync() { if (cloudOn() && w.loaded && (w.waiting || JSON.stringify(cloud.list()) !== w.sig)) { w.loaded = false; w.load(); } },
+    sync() { if (cloudOn() && w.loaded && (files.waiting || JSON.stringify(files.cloudList()) !== w.sig)) { w.loaded = false; w.load(); } },
   };
   return w;
 }
