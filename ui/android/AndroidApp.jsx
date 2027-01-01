@@ -22,18 +22,26 @@ export { firstRun } from "./FirstRun.jsx";
 function useFirstRender() {
   const [shown, setShown] = useState(false);
   useLayoutEffect(() => {
-    const show = () => setShown(true);
+    // Whichever comes first, the render, a failed script or the 10 s, ends the wait, once: a render on the timer later
+    // would undo what the user opened meanwhile.
+    const end = () => {
+      clearTimeout(timer);
+      window.removeEventListener("life-ledger-rendered", show);
+      document.removeEventListener("error", failed, true);
+    };
+    const show = () => { end(); setShown(true); };
     const giveUp = () => {
+      end(); // first: the render below sends the event
       // A start that broke halfway may not be able to render: shown as it is then.
       if (pageState.currentLang) try { renderAll(); } catch (error) { console.warn("Life Ledger: render failed", error); }
-      show();
+      setShown(true);
     };
     // A script's load error does not bubble: taken while it is captured.
     const failed = event => { if (event.target.tagName === "SCRIPT") giveUp(); };
     window.addEventListener("life-ledger-rendered", show);
     document.addEventListener("error", failed, true);
     const timer = setTimeout(giveUp, 10_000);
-    return () => { clearTimeout(timer); window.removeEventListener("life-ledger-rendered", show); document.removeEventListener("error", failed, true); };
+    return end;
   }, []);
   return shown;
 }

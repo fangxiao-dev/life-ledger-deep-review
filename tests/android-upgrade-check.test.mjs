@@ -95,6 +95,13 @@ test("without a record the candidate must show the welcome screens and keep the 
     assert.ok(compare(before, { ...after(), welcome: false }).includes("the welcome screen is not shown"), state);
     assert.ok(compare(before, { ...after(), record: snapshot().record }).includes("a record appeared"), state);
   }
+  // The old build made a record of its own, and the candidate kept it: the state proves nothing.
+  for (const state of ["cleared-media", "cleared-empty"]) {
+    const before = { ...structuredClone(seedFor(state)), state, record: snapshot().record };
+    assert.deepEqual(notSeeded(seedFor(state), before), ["a record that must not be there"], state);
+    assert.deepEqual(compare(before, { ...structuredClone(before), welcome: false, started: true }),
+      ["the old build has a record", "the welcome screen is not shown", "a record appeared"], state);
+  }
   const before = { ...structuredClone(seedFor("cleared-media")), state: "cleared-media" };
   const lost = { ...structuredClone(before), welcome: true, started: true };
   lost.stores.wall3 = [];

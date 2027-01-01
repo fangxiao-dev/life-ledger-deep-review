@@ -60,16 +60,21 @@ for (const [name, leave] of Object.entries(WAYS)) {
   }));
 }
 
-test("while saving, the section switch and the focus timer lead nowhere", { skip }, app(async page => {
-  await saving(page);
-  const places = await page.locator(".ll-money-sheet .ll-segmented-wide [role=tab]").evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().toJSON()));
-  for (const at of [places[0], places[2]]) await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
-  await page.waitForTimeout(600);
-  assert.equal(await sheet(page).count(), 1);
-  assert.equal(await page.locator(".ll-mood").count(), 0);
-  assert.equal(await page.evaluate(() => Boolean(document.querySelector("#focusDialog[open]"))), false);
-  await answer(page);
-}));
+for (const [name, tab] of [["another section", 0], ["the focus timer", 2]]) {
+  test(`while saving, a tap on ${name} leads nowhere and says "still saving" at once`, { skip }, app(async page => {
+    await saving(page);
+    assert.equal(await status(page).count(), 0, "not yet a second");
+    const at = await page.locator(".ll-money-sheet .ll-segmented-wide [role=tab]").nth(tab).boundingBox();
+    await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+    await status(page).waitFor({ timeout: 400 });
+    await page.waitForTimeout(600);
+    assert.equal(await sheet(page).count(), 1);
+    assert.equal(await page.locator(".ll-mood").count(), 0);
+    assert.equal(await page.evaluate(() => Boolean(document.querySelector("#focusDialog[open]"))), false);
+    assert.equal(await page.locator(".ll-money-sheet .ll-segmented-wide").getAttribute("inert"), "");
+    await answer(page);
+  }));
+}
 
 test("while saving, five Backs in a row, at once or spaced out, never leave the app", { skip }, app(async page => {
   await saving(page);
@@ -83,6 +88,10 @@ test("while saving, five Backs in a row, at once or spaced out, never leave the 
   await page.waitForTimeout(600);
   assert.equal(await sheet(page).count(), 1);
   await answer(page);
+  // No layer is left behind: the app lets go of Back, and an opening closes with one press as before.
+  await page.waitForFunction(() => window.backListeners() === 0, null, { timeout: 5000 });
+  await plus(page);
+  await closePanel(page);
 }));
 
 test("a held save that then fails keeps the draft, lets the panel go, and the retry books one entry", { skip }, app(async page => {
@@ -100,20 +109,31 @@ test("a held save that then fails keeps the draft, lets the panel go, and the re
   assert.deepEqual(await entries(page), [-600]);
 }));
 
-test("a save answered after the app was in the background still arrives", { skip }, app(async page => {
-  await saving(page);
-  const visibility = state => page.evaluate(value => {
-    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => value });
-    Object.defineProperty(document, "hidden", { configurable: true, get: () => value === "hidden" });
-    document.dispatchEvent(new Event("visibilitychange"));
-  }, state);
-  await visibility("hidden");
-  await page.evaluate(() => { window.__hold = false; });
-  await page.waitForTimeout(300);
-  await visibility("visible");
-  await closed(page);
-  assert.deepEqual(await entries(page), [-600]);
-}));
+for (const [name, outcome] of [["saved", false], ["not saved", "abort"]]) {
+  test(`a write answered while the app is in the background still arrives: ${name}`, { skip }, app(async page => {
+    await saving(page);
+    const visibility = state => page.evaluate(value => {
+      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => value });
+      Object.defineProperty(document, "hidden", { configurable: true, get: () => value === "hidden" });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, state);
+    await visibility("hidden");
+    await page.evaluate(value => {
+      window.__hold = value;
+      if (value) setTimeout(() => { window.__hold = false; }, 200);
+    }, outcome);
+    await page.waitForTimeout(500);
+    await visibility("visible");
+    if (outcome) {
+      await page.locator(".ll-money-error").waitFor();
+      assert.deepEqual(await entries(page), []);
+      await closePanel(page);
+    } else {
+      await closed(page);
+      assert.deepEqual(await entries(page), [-600]);
+    }
+  }));
+}
 
 test("a mood entry being saved can still be closed", { skip }, mood(async page => {
   await plusMood(page);

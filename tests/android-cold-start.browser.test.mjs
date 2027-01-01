@@ -80,6 +80,29 @@ test("with no render at all the page is shown after 10 s, in the language that i
   rightLanguage(await todayText(page), START.de[1], "after 10 s");
 }, { locale: "de-DE", record }));
 
+// The wait ends once. A render on the timer after that would close what the user opened (a long Journal entry).
+const count = () => {
+  window.renders = 0;
+  window.addEventListener("life-ledger-rendered", () => { window.renders += 1; });
+};
+const renders = page => page.evaluate(() => window.renders);
+
+test("after a normal start the 10 s render nothing again", { skip }, () => onFirstRun(async page => {
+  await appReady(page);
+  await page.waitForTimeout(1000);
+  const before = await renders(page);
+  assert.ok(before > 0);
+  await page.waitForTimeout(11_000);
+  assert.equal(await renders(page), before);
+}, { locale: "en-US", record, init: count }));
+
+test("after a script failed the page is rendered once, not again at 10 s", { skip }, () => onFirstRun(async (page, { context, url }) => {
+  await again(page, context, url, "**/vendor/widget-ui.js*", route => route.abort());
+  await page.getByRole("alert").filter({ hasText: "could not finish loading" }).waitFor();
+  await page.waitForTimeout(11_000);
+  assert.equal(await renders(page), 1);
+}, { locale: "en-US", record, expectErrors: true, init: count }));
+
 test("the sample route shows its page", { skip }, () => onFirstRun(async (page, { url }) => {
   await appReady(page);
   await page.goto(`${url}/?local-preview=demo-showcase-v1`);

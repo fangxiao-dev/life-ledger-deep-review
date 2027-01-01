@@ -93,9 +93,10 @@ export function oldAppStarted() {
 // Every difference between two snapshots, as lines; none means the upgrade kept everything.
 export function compare(before, after) {
   const out = [];
-  const blank = !before.record && NO_RECORD.includes(before.state);
+  const blank = NO_RECORD.includes(before.state);
   if (!after.started) out.push("the app did not finish starting");
   if (blank) {
+    if (before.record) out.push("the old build has a record");
     if (!after.welcome) out.push("the welcome screen is not shown");
     if (after.record) out.push("a record appeared");
   } else {
@@ -114,6 +115,7 @@ export function compare(before, after) {
 // What the old build did not take over from the seed: with any of it missing, a later comparison proves nothing.
 export function notSeeded(seed, taken) {
   const out = [];
+  if (!seed.record && taken.record) out.push("a record that must not be there");
   if (seed.record && !isDeepStrictEqual(taken.record?.habits.map(item => item.id), seed.record.habits.map(item => item.id))) out.push("habits");
   if (seed.record && !isDeepStrictEqual(taken.record?.focusSettings?.customTopics, seed.record.focusSettings.customTopics)) out.push("customTopics");
   // The old app may rewrite a value in its own form (the splash marks the day it was shown): it only has to be there.
@@ -189,12 +191,14 @@ const adb = (...args) => execFileSync(process.env.ADB || "adb", args, { encoding
 async function withApp(work) {
   const { playwrightRoot } = await import("../tests/playwright-resolve.mjs");
   const { _android } = await import(pathToFileURL(join(playwrightRoot, "index.mjs")));
+  // Before the device is opened: connected right after a force-stop, it may hand out the page that was just killed.
+  adb("shell", "am", "force-stop", PKG);
+  await new Promise(done => setTimeout(done, 1000));
+  adb("shell", "monkey", "-p", PKG, "-c", "android.intent.category.LAUNCHER", "1");
   const devices = await _android.devices();
   const device = process.env.ANDROID_SERIAL ? devices.find(item => item.serial() === process.env.ANDROID_SERIAL) : devices[0];
   if (!device) throw new Error("no device");
   try {
-    adb("shell", "am", "force-stop", PKG);
-    adb("shell", "monkey", "-p", PKG, "-c", "android.intent.category.LAUNCHER", "1");
     const page = await (await device.webView({ pkg: PKG })).page();
     await page.waitForLoadState("domcontentloaded");
     await page.waitForTimeout(5000); // the app loads its scripts and, on a first start, moves the record

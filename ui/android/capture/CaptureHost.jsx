@@ -208,7 +208,7 @@ const Panel = memo(function Panel({ sections, states, panel, lang, onSegment, on
   const { defaultCurrency, perEntryCurrency } = ledger.settings;
   const value = viewValue(draft.row, ledger, today());
   return (
-    <CaptureSheet {...shared}
+    <CaptureSheet {...shared} onBlockedSwitch={view.saving ? session.hurry : undefined}
       value={value} onChange={(next, patch) => session.change(patch)} onSubmit={session.save} onError={session.fail} error={draft.error || ""}
       saving={view.saving || leaving} reading={view.reading} unread={view.unread ? { onRetry: session.retry, onDirect: session.direct } : null} direct={view.direct}
       draftRestored={draft.restored} today={today()} categories={ledger.categories} recentIds={recentIds}
