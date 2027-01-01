@@ -126,6 +126,7 @@ export async function restoreFile(page, file) {
   await replaces(page, () => page.locator("#restoreImport").click());
 }
 export const DAY_FILE = { scope: "day", data: { habits: [], logs: { "2020-02-02": { completed: [], note: "From the backup" } } } };
+export const FILE = { format: "life-ledger-backup", schemaVersion: 4, exportedAt: "2026-12-30T12:00:00.000Z", ...DAY_FILE, scope: "month", range: { start: "2020-02-01", end: "2020-02-29" } };
 export const noteOn = (page, date) => page.evaluate(day => LifeLedgerData.read().logs[day]?.note, date);
 export const ledgerNotes = page => page.evaluate(() => LifeLedgerData.read().ledger.transactions.filter(tx => tx.id.startsWith("mine")).map(tx => tx.note));
 export const ADD_ENTRY = (id, note, day) => `const tx = structuredClone(data.ledger.transactions[0]); const d = new Date(); d.setDate(d.getDate() + ${day}); data.ledger.transactions.push({ ...tx, id: "${id}", note: "${note}", date: LifeLedgerPage.isoDate(d) });`;

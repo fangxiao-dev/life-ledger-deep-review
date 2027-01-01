@@ -1,6 +1,8 @@
 // Photo processing and storage for photo memories: decode (HEIC via the vendored converter), shrink and encode
 // in the browser, then keep the result on this device (IndexedDB) or in the private cloud store (/api/photos).
 // No page state: the mood-dialog controller lives in photo-memories.js.
+import { isMediaId, readRemote, request } from "./media-store.js";
+
 const MAX_SOURCE_BYTES = 25 * 1024 * 1024;
 export const MAX_OUTPUT_BYTES = 1_200_000;
 export const MAX_EDGE = 1600;
@@ -183,6 +185,9 @@ async function responseJson(response) {
   return data;
 }
 
+// Day, then time added; photos of the same moment by the id that survives a backup.
+const byDayThenTime = (a, b) => a.date.localeCompare(b.date) || a.createdAt - b.createdAt || String(a.backupId).localeCompare(String(b.backupId));
+
 // Local editions (web local + Mac app): photos live in this browser's IndexedDB, never on a server.
 // Same shape as the cloud API rows ({ id, date, url, width, height, contentType, createdAt }); url is an object URL.
 export const LOCAL_DB = "life-ledger-photos";
@@ -216,10 +221,31 @@ export function localStore() {
   return {
     async list(from, to) {
       const records = await run("readonly", store => store.index("date").getAll(IDBKeyRange.bound(from, to)));
-      return (records || []).sort((a, b) => a.date.localeCompare(b.date) || a.createdAt - b.createdAt).map(row);
+      return (records || []).sort(byDayThenTime).map(row);
     },
-    async save(date, blob, width, height, backupId = "") {
-      const record = { id: `local-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`, backupId: backupId || "", date, bytes: await blob.arrayBuffer(), type: blob.type || "image/jpeg", width: width || 0, height: height || 0, createdAt: Date.now() };
+    // All photos, or those of a range, without their bytes: one record at a time, only its size is kept.
+    async entries(from, to) {
+      const found = [];
+      await run("readonly", store => {
+        const request = store.index("date").openCursor(from ? IDBKeyRange.bound(from, to) : null);
+        request.onsuccess = () => {
+          const cursor = request.result;
+          if (!cursor) return;
+          const { id, backupId, date, width, height, type, createdAt, bytes } = cursor.value;
+          found.push({ id, backupId, date, width, height, contentType: type, size: bytes?.byteLength, createdAt });
+          cursor.continue();
+        };
+        return request;
+      });
+      return found.sort(byDayThenTime);
+    },
+    // A Blob, or null when there is no such photo; any other failure throws.
+    async read(id) {
+      const record = await run("readonly", store => store.get(id));
+      return record?.bytes ? new Blob([record.bytes], { type: record.type }) : null;
+    },
+    async save(date, blob, width, height, backupId = "", createdAt) {
+      const record = { id: `local-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`, backupId: backupId || "", date, bytes: await blob.arrayBuffer(), type: blob.type || "image/jpeg", width: width || 0, height: height || 0, createdAt: Number.isFinite(createdAt) && createdAt > 0 ? createdAt : Date.now() };
       record.backupId ||= record.id;
       // Check and add in one transaction, so two tabs cannot both pass the day limit or store one backup twice (M6-21).
       let outcome = null;
@@ -251,15 +277,24 @@ async function contentId(date, blob) {
 }
 
 export function cloudStore() {
+  async function list(from, to, strict = false) {
+    const photos = [];
+    for (let page = 0; page < 50; page++) {
+      const data = await responseJson(await fetch(`/api/photos?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}&offset=${photos.length}`, { credentials: "same-origin" }));
+      if (strict && !Array.isArray(data.photos)) throw Object.assign(new Error("Not a photo list"), { code: "PHOTO_LIST_INCOMPLETE" });
+      photos.push(...(data.photos || []));
+      if (!data.more) return photos; // the library has more than one page: keep reading (M1-13)
+    }
+    throw Object.assign(new Error("Photo list is too long"), { code: "PHOTO_LIST_INCOMPLETE" });
+  }
   return {
-    async list(from, to) {
-      const photos = [];
-      for (let page = 0; page < 50; page++) {
-        const data = await responseJson(await fetch(`/api/photos?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}&offset=${photos.length}`, { credentials: "same-origin" }));
-        photos.push(...(data.photos || []));
-        if (!data.more) break; // the library has more than one page: keep reading (M1-13)
-      }
-      return photos;
+    list: (from, to) => list(from, to),
+    async entries(from = "0000-01-01", to = "9999-12-31") {
+      return (await list(from, to, true)).map(({ url, ...entry }) => entry).sort(byDayThenTime);
+    },
+    async read(id) {
+      if (!isMediaId(id)) throw new Error("invalid photo id");
+      return readRemote(`/api/photos/${id}`, ["PHOTO_NOT_FOUND", "PHOTO_OBJECT_MISSING"], /^image\//);
     },
     async save(date, blob, width, height, backupId = "") {
       const form = new FormData();
@@ -269,7 +304,10 @@ export function cloudStore() {
       form.set("height", String(height || 1));
       // A retried upload of the same picture for the same day carries the same id, so it is stored once (M1-8).
       form.set("sourceId", backupId || await contentId(date, blob));
-      const data = await responseJson(await fetch("/api/photos", { method: "POST", body: form, credentials: "same-origin" }));
+      const response = await request("/api/photos", { method: "POST", body: form });
+      const data = await responseJson(response);
+      // An expired sign-in can answer 200 with its page: without a confirmed photo nothing was saved.
+      if (!data.photo?.id) throw Object.assign(new Error("Photo not confirmed"), { status: response.status });
       return data.photo;
     },
     async remove(id) {
