@@ -109,12 +109,12 @@ async function firstRecord(key, records) {
   // A device that will not clear the old drafts gets a second try, then starts all the same: nothing may keep the app
   // from being used.
   if (!await draftsCleared) await clearDrafts();
-  const { config } = window.LifeLedgerCore;
+  const { config, store } = window.LifeLedgerCore;
   const result = await submit(key, data => {
     const next = config.cloneData(records(data));
     next.meta = { ...data.meta, ...next.meta }; // a backup carries no meta (starterPackVersion)
-    for (const name of Object.keys(data)) delete data[name];
-    Object.assign(data, next);
+    // Replaced as a whole, not copied key by key: what a file brings is not an edit made now. `data` is gone after this.
+    store.replaceState(next);
   });
   return result.ok;
 }
