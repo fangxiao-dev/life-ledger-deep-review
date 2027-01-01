@@ -14,7 +14,7 @@ function cloudHarness(storage = memory()) {
     ...sync, stateStorage: storage, localStorage: memory(), sessionStorage: memory(),
     getState: () => state, replaceState: value => { state = value; },
     writeLocal: () => storage.setItem("records", JSON.stringify(state)), save() {}, connectSyncGate() {},
-    BACKUP_FORMAT: "life-ledger-backup", BACKUP_SCHEMA_VERSION: 4, seed: { habits: [], logs: {} },
+    BACKUP_FORMAT: "life-ledger-backup", BACKUP_SCHEMA_VERSION: 5, seed: { habits: [], logs: {} },
     cloneData: structuredClone, encodeBackupPreferences: () => undefined,
     cloudProvider: "cloudflare", cloudBaseConfigured: false, navigator: { onLine: true },
     setTimeout, clearTimeout, console,

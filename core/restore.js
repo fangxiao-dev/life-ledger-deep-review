@@ -8,6 +8,7 @@ import { cloneData, STARTER_PACK_VERSION } from "./config.js";
 import { importedPayload, isRecord, mergeBackupData } from "./backup.js";
 import { applyBackupPreferences, createRestoreSafetySnapshot, decodeBackupPreferences, encodeBackupPreferences, RESTORE_SAFETY_VERSION } from "./preferences.js";
 import { PROFILE_KEY, profileUpdatedAt, readProfile, SYNCED_PREF_KEYS } from "./profile.js";
+import { keepTimes } from "./times.js";
 
 // Changes to a storage that are only noted down: write() makes them, putBack() returns what was there.
 export function draftStorage(storage) {
@@ -66,16 +67,19 @@ export function restoredRecords({ picked, current, storage, suffix = "", cloud =
       }
     }
   }
-  return { records: finished(records, current, { cloud, now, demo: sampleEnds ? undefined : current.meta?.demo }), undoCopy, settings };
+  const next = finished(records, current, { cloud, now, demo: sampleEnds ? undefined : current.meta?.demo });
+  // The records bring the file's times; what stayed from this device keeps its own.
+  return { records: keepTimes(next, [next, current]), undoCopy, settings };
 }
 
-// The undo copy as stored; throws when it cannot be used. Early versions kept the bare records, without settings or time.
+// The undo copy as stored; throws when its records cannot be read. Settings that cannot be read are left out. Early
+// versions kept the bare records, without settings or time.
 export function readUndoCopy(text) {
   const copy = JSON.parse(text);
   if (!isRecord(copy)) throw new Error("invalid-restore-safety");
   const bare = Array.isArray(copy.habits) && isRecord(copy.logs);
-  const preferences = bare ? undefined : copy.preferences;
-  if (preferences !== undefined && (copy.version !== RESTORE_SAFETY_VERSION || !decodeBackupPreferences(preferences))) throw new Error("invalid-restore-safety-preferences");
+  const readable = !bare && copy.version === RESTORE_SAFETY_VERSION && decodeBackupPreferences(copy.preferences);
+  const preferences = readable ? copy.preferences : undefined;
   const stored = bare ? copy : copy.state;
   return { stored, data: importedPayload(stored).data, preferences, savedAt: bare ? undefined : copy.savedAt };
 }
@@ -87,7 +91,8 @@ export function undoneRecords({ copy, archive = [], current, storage, suffix = "
   const kept = [...archive.slice(-4), undoCopyOf(current, storage, { suffix, now })];
   if (copy.preferences) applyBackupPreferences(settings, copy.preferences, { suffix });
   const name = cloud ? current.profile && readProfile(current.profile) : storedName(storage);
-  const known = copy.savedAt !== undefined && (cloud || copy.preferences);
+  // Without readable settings only a name in the stored records says what was there before.
+  const known = copy.savedAt !== undefined && (copy.preferences || (cloud && copy.stored.profile));
   let after = name;
   if (known && !(profileUpdatedAt(name?.updatedAt) > copy.savedAt)) {
     const before = cloud && copy.stored.profile ? readProfile(copy.stored.profile) : copy.preferences ? storedName(settings) : undefined;
@@ -98,7 +103,17 @@ export function undoneRecords({ copy, archive = [], current, storage, suffix = "
   records.profile = cloud ? after : cloneData(copy.stored.profile);
   if (cloud) records.prefs = copy.preferences && !suffix ? sharedChoices(settings) : cloneData(current.prefs);
   // Sample records come back with the notice that says what they are.
-  return { records: finished(records, current, { cloud, now, demo: copy.stored.meta?.demo }), archive: kept, settings };
+  const next = finished(records, current, { cloud, now, demo: copy.stored.meta?.demo });
+  // Undo puts things back as they were: the copy's own times, never a later one from now. Only what stayed on this
+  // device instead of coming from the copy (the wall list, choices that could not be read) keeps its time from now.
+  const times = isRecord(copy.stored.times) ? { ...copy.stored.times } : {};
+  if (cloud) for (const part of copy.preferences && !suffix ? ["wallMedia"] : ["wallMedia", "prefs"]) {
+    if (current.times?.[part] === undefined) delete times[part];
+    else times[part] = current.times[part];
+  }
+  delete next.times; // the copy's records brought them unfiltered
+  if (Object.keys(times).length) next.times = times;
+  return { records: next, archive: kept, settings };
 }
 
 // keys: what was set aside when the sample was loaded ({ storage key: text }). Only the records and the settings a

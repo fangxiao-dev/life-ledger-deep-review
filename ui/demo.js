@@ -24,9 +24,10 @@ export function isDemoWorkspaceActive() {
 }
 
 // Is the sample still exactly as the app wrote it? The app leaves a mark over every part of the records except
-// `meta`; any difference, or no mark (samples from earlier versions), counts as the user's own change.
+// `meta` and `times` (when records changed, not what they hold); any difference, or no mark (samples from earlier
+// versions), counts as the user's own change.
 function recordsMark(workspace) {
-  const { meta, ...records } = workspace;
+  const { meta, times, ...records } = workspace;
   // Opening Money normalises the ledger in place; that is not an edit.
   if (records.ledger) records.ledger = window.LifeLedgerLedger.normalize(records.ledger);
   const text = globalThis.LifeLedgerCore.parts.canonicalJson(records);
@@ -145,15 +146,6 @@ export function finishPendingWipe() {
 export function maybeApplyDemoWorkspace() {
   const api = demoWorkspaceApi();
   if (!api) return;
-  const params = new URLSearchParams(location.search);
-  if (pageState.previewName === api.DEMO_PREVIEW_ID && params.get("demo-reset") === "1") {
-    pageState.stateStorage.removeItem(pageState.STORAGE_KEY);
-    localStorage.removeItem(demoDismissedStorageKey());
-    const url = new URL(location.href);
-    url.searchParams.delete("demo-reset");
-    history.replaceState({}, "", `${url.pathname}${url.search}${url.hash}`);
-    store().replaceState(store().loadState());
-  }
   const showcase = Boolean(api.isPreviewShowcaseEligible?.(pageState.previewName));
   if (__LL_ANDROID__ && !showcase) finishPendingWipe();
   // No edition shows the fictional sample by itself any more (user 12/01: friends took the sample persona for the
