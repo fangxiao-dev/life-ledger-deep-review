@@ -4,7 +4,7 @@ All notable changes are documented here.
 
 ## [Unreleased]
 
-- Records: the app now remembers the minute each entry was last changed, such as a day's note, a single check-in or a habit. Nothing looks or syncs differently, and backup files do not carry these times yet.
+- Records: the app now remembers the minute each entry was last changed, such as a day's note, a single check-in or a habit, and keeps these times through a restore and its undo. Nothing looks or syncs differently, and backup files do not carry these times yet.
 - Backup: restoring a day, week or month no longer overwrites goals, plans or reviews on this device. Goals already here stay as they are and only missing ones are added; where two review or weekly texts differ, both are kept (#134).
 - Mac app, local workspace: photo backups (`.llmedia`) no longer have the 160 MB limit. They are saved and opened in small pieces, a failed or interrupted save leaves the file it was replacing as it was, a full disk or full device is reported as such, and a damaged file is reported as a bad photo backup. The file format is unchanged; JSON imports stay limited to 50 MB.
 - Today: a word an input method had not finished when the day changed is no longer saved after switching back to that day (#132).

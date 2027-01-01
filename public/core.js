@@ -4898,6 +4898,7 @@ var LifeLedgerCore = (() => {
   __export(times_exports, {
     follow: () => follow,
     joined: () => joined,
+    keepTimes: () => keepTimes,
     snapshot: () => snapshot,
     stamp: () => stamp,
     timeOf: () => timeOf
@@ -5193,6 +5194,16 @@ var LifeLedgerCore = (() => {
       return latest;
     };
     return pick2(sources.map((source) => source?.times), []);
+  }
+  function keepTimes(records, sources) {
+    try {
+      const times = follow(records, sources);
+      if (times === void 0) delete records.times;
+      else records.times = times;
+    } catch (error) {
+      console.warn("Life Ledger: change times were not followed", error);
+    }
+    return records;
   }
 
   // core/store.js
@@ -9621,7 +9632,7 @@ ${b}`;
     const focusSessions = new Map((current.focusSessions || []).map((session) => [session.id, cloneData(session)]));
     (incoming.focusSessions || []).forEach((session) => focusSessions.set(session.id, cloneData(session)));
     const ledger = globalThis.LifeLedgerLedger?.mergeLedgerForBackup ? globalThis.LifeLedgerLedger.mergeLedgerForBackup(current.ledger, incoming.ledger, { lang }) : incoming.ledger ? cloneData(incoming.ledger) : current.ledger ? cloneData(current.ledger) : void 0;
-    return {
+    return keepTimes({
       ...cloneData(current),
       habits: [...habits.values()],
       logs: mergeDayLogs(current.logs || {}, incoming.logs || {}),
@@ -9635,7 +9646,7 @@ ${b}`;
       focusSettings: { ...current.focusSettings || seed.focusSettings },
       ...ledger ? { ledger } : {},
       ...current.insights || incoming.insights ? { insights: merge(current.insights, incoming.insights) } : {}
-    };
+    }, [current, incoming]);
   }
   function bytesToBase64(bytes) {
     let binary = "";
@@ -9877,7 +9888,8 @@ ${b}`;
         }
       }
     }
-    return { records: finished(records, current, { cloud, now, demo: sampleEnds ? void 0 : current.meta?.demo }), undoCopy, settings };
+    const next = finished(records, current, { cloud, now, demo: sampleEnds ? void 0 : current.meta?.demo });
+    return { records: keepTimes(next, [next, current]), undoCopy, settings };
   }
   function readUndoCopy(text2) {
     const copy = JSON.parse(text2);
@@ -9903,7 +9915,14 @@ ${b}`;
     setName(settings, cloud ? after ?? storedName(storage2) : after);
     records.profile = cloud ? after : cloneData(copy.stored.profile);
     if (cloud) records.prefs = copy.preferences && !suffix ? sharedChoices(settings) : cloneData(current.prefs);
-    return { records: finished(records, current, { cloud, now, demo: copy.stored.meta?.demo }), archive: kept, settings };
+    const next = finished(records, current, { cloud, now, demo: copy.stored.meta?.demo });
+    const times = isRecord(copy.stored.times) ? { ...copy.stored.times } : {};
+    if (cloud) for (const part of copy.preferences && !suffix ? ["wallMedia"] : ["wallMedia", "prefs"]) {
+      if (current.times?.[part] === void 0) delete times[part];
+      else times[part] = current.times[part];
+    }
+    if (Object.keys(times).length) next.times = times;
+    return { records: next, archive: kept, settings };
   }
   function earlierRecords({ keys, recordKey, current, storage: storage2, suffix = "", cloud = false, now = Date.now() }) {
     let stored;
