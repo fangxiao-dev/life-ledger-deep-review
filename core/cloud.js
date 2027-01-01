@@ -10,7 +10,7 @@ import { encodeBackupPreferences } from "./preferences.js";
 import { createPartCodec } from "./parts.js";
 import {
   createCloudSyncRuntime, createCloudRevisionTracker, mergeCloudStates, mergeSyncObject, mergeRemoteCloudPayload,
-  shouldBackfillCloudLedger, planCloudStateConflict, commitCloudConflictPlan, resolvePendingConflictOnRemoteGet,
+  shouldBackfillCloudLedger, planCloudStateConflict, withoutTimes, withTimes, commitCloudConflictPlan, resolvePendingConflictOnRemoteGet,
   readSyncConflictRecord, writeSyncConflictRecord, syncConflictRecordPendingRemote, activateSyncConflictStorageBlock,
   cloudSyncStorageBlockPaused, cloudStateRevision,
 } from "./sync.js";
@@ -71,6 +71,9 @@ export function mergeRemoteIntoLocal(remoteState) {
   const baseline = readSyncBase() || (JSON.stringify(state.habits) === JSON.stringify(seed.habits) ? { habits: seed.habits } : undefined);
   const merged = mergeCloudStates(baseline, state, remoteState);
   const remoteText = JSON.stringify(remoteState);
+  // Now, before the records are replaced and their write is waited for: they can be the cloud's copy itself, and an
+  // edit made during the wait would go out as that copy's hash, so its content would never be uploaded.
+  parts.noteUnchanged(remoteState, merged);
   if (merged !== state) {
     replaceState(merged);
     writeLocal();
@@ -256,19 +259,21 @@ export async function push(options = {}) {
         const adoptedPlan = commit.plan;
         // Changes made after this conflict was planned are newer than the plan, even with clock skew.
         const latest = getState();
-        const adopted = mergeSyncObject(losingState, latest, adoptedPlan.adoptedState, "always");
-        adopted.meta = { ...adopted.meta, updatedAt: Math.max(Number(latest.meta?.updatedAt) || 0, Number(adoptedPlan.adoptedState.meta?.updatedAt) || 0) };
-        replaceState(adopted);
+        const records = mergeSyncObject(withoutTimes(losingState), withoutTimes(latest), withoutTimes(adoptedPlan.adoptedState), "always");
+        records.meta = { ...records.meta, updatedAt: Math.max(Number(latest.meta?.updatedAt) || 0, Number(adoptedPlan.adoptedState.meta?.updatedAt) || 0) };
+        // Taken before the records can be the cloud's copy itself, which an edit made from here on would change.
+        const remoteText = JSON.stringify(adoptedPlan.remoteState);
+        replaceState(withTimes(records, [latest, adoptedPlan.adoptedState], adoptedPlan.remoteState));
         writeLocal();
         const persistenceError = await stateStorage.flush?.();
         if (persistenceError) throw persistenceError;
-        writeSyncBase(JSON.stringify(adoptedPlan.remoteState));
+        writeSyncBase(remoteText);
         revisionTracker.noteRemoteBody({ revision: adoptedPlan.remoteRevision });
         hooks.adoptRemote(conflictBody?.payload, { full: true });
         hooks.remoteApplied();
         authExpired = false;
         runtime.afterPushSuccess();
-        if (JSON.stringify(getState()) === JSON.stringify(adoptedPlan.remoteState)) {
+        if (JSON.stringify(getState()) === remoteText) {
           hooks.status("cloud", "save.cloudSaved");
           return true;
         }
@@ -361,15 +366,15 @@ async function fetchRemoteOutcome() {
     { base: readSyncBase(), localState: getState() },
   );
   if (pendingResolved) {
+    const remoteText = JSON.stringify(pendingResolved.remoteState);
+    parts.noteUnchanged(pendingResolved.remoteState, pendingResolved.adoptedState); // as in mergeRemoteIntoLocal
     replaceState(pendingResolved.adoptedState);
     writeLocal();
     const persistenceError = await stateStorage.flush?.();
     if (persistenceError) throw persistenceError;
-    const remoteText = JSON.stringify(pendingResolved.remoteState);
     writeSyncBase(remoteText);
     if (JSON.stringify(getState()) !== remoteText) runtime.state.dirty = true;
     revisionTracker.noteRemoteBody({ revision: pendingResolved.remoteRevision });
-    parts.noteUnchanged(pendingResolved.remoteState, getState());
     hooks.adoptRemote(remote?.payload, { full: true });
     hooks.remoteApplied();
     hooks.conflictChanged();
@@ -381,7 +386,6 @@ async function fetchRemoteOutcome() {
   if (remoteState) {
     const before = getState();
     if (await mergeRemoteIntoLocal(remoteState) !== before) hooks.remoteApplied();
-    parts.noteUnchanged(remoteState, getState());
   }
   hooks.adoptRemote(remote?.payload, { full: true });
   authExpired = false;
