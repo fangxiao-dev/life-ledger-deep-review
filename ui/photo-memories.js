@@ -81,7 +81,7 @@ export function create(options) {
     if (error?.code === "PHOTO_LIBRARY_FULL") return t("libraryFull");
     if (error?.code === "PHOTO_MONTHLY_LIMIT") return t("monthlyLimit");
     if (error?.code === "PHOTO_LOCAL_FULL") return t("localFull");
-    if (error?.status === 401 || error?.status === 403) return t("session");
+    if (error?.status === 401 || error?.status === 403 || error?.code === "MEDIA_REDIRECTED") return t("session");
     if (error?.code === "PHOTO_STORAGE_UNAVAILABLE" || error?.code === "PHOTO_FAILED" || error?.status >= 500) return t("service");
     if (error instanceof TypeError) return t("network");
     return t("generic");

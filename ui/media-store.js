@@ -7,7 +7,7 @@ function wallUrl(id) {
   return `/api/wall/${id}`;
 }
 
-async function request(url, options) {
+export async function request(url, options) {
   // Never followed: a 307 or 308 would send the picture on to another address. A redirect is the sign-in page,
   // not the server's answer.
   const response = await fetch(url, { credentials: "same-origin", redirect: "manual", ...options });
@@ -51,14 +51,19 @@ export async function addCloudMedia(id, blob, type = blob.type) {
   return await sameBytes(kept, blob) ? "same" : "different";
 }
 
-// run(mode, work): one IndexedDB transaction on the store. Looked up and added in that one, never overwritten.
+// run(mode, work): one IndexedDB transaction on the store, which looks up and writes. A row that has a file is never
+// changed; one that lost its file gets it, keeps everything else and counts as added.
 export async function addLocal(run, row) {
   let kept;
   await run("readwrite", store => {
     const found = store.get(row.id);
-    found.onsuccess = () => { kept = found.result; if (!kept) store.add(row); };
+    found.onsuccess = () => {
+      kept = found.result;
+      if (!kept) store.add(row);
+      else if (!kept.blob) store.put({ ...kept, blob: row.blob });
+    };
     return found;
   });
-  if (!kept) return "added";
-  return kept.blob && await sameBytes(kept.blob, row.blob) ? "same" : "different";
+  if (!kept?.blob) return "added";
+  return await sameBytes(kept.blob, row.blob) ? "same" : "different";
 }

@@ -161,6 +161,23 @@ test("adding to a local wall never overwrites", async () => {
   assert.equal(disk.rows("life-ledger-wall", "photos").get(uuid(1)), stored);
 });
 
+test("adding fills a row that lost its file, and never changes a row that has one", async () => {
+  const walls = () => disk.rows("life-ledger-wall", "photos"), images = () => disk.rows("life-ledger-insights", "images");
+  await wall.store.put(item(1, { blob: undefined, name: "kept", x: 1 }));
+  assert.equal(await wall.add(item(1, { name: "from the file", x: 99 })), "added");
+  const filled = walls().get(uuid(1));
+  assert.deepEqual([filled.name, filled.x, filled.y, filled.created, await textOf(filled.blob)], ["kept", 1, 20, 1, "abc1"]);
+  assert.equal(await wall.add(item(1, { blob: jpeg("other") })), "different");
+  assert.equal(walls().get(uuid(1)), filled);
+
+  images().set(uuid(1), { id: uuid(1), note: "kept" });
+  assert.equal(await addImage(uuid(1), jpeg("abc")), "added");
+  const image = images().get(uuid(1));
+  assert.deepEqual([image.note, await textOf(image.blob)], ["kept", "abc"]);
+  assert.equal(await addImage(uuid(1), jpeg("abd")), "different");
+  assert.equal(images().get(uuid(1)), image);
+});
+
 test("adding to a cloud wall uploads the file only and compares what is already there", async () => {
   cloudEdition();
   answers = [server({ ok: true }, { status: 201 })];
@@ -305,4 +322,25 @@ test("cloud photo read: present, really absent, and everything else throws", asy
   await assert.rejects(read(), { status: 401 });
   answers = [server("<html>", { type: "text/html" })];
   await assert.rejects(read());
+});
+
+test("a cloud photo counts as saved only when the server confirms it", async () => {
+  const save = () => cloudStore().save("2026-01-01", jpeg("a"), 1, 1, uuid(1));
+  const signIn = () => server("<html>sign in</html>", { type: "text/html" });
+  answers = [signIn()];
+  await assert.rejects(save());
+  answers = [server({ photo: {} })];
+  await assert.rejects(save());
+  answers = [{ type: "opaqueredirect", redirected: false, ok: false, status: 0 }];
+  await assert.rejects(save(), { code: "MEDIA_REDIRECTED" });
+  answers = [server({ code: "PHOTO_DAY_LIMIT" }, { status: 409 })];
+  await assert.rejects(save(), { status: 409, code: "PHOTO_DAY_LIMIT" });
+  answers = [server({ photo: { id: uuid(1) } }, { status: 201 })];
+  assert.equal((await save()).id, uuid(1));
+
+  // A restore of a day that is not the open one shows nothing: only the rejection stops it replacing the records.
+  globalThis.document = { addEventListener() {}, getElementById: () => null };
+  const photos = create({ enabled: true, storage: "cloud", language: "en" });
+  answers = [signIn()];
+  await assert.rejects(photos.restorePhoto({ date: "2026-02-01", backupId: uuid(1), width: 1, height: 1 }, jpeg("a")));
 });

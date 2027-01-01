@@ -1,7 +1,7 @@
 // Photo processing and storage for photo memories: decode (HEIC via the vendored converter), shrink and encode
 // in the browser, then keep the result on this device (IndexedDB) or in the private cloud store (/api/photos).
 // No page state: the mood-dialog controller lives in photo-memories.js.
-import { isMediaId, readRemote } from "./media-store.js";
+import { isMediaId, readRemote, request } from "./media-store.js";
 
 const MAX_SOURCE_BYTES = 25 * 1024 * 1024;
 export const MAX_OUTPUT_BYTES = 1_200_000;
@@ -304,7 +304,10 @@ export function cloudStore() {
       form.set("height", String(height || 1));
       // A retried upload of the same picture for the same day carries the same id, so it is stored once (M1-8).
       form.set("sourceId", backupId || await contentId(date, blob));
-      const data = await responseJson(await fetch("/api/photos", { method: "POST", body: form, credentials: "same-origin" }));
+      const response = await request("/api/photos", { method: "POST", body: form });
+      const data = await responseJson(response);
+      // An expired sign-in can answer 200 with its page: without a confirmed photo nothing was saved.
+      if (!data.photo?.id) throw Object.assign(new Error("Photo not confirmed"), { status: response.status });
       return data.photo;
     },
     async remove(id) {

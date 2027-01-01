@@ -4,6 +4,7 @@ All notable changes are documented here.
 
 ## [Unreleased]
 
+- Photos (hosted edition): an upload the server did not confirm, for example after the sign-in expired, is now reported as failed. Before, a restore could count such a photo as stored and replace the records.
 - Photos: a photo restored from a backup keeps the time it was added, so the photos of a day come back in the order they had. Before, each got the time of the restore and the order followed the file. The hosted edition sets the time on the server, as before.
 - Insights: screenshots of insights deleted over 30 days ago are not removed while "Undo last restore" is still possible, so undoing does not bring back an insight without its picture.
 - Records: the app now remembers the minute each entry was last changed, such as a day's note, a single check-in or a habit, and keeps these times through a restore and its undo. Backup files now carry these times too; a day, week or month file only for what is in it. Nothing syncs differently. Older versions of Life Ledger refuse the new files, so update the other device first; the export dialog says so, and a file from a newer version is now named as such instead of as unreadable.
