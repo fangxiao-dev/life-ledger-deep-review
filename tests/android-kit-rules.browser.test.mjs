@@ -141,7 +141,7 @@ const SHELL_VARIABLES = [
 ];
 
 test("R19: every screen of the preview is part of the Android app", async () => {
-  const inputs = new Set(Object.keys((await buildUI({ offline: true, metafile: true })).metafile.inputs));
+  const inputs = new Set(Object.keys((await buildUI({ offline: true, android: true, metafile: true })).metafile.inputs));
   const shown = [];
   for (const file of ["screens.jsx", "mood-screens.jsx"]) { // the components page shows parts, not screens
     shown.push(...[...(await readFile(new URL(`tests/preview/${file}`, root), "utf8")).matchAll(/from "\.\.\/\.\.\/(ui\/android\/[^"]+\.jsx)"/g)].map(match => match[1]));
