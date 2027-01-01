@@ -144,6 +144,25 @@ test("a quick entry on an older ledger notes no account or category", () => {
   assert.equal(state().times?.ledger?.categories, undefined);
 });
 
+test("the account the app adds by itself is complete at once, so a quick entry does not note it as edited", () => {
+  const { categories } = ledger.normalize(null, { lang: "en" });
+  for (const records of [{}, { ledger: { categories, transactions: [] } }]) {
+    start(records);
+    const entry = quickEntry();
+    minute = 100;
+    entry.add("3 lunch");
+    const [account] = state().ledger.accounts;
+    assert.equal(state().times?.ledger?.accounts, undefined);
+    assert.deepEqual({ ...clone(account), id: "any" }, { id: "any", name: "Cash", currency: "EUR", kind: "checking", icon: "wallet",
+      color: "sage", archived: false, openingBalanceMinor: 0, openingDate: "" });
+    // The two fields change no balance: the same entries count without them.
+    const without = clone(state().ledger);
+    delete without.accounts[0].openingBalanceMinor;
+    delete without.accounts[0].openingDate;
+    assert.deepEqual([state().ledger, without].map(book => entry.bank.accountBalance(book, account.id)), [-300, -300]);
+  }
+});
+
 test("imported bills and a renamed account: the account has a time, the entries their own", () => {
   // As Money holds it once opened: tidied from then on.
   start({ ledger: ledger.normalize(ledger.normalize(null, { lang: "en" }), { lang: "en" }) });
