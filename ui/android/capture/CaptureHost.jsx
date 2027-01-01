@@ -25,7 +25,7 @@ import { recentCategoryIds } from "./categories.js";
 import { pushBack } from "./behind.js";
 import { afterEntry } from "./after-entry.js";
 import { moneyRules, viewValue } from "./money-draft.js";
-import { cachedRate, completeLedger, saveEntry } from "./money-submit.js";
+import { cachedRate, completeLedger, keepLedger, saveEntry } from "./money-submit.js";
 import { moneyText } from "./money-text.js";
 
 const L = () => globalThis.LifeLedgerLedger;
@@ -45,7 +45,7 @@ function shownLedger() {
 // A draft names categories by id and the default ones get theirs when first made, so they are kept before one is used.
 function keepCategories() {
   if (shownLedger().categories.length !== (readData().ledger?.categories?.length || 0)) {
-    void submit("money-setup", data => { data.ledger = completeLedger(data.ledger, pageState.currentLang); });
+    void keepLedger({ submit, lang: pageState.currentLang });
   }
 }
 
