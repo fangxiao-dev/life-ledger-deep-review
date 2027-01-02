@@ -17,7 +17,7 @@ export const REMINDER_KEY = "life-ledger-reminder";
 export const RESTORE_SAFETY_KEY = "life-ledger-restore-safety-v1" + workspaceSuffix;
 export const LOCAL_EDITION_KEY = "life-ledger-local-edition", LOCAL_EDITION = "2026-10-sample-v6";
 export const LOCAL_BACKUP_KEY = "life-ledger-earlier-records"; // records found before the sample was shown, restorable in Settings
-export const KEEP_ON_CLEAR = new Set(["life-ledger-device-profile", "life-ledger-store-v1", THEME_KEY, "life-ledger-font", LANGUAGE_KEY, LANGUAGE_PREFERENCE_KEY, SIDEBAR_KEY, LOCAL_EDITION_KEY, LOCAL_BACKUP_KEY]);
+export const KEEP_ON_CLEAR = new Set(["life-ledger-device-profile", "life-ledger-store-v1", THEME_KEY, "life-ledger-font", LANGUAGE_KEY, LANGUAGE_PREFERENCE_KEY, SIDEBAR_KEY, LOCAL_EDITION_KEY, LOCAL_BACKUP_KEY, "life-ledger-android-display-v1"]);
 export const FOCUS_ACTIVE_KEY = "life-ledger-focus-active" + workspaceSuffix;
 export const BACKUP_FORMAT = "life-ledger-backup";
 export const BACKUP_SCHEMA_VERSION = 4;
@@ -43,8 +43,7 @@ const seedEffectiveDate = (() => {
   return `${year}-${month}-${day}`;
 })();
 
-export const seed = {
-  habits: [
+const STARTER_HABITS = [
     { id: "exercise", name: "Exercise", icon: "running", color: "coral", active: true, versions: [{ trackingMode: "measured", target: 30, unit: "min", frequency: "daily", scheduleTime: "", periodTarget: null, countsTowardDaily: true, effectiveDate: seedEffectiveDate }] },
     { id: "reading", name: "Reading", icon: "book", color: "amber", active: true, versions: [{ trackingMode: "measured", target: 20, unit: "min", frequency: "daily", scheduleTime: "", periodTarget: null, countsTowardDaily: true, effectiveDate: seedEffectiveDate }] },
     { id: "sleep2330", name: "Sleep before 23:30", icon: "bed", color: "blue", active: true, versions: [{ trackingMode: "check", target: 1, unit: "", frequency: "daily", scheduleTime: "23:30", periodTarget: null, countsTowardDaily: true, effectiveDate: seedEffectiveDate }] },
@@ -53,7 +52,12 @@ export const seed = {
     { id: "deepwork", name: "Deep work", icon: "timer", color: "sage", active: true, versions: [{ trackingMode: "measured", target: 60, unit: "min", frequency: "daily", scheduleTime: "", periodTarget: null, countsTowardDaily: true, effectiveDate: seedEffectiveDate }] },
     { id: "language", name: "Language learning", icon: "pen", color: "amber", active: true, versions: [{ trackingMode: "measured", target: 20, unit: "min", frequency: "daily", scheduleTime: "", periodTarget: null, countsTowardDaily: true, effectiveDate: seedEffectiveDate }] },
     { id: "strength", name: "Strength training", icon: "dumbbell", color: "coral", active: true, versions: [{ trackingMode: "measured", target: 30, unit: "min", frequency: "weekly", scheduleTime: "", periodTarget: 3, weeklyTarget: 3, countsTowardDaily: false, effectiveDate: seedEffectiveDate }] },
-  ],
+];
+
+// What a device without records starts from. The Android app starts with no habits (ui/android/FirstRun.jsx sets the
+// flag before this script loads); the starter list itself stays, for the upgrade of old starter packs.
+export const seed = {
+  habits: globalThis.LifeLedgerBlankStart ? [] : STARTER_HABITS,
   logs: {},
   reviews: {},
   dailyGoals: {},
@@ -67,7 +71,8 @@ export const seed = {
 
 export const STARTER_PACK_VERSION = 2;
 export const LEGACY_STARTER_HABIT_IDS = new Set(["wake", "move", "protein", "strength"]);
-export const CURRENT_STARTER_HABIT_IDS = new Set(seed.habits.map(habit => habit.id));
+export const CURRENT_STARTER_HABIT_IDS = new Set(STARTER_HABITS.map(habit => habit.id));
+export { STARTER_HABITS };
 
 // Where this copy runs. deployment-mode.js and cloudbase-sync.js load before the core.
 export const requestedMode = params.get("mode");

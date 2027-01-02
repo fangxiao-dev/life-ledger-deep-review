@@ -1,5 +1,6 @@
 // Today's habit cards — 7-day rhythm, month heatmap, weekly/monthly frequency calendar — converted from the string
 // renderers in public/today-widgets.js. Repaint on data saves and LifeLedgerViews.render("todayWidgets").
+/* global __LL_ANDROID__ */
 import React, { useState } from "react";
 import { isoDate, parseDate, periodTargetFor, versionFor } from "../../core/model.js";
 import { dataReady, useData, useViewTick } from "../data-store.js";
@@ -36,6 +37,7 @@ const dayScore = key => {
 
 // ---- 7-day rhythm ----
 function openRhythmReview() {
+  if (__LL_ANDROID__) return void switchToView("timeline");
   Promise.resolve(switchToView("review")).then(() => requestAnimationFrame(() => {
     const details = document.getElementById("reviewDetailedMetrics");
     if (details) details.open = true;

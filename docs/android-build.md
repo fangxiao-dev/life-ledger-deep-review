@@ -56,7 +56,7 @@ npm run tauri -- android build --debug --apk --target aarch64
 
 Output: `src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk`, about 140 MB, signed with the debug key.
 
-`android-prepare.mjs` does two jobs: without an argument it writes the offline web files to `android-dist/`; with the Android project folder it copies the backup plugin into that project. Both are needed. Later builds need only the last command, unless `src-tauri/gen/android` was regenerated: then run the two `node scripts/…` lines again. The same applies once to a project generated before the plugin moved to the package `app.zubinli.lifeledger.backup` (December 2026); without it the app cannot find the plugin.
+`android-prepare.mjs` does two jobs: without an argument it writes the offline web files to `android-dist/`; with the Android project folder it copies the native plugins (backup and shell) into that project. Both are needed. Later builds need only the last command, unless `src-tauri/gen/android` was regenerated: then run the two `node scripts/…` lines again. The same applies once to a project generated before the plugin moved to the package `app.zubinli.lifeledger.backup` (December 2026); without it the app cannot find the plugin.
 
 On a machine with little free memory, set `CARGO_BUILD_JOBS=4`.
 
@@ -111,11 +111,15 @@ Accept the build when the Today page is visible (not blank, not the splash scree
 Then check the parts that touch the system. "No error" is not a pass for any of them:
 
 - **Backup and the file picker.** Add a few entries, export through Settings → Import & export, and pull the file with `adb pull`. Clear the app data (`"$adb" shell pm clear $app`, test data only), import the file and confirm the prompt. Export again and compare both files record by record: only the two `exportedAt` values may differ. A second restore is refused until the first one is undone.
-- **Back** (`"$adb" shell input keyevent 4`). One press closes the open category chooser, dialog, sheet or day drawer; on any other page it returns to Today; on Today it leaves the app. The first press only hides the keyboard if it is showing.
+- **Back** (`"$adb" shell input keyevent 4`). One press closes the open category chooser, dialog, sheet or day drawer; on any other page it returns to Today; on Today it leaves the app. The first press only hides the keyboard if it is showing. Repeat with two or three layers open and no touch in between: each press closes exactly one layer and `pidof` stays the same. After a restore or another reload, one press on Today must still leave the app.
 - **Insets.** The page title starts below the status bar, and the bottom buttons stay clear of the gesture bar.
 - **Update.** Install an APK with a lower `versionCode` and the same id and key, add an entry, then install the new one with `adb install -r`. The entry must still be there.
 
-Known gaps (no issue tracks them yet), seen on 2026-12-29 in the Android 35 emulator (WebView 124): with two layers open, a second Back press without a touch in between leaves the app instead of closing the next layer (Chromium skips history entries added without a user gesture); and `env(safe-area-inset-bottom)` is 0, so the gesture bar touches the lower edge of the Add entry buttons.
+With the app installed in a booted emulator and past its first run (on a fresh install tap “Get started” or import a backup first: the script stops on the welcome screens and says so), `node scripts/android-native-check.mjs` checks Back, haptics, the ringer mode, the insets and the keyboard, and puts the system settings it changed back. Its calculator key presses (`R33`, `draft`, `taps`) are written into the touch screen driver, which needs `adb root` (an emulator image without Google Play) and a portrait screen; without root they count as not checked and the run fails.
+
+Configuration changes are handled by the running Activity (`scripts/android-manifest.mjs`), so the page keeps what was typed. New wallpaper colours were checked on an Android 15 emulator: the page did not reload. Known limitation: Android 12 to 14 are not verified and may still recreate the Activity. The shell plugin then reconnects Back and the insets, but the page reloads and unsaved input in the old sheets is lost.
+
+The status and navigation bar icons follow the app's theme. On Android 8 and 9 (API 26 to 28) the plugin also recolours the scrim behind the navigation buttons; that, and Android 7 (API 24 and 25), has not been tried on a device or emulator.
 
 For page errors, forward the debug WebView and open `chrome://inspect` in Chrome:
 
@@ -125,6 +129,16 @@ For page errors, forward the debug WebView and open `chrome://inspect` in Chrome
 
 Shut the emulator down once the checks above are done, not before — `"$adb" emu kill`.
 
+## The four first-entry screens
+
+`node scripts/android-matrix-check.mjs` checks screens 01, 02, 04 and 06 on a booted emulator with the test build installed. It **erases that app's data**, refuses the release id and real devices, and puts the display size and font size back when it ends, also after an error or Ctrl+C. If the process is killed outright, run `adb shell wm size reset`, `adb shell wm density reset` and set the font size back by hand.
+
+Each screen is checked in 54 conditions: three languages, widths 360, 390 and 412 dp, light and dark, and three text sizes (normal; the app's own large setting, `--font-scale` 1.2; the system font size 1.3 — the two are not combined). Each combination is read back (right screen, language, theme, width, text size) and must have no horizontal overflow, no text cut off, off screen or under a system bar, and its main button in reach. One further case per screen kills the process. A screen the app does not have yet fails; it is never skipped.
+
+The script cannot see a visual difference by itself. It writes `side-<screen>.png` (approved picture beside the 412 dp Chinese light screenshot); compare them and record every difference in `scripts/android-matrix-differences.json` as `removed`, or `accepted` with a reason. A screen without that comparison, or with an unsettled difference, fails.
+
+`--screen`, `--lang`, `--width`, `--theme` and `--size` take comma-separated values to run a part; such a run is marked as partial. `--inject overflow` breaks each screen on purpose, to see the check fail. Screenshots go to `output/qa/tkt32` (`OUT` changes it). A full run of the four screens takes about 15 minutes (screens 01 and 02 alone: under 6); run it in the background if your shell limits a command.
+
 ## Known traps
 
 - **An older test app refuses the update** with `INSTALL_FAILED_VERSION_DOWNGRADE`. Before `versionCode` was explicit, test builds derived it from the Mac version (3003006). Install once with `adb install -r -d`, which keeps the data of a debug build, or uninstall the old app.
@@ -133,6 +147,5 @@ Shut the emulator down once the checks above are done, not before — `"$adb" em
 - **`tauri icon` rewrites the tracked `icon.icns`.** Restore it, as above; the other icons it writes are ignored by Git.
 - **Windows needs Developer Mode.** The build links the native library into `jniLibs` with a symbolic link, which Windows otherwise refuses.
 - **`src-tauri/permissions/autogenerated/*.toml` belong in Git.** `src-tauri/build.rs` writes one per app command. If a build leaves a new one untracked, a command was added: commit the file with it.
-- **`scripts/android-apk-check.mjs` cannot finish on Windows.** Node refuses to start `apkanalyzer.bat` directly (`EINVAL`), and the script reports only `apkanalyzer dex list failed`. Use its CI run, or check by hand with `aapt2 dump permissions <apk>` and `apkanalyzer.bat dex packages --defined-only <apk>` (it must list `BackupPlugin`).
-- **One font error in the log is expected.** `public/styles.css` imports Google Fonts, and the app has no `INTERNET` permission, so the request fails with `net::ERR_CACHE_MISS` and system fonts are used.
+- **`scripts/android-apk-check.mjs` cannot finish on Windows.** Node refuses to start `apkanalyzer.bat` directly (`EINVAL`), and the script reports only `apkanalyzer dex list failed`. Use its CI run, or check by hand with `aapt2 dump permissions <apk>` and `apkanalyzer.bat dex packages --defined-only <apk>` (it must list `BackupPlugin` and `ShellPlugin`), and compare the permissions with the baseline in the script.
 - **Git Bash rewrites `/…` arguments.** Set `MSYS_NO_PATHCONV=1` before `adb` commands with device paths.

@@ -2,14 +2,16 @@
 // a save writes this device's copy, queues the cloud upload (core/cloud.js) and notifies every subscriber.
 import {
   STORAGE_KEY, STARTER_PACK_VERSION, LEGACY_STARTER_HABIT_IDS, CURRENT_STARTER_HABIT_IDS,
-  cloneData, seed, requestedMode, cloudBaseConfigured,
+  cloneData, seed, requestedMode, cloudBaseConfigured, STARTER_HABITS,
 } from "./config.js";
 
 // The state and other full-copy keys live in IndexedDB via state-store.js (no ~5 MB cap); small prefs stay in localStorage.
 export const stateStorage = globalThis.LifeLedgerStateStore || globalThis.localStorage;
 
 export function migrateLocalStarterPack(stored) {
-  if (requestedMode === "cloudflare" || cloudBaseConfigured) return stored;
+  // Android has no starter habits to upgrade to: there these ids are the user's own, restored from a backup. A record
+  // the 2001002 release kept was already upgraded by that release's own start-up.
+  if (globalThis.LifeLedgerBlankStart || requestedMode === "cloudflare" || cloudBaseConfigured) return stored;
   if ((stored.meta?.starterPackVersion || 0) >= STARTER_PACK_VERSION) return stored;
 
   const habits = Array.isArray(stored.habits) ? stored.habits : [];
@@ -26,7 +28,7 @@ export function migrateLocalStarterPack(stored) {
   const customHabits = habits.filter(habit => !LEGACY_STARTER_HABIT_IDS.has(habit.id));
   return {
     ...stored,
-    habits: [...cloneData(seed.habits), ...customHabits],
+    habits: [...cloneData(STARTER_HABITS), ...customHabits],
     meta: { ...meta, updatedAt: Date.now() },
   };
 }
@@ -118,3 +120,8 @@ export async function restoreEarlierRecords({ backupKey, safetyKey, keys }) {
 }
 
 export function removeRestoreSafety(key) { stateStorage.removeItem(key); }
+// Takes this device's record away again: for a first record that could not be stored (ui/android/submit.js).
+export function discardRecord() {
+  stateStorage.removeItem(STORAGE_KEY);
+  return stateStorage.flush?.();
+}

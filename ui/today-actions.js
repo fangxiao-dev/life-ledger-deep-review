@@ -243,20 +243,23 @@ export function openVoiceReflection() {
   pageState.voiceReflection?.open();
 }
 
+// The photos of a day changed: the calendar, the drawer and the timeline show them. Without photos, the month is read again.
+export function photosChanged({ date, photos }) {
+  void checkSampleUnchanged();
+  if (photos) calendarPhotosByDate.set(date, photos); else calendarPhotosByDate.delete(date);
+  calendarPhotoLoadedMonths.delete(date.slice(0, 7));
+  renderCalendar();
+  if (drawerOpen() && pageState.selectedDate === date) renderDrawer(date);
+  if (document.querySelector("#timelineView")?.classList.contains("active")) void renderTimeline();
+}
+
 export function initPhotoMemories() {
   pageState.photoMemories = createPhotoMemories({
     enabled: pageState.photosEnabled,
     storage: pageState.hostedCloudMode ? "cloud" : "local",
     language: pageState.currentLang,
     onToast: showToast,
-    onChange: ({ date, photos }) => {
-      void checkSampleUnchanged();
-      if (photos) calendarPhotosByDate.set(date, photos); else calendarPhotosByDate.delete(date);
-      calendarPhotoLoadedMonths.delete(date.slice(0, 7));
-      renderCalendar();
-      if (drawerOpen() && pageState.selectedDate === date) renderDrawer(date);
-      if (document.querySelector("#timelineView")?.classList.contains("active")) void renderTimeline();
-    },
+    onChange: photosChanged,
   });
 }
 

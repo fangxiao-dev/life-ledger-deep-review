@@ -8,7 +8,9 @@ test("Slice 1 — Today spending card is total + 7-day bars; the card opens the 
   assert.match(cards, /className="tw-spend-amount"/);
   assert.match(cards, /className="tw-spend-week-bars"/);
   assert.match(cards, /rangeSummary\(ledger, key, key\)/);
-  assert.match(cards, /<CardArticle id="spending" onOpen=\{[^}]*setSheet/);
+  // Android opens the capture panel on the day Today shows; Web and Mac keep their own sheet
+  // (tests/shared-web-mac.browser.test.mjs uses it).
+  assert.match(cards, /<CardArticle id="spending" onOpen=.*if \(__LL_ANDROID__\) openCapture\("money", \{ date: pageState\.selectedPlanningDate \}\); else setSheet\(n => n \+ 1\); \}\}/);
   assert.match(cards, /createPortal\(<TodayLedgerSheet/);
   assert.doesNotMatch(cards, /tw-spend-add|tw-spend-mood-pill|tw-spend-recurring-pill|tw-spend-compare|tw-spend-sparkline/);
 });

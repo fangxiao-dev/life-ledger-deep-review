@@ -1,0 +1,20 @@
+/* Shared Android controls. Colour, radius and shadow come from public/tokens.css. */
+@layer components {
+.ll-segmented { display: inline-flex; gap: 2px; border-radius: 999px; background: var(--paper-deep); }
+.ll-segmented-wide { display: flex; flex-shrink: 0; }
+.ll-segmented[inert] { opacity: 0.5; }
+/* The clear border keeps a 48px target around the smaller pill that is drawn. */
+.ll-segmented button { box-sizing: border-box; min-width: 56px; min-height: 48px; margin: 0; padding: 0 var(--space-3); border: 3px solid transparent;
+  border-radius: 999px; background: none padding-box; box-shadow: none; color: var(--muted); font-family: var(--font-body); letter-spacing: normal;
+  font-size: calc(13px * var(--font-scale)); font-weight: 600; white-space: nowrap; cursor: pointer; }
+.ll-segmented-wide button { flex: 1; min-width: 0; padding: 0 var(--space-1); }
+.ll-segmented button[aria-selected="true"] { background-color: var(--ll-surface-float); color: var(--ink); }
+.ll-segmented button[data-key="expense"][aria-selected="true"] { color: var(--coral-text); }
+.ll-segmented button[data-key="income"][aria-selected="true"] { color: var(--sage); }
+.ll-segmented button:active { transform: none; }
+.ll-segmented button:focus-visible { outline: 2px solid var(--accent); }
+
+.ll-keypad { display: grid; grid-template-columns: repeat(4, 1fr); grid-auto-rows: minmax(48px, 1fr); gap: var(--space-2); height: 100%; }
+.ll-keypad .kit-key { min-height: 48px; }
+.ll-key-sub { font-size: calc(18px * var(--font-scale)); }
+}

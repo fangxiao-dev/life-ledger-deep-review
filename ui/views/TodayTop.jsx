@@ -29,7 +29,7 @@ const editing = () => document.querySelector("#todayView")?.classList.contains("
 const useToggle = (ref, cls, on) => useLayoutEffect(() => { ref.current?.classList.toggle(cls, Boolean(on)); });
 
 // The selected planning day and its daily-habit progress; null until the old scripts are up.
-function useDay(channel) {
+export function useDay(channel) {
   const tick = useViewTick(channel);
   useLang();
   if (!(tick > 0 && dataReady())) return null;

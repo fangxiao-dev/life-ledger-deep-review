@@ -9,7 +9,7 @@ import { buildSync } from "esbuild";
 test("Clear this device says what goes, behind the sample link and in the ordinary app", () => {
   const root = fileURLToPath(new URL("../", import.meta.url));
   const out = buildSync({
-    absWorkingDir: root, bundle: true, format: "cjs", platform: "node", jsx: "automatic", write: false, define: { __LL_OFFLINE__: "false" },
+    absWorkingDir: root, bundle: true, format: "cjs", platform: "node", jsx: "automatic", write: false, define: { __LL_OFFLINE__: "false", __LL_ANDROID__: "false" },
     stdin: { loader: "js", resolveDir: root, contents: `export { SettingsDialog } from "./ui/shell/SettingsDialogs.jsx";
       export { settingsFacts } from "./ui/profile-settings.js"; export { pageState } from "./ui/page.js"; export { shell } from "./ui/shell-store.js";
       export { createElement } from "react"; export { renderToStaticMarkup } from "react-dom/server";` },

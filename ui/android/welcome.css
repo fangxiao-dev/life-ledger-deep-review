@@ -1,0 +1,104 @@
+/* Welcome screens 01 and 02 (docs/android-design/screens-html). Looks come from the Android platform layer of
+   public/tokens.css; font sizes are multiplied by --font-scale (the display setting). */
+@layer components {
+/* One screen high: the top row and the buttons stay put, what is between them scrolls. The --ll-safe-top and
+   --mobile-nav-safe-bottom values come from the native shell (native.js); env() is what is left without it. */
+.welcome { display: flex; flex-direction: column; height: 100dvh; overflow: hidden; box-sizing: border-box;
+  padding: var(--ll-safe-top, env(safe-area-inset-top, 0px)) var(--ll-safe-right, env(safe-area-inset-right, 0px))
+    var(--mobile-nav-safe-bottom, env(safe-area-inset-bottom, 0px)) var(--ll-safe-left, env(safe-area-inset-left, 0px));
+  background: var(--paper); color: var(--ink); font-family: var(--font-body); letter-spacing: normal; }
+.welcome *, .welcome *::before { box-sizing: border-box; }
+/* The soft glows of the page and the art card. Each is one token colour, faded by the opacity of its own layer:
+   the oldest WebView (109) has no color-mix. The reload page has none. */
+.welcome:not(.welcome-reload), .welcome-art { position: relative; isolation: isolate; }
+.welcome:not(.welcome-reload)::before, .welcome:not(.welcome-reload)::after, .welcome-art::before, .welcome-art::after { content: ""; position: absolute; z-index: -1; pointer-events: none; }
+.welcome:not(.welcome-reload)::before, .welcome:not(.welcome-reload)::after, .welcome-art::after { inset: 0; }
+.welcome:not(.welcome-reload)::before { background: radial-gradient(280px 240px at 14% 8%, var(--sage), transparent 72%); opacity: 0.08; }
+.welcome:not(.welcome-reload)::after { background: radial-gradient(260px 220px at 90% 18%, var(--good), transparent 74%); opacity: 0.07; }
+.welcome.welcome-start::before { background: radial-gradient(280px 230px at 84% 12%, var(--sage), transparent 72%); }
+.welcome.welcome-start::after { background: radial-gradient(220px 180px at 14% 26%, var(--sky), transparent 72%); opacity: 0.06; }
+.welcome-art::after { background: linear-gradient(165deg, transparent, var(--sage)); opacity: 0.04; }
+.welcome-art-small::after { opacity: 0.055; }
+/* The halo behind the sun: amber in the middle, a fainter green around it, hence two layers. */
+.welcome-art:not(.welcome-art-small)::before, .welcome-halo { width: 170px; height: 170px; border-radius: 50%; }
+.welcome-art:not(.welcome-art-small)::before { background: radial-gradient(circle, var(--good), transparent 60%); opacity: 0.16; }
+.welcome-halo { position: absolute; z-index: -1; pointer-events: none; background: radial-gradient(circle, transparent, var(--sage) 55%, transparent 74%); opacity: 0.06; }
+/* dark-derived: screens 01 and 02 have no approved dark picture; fainter, so that muted text stays readable. */
+html[data-theme="dark"] .welcome:not(.welcome-reload)::before, html[data-theme="dark"] .welcome:not(.welcome-reload)::after { opacity: 0.04; }
+html[data-theme="dark"] .welcome-art::after { opacity: 0.03; }
+html[data-theme="dark"] .welcome-art:not(.welcome-art-small)::before { opacity: 0.1; }
+html[data-theme="dark"] .welcome-halo { opacity: 0.04; }
+/* :where keeps the reset weaker than the class margins below. */
+.welcome :where(h1, p, ul) { margin: 0; padding: 0; }
+.welcome-top { flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; min-height: 56px; padding: var(--space-1) var(--space-5) 0; }
+.welcome-brand, .welcome-badge, .welcome-float { display: inline-flex; align-items: center; gap: var(--space-2); border-radius: 999px; font-size: calc(12px * var(--font-scale)); font-weight: 600; }
+.welcome-brand { padding: var(--space-1) var(--space-3) var(--space-1) var(--space-1); background: var(--ll-surface-float); border: 1px solid var(--line); box-shadow: var(--shadow-bubble); font-size: calc(13px * var(--font-scale)); font-weight: 700; }
+.welcome-brand svg { width: 24px; height: 24px; }
+.welcome :is(.welcome-skip, .welcome-back, .welcome-button) { min-width: 48px; min-height: 48px; margin: 0; cursor: pointer; font-family: var(--font-body); letter-spacing: normal; }
+.welcome :is(.welcome-skip, .welcome-back, .welcome-button)[data-focus-visible] { outline: 2px solid var(--accent); }
+.welcome :is(.welcome-skip, .welcome-back, .welcome-button)[data-pressed] { filter: brightness(0.94); }
+.welcome .welcome-skip { padding: 0 var(--space-3); background: none; border: 0; color: var(--muted); font-size: calc(14px * var(--font-scale)); font-weight: 600; }
+.welcome .welcome-back { display: flex; align-items: center; justify-content: center; width: 48px; height: 48px; padding: 0; border-radius: 50%; background: var(--ll-surface-float); border: 1px solid var(--line); box-shadow: var(--shadow-bubble); color: var(--ink); }
+.welcome-back svg { width: 18px; height: 18px; }
+.welcome-body { flex: 1; min-height: 0; overflow-y: auto; padding: var(--space-3) var(--space-5) var(--space-2); }
+
+.welcome-art { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-2); min-height: 224px; overflow: hidden;
+  background: var(--ll-surface-float); border: 1px solid var(--line); border-radius: var(--radius-sheet); box-shadow: var(--shadow-bubble); }
+.welcome-art-small { min-height: 196px; }
+.welcome-art > svg { max-width: 100%; }
+.welcome-float { position: absolute; padding: var(--space-1) var(--space-3); background: var(--ll-surface-float); border: 1px solid var(--line); box-shadow: var(--shadow-bubble); }
+.welcome-float-start { top: var(--space-4); inset-inline-start: var(--space-4); }
+.welcome-float-end { bottom: var(--space-4); inset-inline-end: var(--space-4); }
+.welcome-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--good); }
+.welcome-float-end .welcome-dot { background: var(--calm); }
+.welcome-badge { padding: var(--space-1) var(--space-3); margin: 0 var(--space-3) var(--space-2); background: var(--sage-light); color: var(--sage-dark); }
+.welcome-badge svg { width: 13px; height: 13px; flex-shrink: 0; }
+
+.welcome-kicker { margin-top: var(--space-5); color: var(--sage-dark); font-size: calc(12px * var(--font-scale)); font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
+.welcome h1 { margin-top: var(--space-2); font-family: var(--font-display); font-size: calc(29px * var(--font-scale)); font-weight: 700; line-height: 1.2; letter-spacing: -0.025em; color: var(--ink); overflow-wrap: break-word; hyphens: auto; }
+.welcome-art-small ~ h1 { font-size: calc(26px * var(--font-scale)); }
+.welcome-lead { margin-top: var(--space-2); color: var(--muted); font-size: calc(14px * var(--font-scale)); font-weight: 500; line-height: 1.5; }
+
+.welcome-features { display: flex; flex-direction: column; gap: var(--space-3); margin-top: var(--space-5); list-style: none; }
+.welcome-card { background: var(--ll-surface-float); border: 1px solid var(--line); border-radius: var(--radius-card); box-shadow: var(--shadow-bubble); }
+.welcome-features li { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); }
+.welcome-promises { margin-top: var(--space-4); padding: var(--space-4); }
+.welcome-promises ul { display: flex; flex-direction: column; gap: var(--space-3); list-style: none; }
+.welcome-promises li { display: flex; align-items: flex-start; gap: var(--space-3); }
+.welcome-icon { display: flex; flex-shrink: 0; align-items: center; justify-content: center; width: 42px; height: 42px; border-radius: var(--radius-xl); background: var(--sage-light); color: var(--sage); }
+.welcome-promises .welcome-icon { width: 24px; height: 24px; border-radius: 50%; }
+.welcome-icon svg { width: 20px; height: 20px; }
+.welcome-promises .welcome-icon svg { width: 13px; height: 13px; }
+.welcome-icon-amber { background: var(--amber-soft); color: var(--amber-fg); }
+.welcome-icon-violet { background: var(--violet-soft); color: var(--violet); }
+.welcome-icon-sky { background: var(--sky-soft); color: var(--sky); }
+.welcome-title { display: block; font-size: calc(14px * var(--font-scale)); font-weight: 600; }
+.welcome-sub { display: block; margin-top: var(--space-1); color: var(--muted); font-size: calc(12px * var(--font-scale)); line-height: 1.4; }
+
+.welcome-foot { flex-shrink: 0; display: flex; flex-direction: column; align-items: center; gap: var(--space-3); padding: var(--space-4) var(--space-5); }
+.welcome .welcome-notice { width: 100%; padding: var(--space-3) var(--space-4); border: 1px solid var(--coral); border-radius: var(--radius-card); font-size: calc(13px * var(--font-scale)); line-height: 1.45; text-align: center; }
+.welcome.welcome-reload { align-items: center; gap: var(--space-4); overflow-y: auto; text-align: center;
+  padding: calc(var(--space-6) + var(--ll-safe-top, env(safe-area-inset-top, 0px))) calc(var(--space-6) + var(--ll-safe-right, env(safe-area-inset-right, 0px)))
+    calc(var(--space-6) + var(--mobile-nav-safe-bottom, env(safe-area-inset-bottom, 0px))) calc(var(--space-6) + var(--ll-safe-left, env(safe-area-inset-left, 0px))); }
+.welcome.welcome-reload p { font-size: calc(16px * var(--font-scale)); }
+.welcome.welcome-reload .welcome-button { max-width: 320px; flex-shrink: 0; }
+/* Auto margins centre it; on a screen too short for it the top stays reachable, unlike with justify-content. */
+.welcome.welcome-reload > :first-child { margin-top: auto; }
+.welcome.welcome-reload > :last-child { margin-bottom: auto; }
+.welcome .welcome-progress { width: 100%; font-size: calc(13px * var(--font-scale)); font-weight: 600; text-align: center; color: var(--muted); }
+.welcome :is(.welcome-back, .welcome-button)[data-disabled] { opacity: 0.5; }
+.welcome-dots { display: flex; gap: var(--space-2); }
+.welcome-dots span { width: 7px; height: 7px; border-radius: 999px; background: var(--line); }
+.welcome-dots span[data-active] { width: 24px; background: var(--brand-ink); }
+.welcome .welcome-button { display: flex; align-items: center; justify-content: center; gap: var(--space-2); width: 100%; min-height: 52px; padding: var(--space-2) var(--space-4); border-radius: var(--radius-key); font-size: calc(16px * var(--font-scale)); font-weight: 600; }
+.welcome .welcome-primary { background: var(--brand-ink); border: 0; color: var(--on-brand); box-shadow: var(--shadow-confirm); }
+.welcome .welcome-secondary { background: var(--ll-surface-float); border: 1px solid var(--line); box-shadow: var(--shadow-bubble); color: var(--ink); font-size: calc(14px * var(--font-scale)); }
+.welcome-secondary svg { width: 16px; height: 16px; }
+/* Landscape: too short for stacked buttons, so they share a row and the text above keeps room to scroll. */
+@media (orientation: landscape) and (max-height: 520px) {
+  .welcome-top { min-height: 48px; }
+  .welcome-foot { flex-direction: row; flex-wrap: wrap; justify-content: center; gap: var(--space-2); padding-block: var(--space-2); }
+  .welcome-dots { display: none; }
+  .welcome .welcome-foot .welcome-button { flex: 1 1 40%; width: auto; min-height: 48px; }
+}
+}

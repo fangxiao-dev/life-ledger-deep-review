@@ -47,9 +47,9 @@ export function App() {
   );
 }
 
-export function mount(host = document.getElementById("app")) {
+export function mount(Root = App, host = document.getElementById("app")) {
   const root = createRoot(host);
   // Synchronous first render: the page scripts that run next query these elements immediately.
-  flushSync(() => root.render(<App />));
+  flushSync(() => root.render(<Root />));
   return root;
 }

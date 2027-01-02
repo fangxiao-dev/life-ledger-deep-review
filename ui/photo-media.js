@@ -1,3 +1,4 @@
+/* global __LL_OFFLINE__ */
 // Photo processing and storage for photo memories: decode (HEIC via the vendored converter), shrink and encode
 // in the browser, then keep the result on this device (IndexedDB) or in the private cloud store (/api/photos).
 // No page state: the mood-dialog controller lives in photo-memories.js.
@@ -218,6 +219,7 @@ export function localStore() {
       const records = await run("readonly", store => store.index("date").getAll(IDBKeyRange.bound(from, to)));
       return (records || []).sort((a, b) => a.date.localeCompare(b.date) || a.createdAt - b.createdAt).map(row);
     },
+    ids: () => run("readonly", store => store.getAllKeys()), // without reading any picture
     async save(date, blob, width, height, backupId = "") {
       const record = { id: `local-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`, backupId: backupId || "", date, bytes: await blob.arrayBuffer(), type: blob.type || "image/jpeg", width: width || 0, height: height || 0, createdAt: Date.now() };
       record.backupId ||= record.id;
@@ -251,6 +253,7 @@ async function contentId(date, blob) {
 }
 
 export function cloudStore() {
+  if (__LL_OFFLINE__) return null; // offline builds only ever use localStore()
   return {
     async list(from, to) {
       const photos = [];

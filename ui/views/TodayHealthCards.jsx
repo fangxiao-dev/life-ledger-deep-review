@@ -1,6 +1,7 @@
 // Today's Apple Health cards (sleep, steps, vitals), converted from the string renderers in public/today-widgets.js.
 // Data: health records from the Apple Health import (core/health-import.js); windows end on the selected day.
 // Repaints on data saves and on LifeLedgerViews.render("todayWidgets") (selection changes, today-widgets.js render()).
+/* global __LL_ANDROID__ */
 import React, { useState } from "react";
 import * as H from "../../core/health-stats.js";
 import { monthKey } from "../../core/model.js";
@@ -30,6 +31,7 @@ function useHealthDay() {
 
 // Card tap: Review's health block for this metric, with the selected day's row picked out.
 function openHealthReview(metric) {
+  if (__LL_ANDROID__) return void switchToView("timeline");
   const day = pageState.selectedPlanningDate;
   pageState.cursor = new Date(`${day}T12:00:00`);
   const end = monthKey(pageState.cursor) === H.iso(new Date()).slice(0, 7) ? H.iso(new Date()) : H.iso(new Date(pageState.cursor.getFullYear(), pageState.cursor.getMonth() + 1, 0, 12));

@@ -94,7 +94,7 @@ export function applyLanguage() {
     button.setAttribute("title", pageState.deferredInstallPrompt ? tr("pwa.ready") : tr("pwa.install"));
     button.setAttribute("aria-label", tr("pwa.install"));
   });
-  document.body.dataset.activeView = $(".nav-item.active")?.dataset.view || "today";
+  document.body.dataset.activeView = window.LifeLedgerShell?.get().view || "today";
   pageState.photoMemories?.setLanguage(pageState.currentLang);
   applyTheme();
   setSaveMode(pageState.cloudMode ? "cloud" : "", pageState.cloudMode ? tr("save.cloudSaved") : tr("save.localPreview"));

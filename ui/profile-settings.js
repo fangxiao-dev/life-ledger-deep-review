@@ -1,6 +1,7 @@
 // Moved from ui/legacy/26-profile-settings.js (the old public/app.js). Records are read with readData() and
 // written with updateData() (the data API); device choices with the data core's device prefs.
 import { pageState } from "./page.js";
+import { WEB_PHONE_TABS } from "./phone-tabs.js";
 import { readData, updateData } from "./data-store.js";
 import { saveModeTitle, saveStatus, profileSaveModeText } from "./data-bridge.js";
 import { tr, languageText } from "./i18n.js";
@@ -279,7 +280,7 @@ export function init() {
       fallbackName: demoWorkspaceApi()?.isDemoActive(readData()) ? languageText("于朦胧", "Alan", "Alan") : tr("profileName"), profileFeedback: profileFeedbackText,
       cloud: pageState.cloudMode, theme: pageState.themeChoice, font: currentFont(), ...settingsFacts(),
       quoteText: quote.text, quoteSource: quote.source || "", saveMode: saveStatus().mode, saveText: profileSaveModeText(),
-      order: order.join(), tabs: coreNavigation.phoneTabs(coreNavigation.readSavedOrder(localStorage), order).join(),
+      order: order.join(), tabs: coreNavigation.phoneTabs(coreNavigation.readSavedOrder(localStorage), order, WEB_PHONE_TABS).join(),
       saveBadge: saveStatus().text, saveTitle: saveModeTitle(), year: pageState.cursor.getFullYear(), month: pageState.cursor.getMonth(),
       ...demoNoticeFacts(),
     };

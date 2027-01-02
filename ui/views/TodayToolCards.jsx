@@ -19,6 +19,7 @@ import { useTw } from "./today-widget-text.js";
 import { Art, CardArticle } from "./TodayWidgetShells.jsx";
 import { pressBump, rollText } from "../motion.js";
 import { openToDay, quickAdd } from "../ledger-ui.jsx";
+import { openCapture } from "../capture-entry.js";
 
 const LOCALE = { en: "en-GB", zh: "zh-CN", de: "de-DE" };
 const Ledger = () => globalThis.LifeLedgerLedger;
@@ -151,7 +152,7 @@ export function SpendingCard() {
   const narrow = label => lang === "zh" ? label.slice(-1) : label.slice(0, 1);
   return (
     <>
-      <CardArticle id="spending" onOpen={event => { bump(event.target.closest(".tc-card-hit")); setSheet(n => n + 1); }}
+      <CardArticle id="spending" onOpen={event => { bump(event.target.closest(".tc-card-hit")); if (__LL_ANDROID__) openCapture("money", { date: pageState.selectedPlanningDate }); else setSheet(n => n + 1); }}
         hitLabel={day ? [t("spending"), text, t("spendingQuickTitle")].join(", ") : undefined}
         side={<button type="button" className="text-button tw-spend-open" onClick={openLedgerForPlanningDay}><span>{t("spendingQuickFull")}</span> →</button>}>
         <div className="tw-spend-main" ref={main}>

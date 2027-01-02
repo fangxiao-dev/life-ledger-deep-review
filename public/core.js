@@ -4789,6 +4789,7 @@ var LifeLedgerCore = (() => {
     REMINDER_KEY: () => REMINDER_KEY,
     RESTORE_SAFETY_KEY: () => RESTORE_SAFETY_KEY,
     SIDEBAR_KEY: () => SIDEBAR_KEY,
+    STARTER_HABITS: () => STARTER_HABITS,
     STARTER_PACK_VERSION: () => STARTER_PACK_VERSION,
     STORAGE_KEY: () => STORAGE_KEY,
     THEME_KEY: () => THEME_KEY,
@@ -4818,7 +4819,7 @@ var LifeLedgerCore = (() => {
   var LOCAL_EDITION_KEY = "life-ledger-local-edition";
   var LOCAL_EDITION = "2026-10-sample-v6";
   var LOCAL_BACKUP_KEY = "life-ledger-earlier-records";
-  var KEEP_ON_CLEAR = /* @__PURE__ */ new Set(["life-ledger-device-profile", "life-ledger-store-v1", THEME_KEY, "life-ledger-font", LANGUAGE_KEY, LANGUAGE_PREFERENCE_KEY, SIDEBAR_KEY, LOCAL_EDITION_KEY, LOCAL_BACKUP_KEY]);
+  var KEEP_ON_CLEAR = /* @__PURE__ */ new Set(["life-ledger-device-profile", "life-ledger-store-v1", THEME_KEY, "life-ledger-font", LANGUAGE_KEY, LANGUAGE_PREFERENCE_KEY, SIDEBAR_KEY, LOCAL_EDITION_KEY, LOCAL_BACKUP_KEY, "life-ledger-android-display-v1"]);
   var FOCUS_ACTIVE_KEY = "life-ledger-focus-active" + workspaceSuffix;
   var BACKUP_FORMAT = "life-ledger-backup";
   var BACKUP_SCHEMA_VERSION = 4;
@@ -4835,17 +4836,18 @@ var LifeLedgerCore = (() => {
     const day = String(date.getDate()).padStart(2, "0");
     return `${year}-${month}-${day}`;
   })();
+  var STARTER_HABITS = [
+    { id: "exercise", name: "Exercise", icon: "running", color: "coral", active: true, versions: [{ trackingMode: "measured", target: 30, unit: "min", frequency: "daily", scheduleTime: "", periodTarget: null, countsTowardDaily: true, effectiveDate: seedEffectiveDate }] },
+    { id: "reading", name: "Reading", icon: "book", color: "amber", active: true, versions: [{ trackingMode: "measured", target: 20, unit: "min", frequency: "daily", scheduleTime: "", periodTarget: null, countsTowardDaily: true, effectiveDate: seedEffectiveDate }] },
+    { id: "sleep2330", name: "Sleep before 23:30", icon: "bed", color: "blue", active: true, versions: [{ trackingMode: "check", target: 1, unit: "", frequency: "daily", scheduleTime: "23:30", periodTarget: null, countsTowardDaily: true, effectiveDate: seedEffectiveDate }] },
+    { id: "hydration", name: "Drink enough water", icon: "droplets", color: "cyan", active: true, versions: [{ trackingMode: "measured", target: 2, unit: "L", frequency: "daily", scheduleTime: "", periodTarget: null, countsTowardDaily: true, effectiveDate: seedEffectiveDate }] },
+    { id: "meditation", name: "Meditation", icon: "brain", color: "violet", active: true, versions: [{ trackingMode: "measured", target: 10, unit: "min", frequency: "daily", scheduleTime: "", periodTarget: null, countsTowardDaily: true, effectiveDate: seedEffectiveDate }] },
+    { id: "deepwork", name: "Deep work", icon: "timer", color: "sage", active: true, versions: [{ trackingMode: "measured", target: 60, unit: "min", frequency: "daily", scheduleTime: "", periodTarget: null, countsTowardDaily: true, effectiveDate: seedEffectiveDate }] },
+    { id: "language", name: "Language learning", icon: "pen", color: "amber", active: true, versions: [{ trackingMode: "measured", target: 20, unit: "min", frequency: "daily", scheduleTime: "", periodTarget: null, countsTowardDaily: true, effectiveDate: seedEffectiveDate }] },
+    { id: "strength", name: "Strength training", icon: "dumbbell", color: "coral", active: true, versions: [{ trackingMode: "measured", target: 30, unit: "min", frequency: "weekly", scheduleTime: "", periodTarget: 3, weeklyTarget: 3, countsTowardDaily: false, effectiveDate: seedEffectiveDate }] }
+  ];
   var seed = {
-    habits: [
-      { id: "exercise", name: "Exercise", icon: "running", color: "coral", active: true, versions: [{ trackingMode: "measured", target: 30, unit: "min", frequency: "daily", scheduleTime: "", periodTarget: null, countsTowardDaily: true, effectiveDate: seedEffectiveDate }] },
-      { id: "reading", name: "Reading", icon: "book", color: "amber", active: true, versions: [{ trackingMode: "measured", target: 20, unit: "min", frequency: "daily", scheduleTime: "", periodTarget: null, countsTowardDaily: true, effectiveDate: seedEffectiveDate }] },
-      { id: "sleep2330", name: "Sleep before 23:30", icon: "bed", color: "blue", active: true, versions: [{ trackingMode: "check", target: 1, unit: "", frequency: "daily", scheduleTime: "23:30", periodTarget: null, countsTowardDaily: true, effectiveDate: seedEffectiveDate }] },
-      { id: "hydration", name: "Drink enough water", icon: "droplets", color: "cyan", active: true, versions: [{ trackingMode: "measured", target: 2, unit: "L", frequency: "daily", scheduleTime: "", periodTarget: null, countsTowardDaily: true, effectiveDate: seedEffectiveDate }] },
-      { id: "meditation", name: "Meditation", icon: "brain", color: "violet", active: true, versions: [{ trackingMode: "measured", target: 10, unit: "min", frequency: "daily", scheduleTime: "", periodTarget: null, countsTowardDaily: true, effectiveDate: seedEffectiveDate }] },
-      { id: "deepwork", name: "Deep work", icon: "timer", color: "sage", active: true, versions: [{ trackingMode: "measured", target: 60, unit: "min", frequency: "daily", scheduleTime: "", periodTarget: null, countsTowardDaily: true, effectiveDate: seedEffectiveDate }] },
-      { id: "language", name: "Language learning", icon: "pen", color: "amber", active: true, versions: [{ trackingMode: "measured", target: 20, unit: "min", frequency: "daily", scheduleTime: "", periodTarget: null, countsTowardDaily: true, effectiveDate: seedEffectiveDate }] },
-      { id: "strength", name: "Strength training", icon: "dumbbell", color: "coral", active: true, versions: [{ trackingMode: "measured", target: 30, unit: "min", frequency: "weekly", scheduleTime: "", periodTarget: 3, weeklyTarget: 3, countsTowardDaily: false, effectiveDate: seedEffectiveDate }] }
-    ],
+    habits: globalThis.LifeLedgerBlankStart ? [] : STARTER_HABITS,
     logs: {},
     reviews: {},
     dailyGoals: {},
@@ -4858,7 +4860,7 @@ var LifeLedgerCore = (() => {
   };
   var STARTER_PACK_VERSION = 2;
   var LEGACY_STARTER_HABIT_IDS = /* @__PURE__ */ new Set(["wake", "move", "protein", "strength"]);
-  var CURRENT_STARTER_HABIT_IDS = new Set(seed.habits.map((habit) => habit.id));
+  var CURRENT_STARTER_HABIT_IDS = new Set(STARTER_HABITS.map((habit) => habit.id));
   var requestedMode = params.get("mode");
   var desktopMode = params.get("desktop");
   var cloudBaseConfigured = !workspaceSuffix && Boolean(globalThis.LifeLedgerCloudBase?.deploymentConfig().configured);
@@ -4871,6 +4873,7 @@ var LifeLedgerCore = (() => {
   var store_exports = {};
   __export(store_exports, {
     connectSyncGate: () => connectSyncGate,
+    discardRecord: () => discardRecord,
     getRevision: () => getRevision,
     getState: () => getState,
     lastSaveSucceeded: () => lastSaveSucceeded,
@@ -4889,7 +4892,7 @@ var LifeLedgerCore = (() => {
   });
   var stateStorage = globalThis.LifeLedgerStateStore || globalThis.localStorage;
   function migrateLocalStarterPack(stored) {
-    if (requestedMode === "cloudflare" || cloudBaseConfigured) return stored;
+    if (globalThis.LifeLedgerBlankStart || requestedMode === "cloudflare" || cloudBaseConfigured) return stored;
     if ((stored.meta?.starterPackVersion || 0) >= STARTER_PACK_VERSION) return stored;
     const habits = Array.isArray(stored.habits) ? stored.habits : [];
     const ids = new Set(habits.map((habit) => habit.id));
@@ -4901,7 +4904,7 @@ var LifeLedgerCore = (() => {
     const customHabits = habits.filter((habit) => !LEGACY_STARTER_HABIT_IDS.has(habit.id));
     return {
       ...stored,
-      habits: [...cloneData(seed.habits), ...customHabits],
+      habits: [...cloneData(STARTER_HABITS), ...customHabits],
       meta: { ...meta, updatedAt: Date.now() }
     };
   }
@@ -5003,6 +5006,10 @@ var LifeLedgerCore = (() => {
   }
   function removeRestoreSafety(key) {
     stateStorage.removeItem(key);
+  }
+  function discardRecord() {
+    stateStorage.removeItem(STORAGE_KEY);
+    return stateStorage.flush?.();
   }
 
   // core/sync.js
@@ -6391,6 +6398,7 @@ var LifeLedgerCore = (() => {
     monthNames: () => monthNames,
     pick: () => pick,
     supportedLanguages: () => supportedLanguages,
+    systemLanguage: () => systemLanguage,
     translate: () => translate
   });
   var i18n = {
@@ -8849,10 +8857,13 @@ var LifeLedgerCore = (() => {
   function pick(lang, zh, en, de) {
     return lang === "zh" ? zh : lang === "de" ? de : en;
   }
-  function initialLanguage({ search = "", stored = null, explicit = null } = {}) {
+  function systemLanguage(tag) {
+    return supportedLanguages.find((lang) => String(tag || "").toLowerCase().startsWith(lang)) || "en";
+  }
+  function initialLanguage({ search = "", stored = null, explicit = null, fallback = "en" } = {}) {
     const requested = new URLSearchParams(search).get("lang");
     if (supportedLanguages.includes(requested)) return requested;
-    return explicit !== "false" && supportedLanguages.includes(stored) ? stored : "en";
+    return explicit !== "false" && supportedLanguages.includes(stored) ? stored : fallback;
   }
 
   // core/navigation.js
@@ -8860,8 +8871,7 @@ var LifeLedgerCore = (() => {
   __export(navigation_exports, {
     BACK_ORDER: () => BACK_ORDER,
     NAV_ORDER_KEY: () => NAV_ORDER_KEY,
-    PHONE_DEFAULT_TABS: () => PHONE_DEFAULT_TABS,
-    createBackGuard: () => createBackGuard,
+    createBackController: () => createBackController,
     move: () => move,
     navOrder: () => navOrder,
     phoneTabs: () => phoneTabs,
@@ -8869,7 +8879,6 @@ var LifeLedgerCore = (() => {
     resolveBack: () => resolveBack
   });
   var NAV_ORDER_KEY = "life-ledger-nav-order";
-  var PHONE_DEFAULT_TABS = ["today", "week", "timeline", "ledger"];
   function readSavedOrder(storage2) {
     try {
       const saved = JSON.parse(storage2.getItem(NAV_ORDER_KEY) || "[]");
@@ -8892,8 +8901,8 @@ var LifeLedgerCore = (() => {
     for (const id of pages) if (!order.includes(id)) order.push(id);
     return hosted ? order : order.filter((id) => id !== "insights");
   }
-  function phoneTabs(saved, order) {
-    return (saved.length ? order : PHONE_DEFAULT_TABS).filter((id) => order.includes(id)).slice(0, 4);
+  function phoneTabs(saved, order, defaults = order) {
+    return (saved.length ? order : defaults).filter((id) => order.includes(id)).slice(0, 4);
   }
   function move(order, id, step) {
     const from = order.indexOf(id), to = from + step;
@@ -8902,46 +8911,76 @@ var LifeLedgerCore = (() => {
     next.splice(to, 0, next.splice(from, 1)[0]);
     return next;
   }
-  var BACK_ORDER = ["picker", "dialog", "sheet", "todaySheet", "drawer"];
-  var activeLayers = (layers, view) => [...BACK_ORDER.filter((layer) => layers[layer]), ...view && view !== "today" ? ["home"] : []];
+  var BACK_ORDER = ["picker", "dialog", "sheet", "page"];
+  var HOME = { key: "home" };
   function resolveBack(layers, view, stuck = /* @__PURE__ */ new Set()) {
-    return activeLayers(layers, view).find((layer) => !stuck.has(layer)) ?? null;
+    const rank = (layer) => BACK_ORDER.indexOf(layer.level);
+    const [top2] = layers.filter((layer) => !stuck.has(layer.key)).sort((a, b) => rank(a) - rank(b) || Boolean(b.registered) - Boolean(a.registered) || b.seq - a.seq);
+    return top2 ?? (view && view !== "today" && !stuck.has(HOME.key) ? HOME : null);
   }
-  function createBackGuard({ history, read, perform, settle = () => new Promise((resolve) => setTimeout(resolve, 300)) }) {
-    let armed = false, skip = 0;
+  function createBackController({ listen, read, goHome, wait = (ms = 50) => new Promise((resolve) => setTimeout(resolve, ms)) }) {
     const stuck = /* @__PURE__ */ new Set();
-    const sync = () => {
+    let listener = null, updating = false, released = false, pending = 0;
+    const openIn = (layers, view, key) => key === HOME.key ? Boolean(view) && view !== "today" : layers.some((layer) => layer.key === key);
+    const isOpen = (key) => openIn(...read(), key);
+    const wanted = () => {
+      if (released) return false;
       const [layers, view] = read();
-      const active = activeLayers(layers, view);
-      for (const action of stuck) if (!active.includes(action)) stuck.delete(action);
-      const need = resolveBack(layers, view, stuck) !== null;
-      if (need && !armed) {
-        history.pushState({ llBack: true }, "");
-        armed = true;
-      } else if (!need && armed) {
-        armed = false;
-        skip++;
-        history.back();
+      for (const key of stuck) if (!openIn(layers, view, key)) stuck.delete(key);
+      return pending > 0 || resolveBack(layers, view, stuck) !== null;
+    };
+    const sync = async () => {
+      if (updating) return;
+      updating = true;
+      let failures = 0;
+      try {
+        while (wanted() !== Boolean(listener)) {
+          try {
+            if (listener) {
+              await listener.unregister();
+              listener = null;
+            } else {
+              const added = await listen(onBack);
+              if (released) await added.unregister();
+              else listener = added;
+            }
+          } catch (error) {
+            console.warn("Android Back listener", error);
+            if (++failures > 3) break;
+            await wait(500 * failures);
+          }
+        }
+      } finally {
+        updating = false;
       }
     };
-    const onPop = async () => {
-      if (skip) {
-        skip--;
-        return;
+    const onBack = async () => {
+      if (pending++) return;
+      while (pending) {
+        let layer;
+        try {
+          layer = resolveBack(...read(), stuck);
+          if (!layer) continue;
+          const result = layer === HOME ? goHome() : layer.close();
+          Promise.resolve(result).catch((error) => console.warn("Android Back", error));
+          for (let i = 0; i < 6 && isOpen(layer.key); i++) await wait();
+          if (isOpen(layer.key)) stuck.add(layer.key);
+        } catch (error) {
+          console.warn("Android Back", error);
+          if (layer) stuck.add(layer.key);
+        } finally {
+          pending--;
+        }
       }
-      if (!armed) return;
-      armed = false;
-      const action = resolveBack(...read(), stuck);
-      if (!action) return sync();
-      await perform(action);
-      sync();
-      await settle();
-      if (activeLayers(...read()).includes(action)) {
-        stuck.add(action);
-        sync();
-      }
+      await sync();
     };
-    return { sync, onPop };
+    const release = () => {
+      released = true;
+      Promise.resolve(listener?.unregister()).catch(() => {
+      });
+      listener = null;
+    };
+    return { sync, release };
   }
 
   // core/backup.js

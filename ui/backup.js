@@ -221,11 +221,13 @@ export async function chooseBackupFile(input) {
     showImportError(String(error?.message || error || "").includes("file-too-large") ? tr("backup.tooLarge") : tr("backup.invalid"));
   }
 }
-export async function previewAndroidImport() {
+// onPicked: called once the picker has answered with a file, before it is read.
+export async function previewAndroidImport(onPicked) {
   clearImportSelection();
   try {
     const picked = await window.LifeLedgerAndroidBackup.pickImport();
     if (picked?.cancelled || !picked?.uri) return;
+    onPicked?.();
     const name = picked.displayName || "life-ledger-backup";
     const source = await androidReadSource(picked.uri);
     let manifest = null;

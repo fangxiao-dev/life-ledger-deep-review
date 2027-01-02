@@ -13,7 +13,7 @@ test("the old page runtime stays gone: no ui/app, no bare page globals", () => {
   assert.equal(modules.some(name => name.startsWith("app/")), false, "new work goes to ui/ modules and components");
   for (const name of modules) {
     assert.doesNotMatch(source(name), /(?:globalThis|window)\[/, `${name}: no calls by string name; import the function`);
-    assert.doesNotMatch(source(name), /Object\.assign\(globalThis|^\/\* global (?!__LL_OFFLINE__ \*\/|localStorage, sessionStorage \*\/)/m,
+    assert.doesNotMatch(source(name), /Object\.assign\(globalThis|^\/\* global (?!__LL_(?:OFFLINE|ANDROID)__ \*\/|localStorage, sessionStorage \*\/)/m,
       `${name}: import what you use; the classic scripts reach the page through window.LifeLedgerPage (ui/page-api.js)`);
   }
 });
@@ -37,12 +37,15 @@ test("raw storage writes stay where they already were", () => {
 
 // Replacing the whole records has one way: replaceAndReload() (ui/replace-records.js), which holds the sync, writes
 // everything in one step and loads the page again. What still sets the state directly: the sample writing or adjusting
-// itself and the parked "load sample"; in the data core, taking in a cloud copy.
-const REPLACES = { "demo.js": 3, "profile-settings.js": 1 };
+// itself and the parked "load sample"; in the data core, taking in a cloud copy. Android's commit entry takes its own
+// change back when the write failed.
+// Android's first start puts the first records in place of the blank ones inside its commit entry: copied over key by
+// key, what a backup brings would look edited now.
+const REPLACES = { "demo.js": 2, "profile-settings.js": 1, "android/submit.js": 2, "android/FirstRun.jsx": 1 };
 test("the whole records are replaced in one place", () => {
   for (const name of modules) {
     const count = pattern => (source(name).match(pattern) || []).length;
-    assert.ok(count(/\breplaceState\((?!\{\})/g) <= (REPLACES[name] || 0), `${name}: use replaceAndReload()`);
+    assert.ok(count(/\breplaceState\((?!\{\})/g) <= (REPLACES[name.replaceAll("\\", "/")] || 0), `${name}: use replaceAndReload()`);
     assert.ok(name === "replace-records.js" || !count(/\breplaceAll\(\(/g), `${name}: use replaceAndReload()`);
   }
 });
@@ -55,4 +58,12 @@ test("classic scripts do not probe page values as bare globals", async () => {
   const classic = readdirSync(pub).filter(name => name.endsWith(".js") && !["core.js", "sw.js"].includes(name));
   const probe = new RegExp(`typeof (${Object.keys(pageState).join("|")})\\b`);
   for (const name of classic) assert.doesNotMatch(readFileSync(new URL(name, pub), "utf8"), probe, name);
+});
+
+// ui/android/package.json marks only style sheets as side effects, so esbuild drops any other bare import there.
+test("no bare script imports in ui/android", () => {
+  for (const name of modules.filter(name => name.replaceAll("\\", "/").startsWith("android/"))) {
+    assert.doesNotMatch(source(name), /^\s*import\s*["']\.(?![^"'\n]*\.css["'])[^"'\n]*["']/m,
+      `${name}: a bare import of a script is silently dropped from the bundle; import a name and call it`);
+  }
 });

@@ -14,8 +14,15 @@ import {
   patchManifest,
   patchProject,
 } from "../scripts/android-manifest.mjs";
-import { evaluateBackupPluginClass, findBackupRulesPath } from "../scripts/android-apk-check.mjs";
-import { BACKUP_PLUGIN_CLASS, injectAndroidBackupPlugin } from "../scripts/android-prepare.mjs";
+import {
+  BASELINE_PERMISSIONS,
+  evaluateActivityConfigChanges,
+  evaluateBackupPluginClass,
+  evaluatePermissionBaseline,
+  evaluateShellPluginClass,
+  findBackupRulesPath,
+} from "../scripts/android-apk-check.mjs";
+import { BACKUP_PLUGIN_CLASS, injectAndroidBackupPlugin, SHELL_PLUGIN_CLASS, SHELL_PLUGIN_RELATIVE } from "../scripts/android-prepare.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const dist = resolve(root, "android-dist");
@@ -53,7 +60,7 @@ const SAMPLE_MANIFEST = `<?xml version="1.0" encoding="utf-8"?>
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:usesCleartextTraffic="\${usesCleartextTraffic}">
-        <activity android:name=".MainActivity" android:exported="true" />
+        <activity android:configChanges="orientation|uiMode" android:name=".MainActivity" android:exported="true" />
     </application>
 </manifest>
 `;
@@ -130,6 +137,10 @@ test("backup plugin injection copies Kotlin into the generated android app", asy
   const injected = await readFile(destination, "utf8");
   assert.match(injected, /BackupPlugin/);
   assert.match(await readFile(join(appRoot, "proguard-rules.pro"), "utf8"), /life-ledger-backup-plugin/);
+  assert.match(await readFile(join(dir, SHELL_PLUGIN_RELATIVE), "utf8"), /class ShellPlugin/);
+  assert.match(await readFile(join(appRoot, "proguard-backup-plugin.pro"), "utf8"), /lifeledger\.shell\.ShellPlugin/);
+  assert.deepEqual(evaluateShellPluginClass(`${SHELL_PLUGIN_CLASS}\n`), []);
+  assert.notDeepEqual(evaluateShellPluginClass("com.example.Missing\n"), []);
   await rm(dir, { recursive: true, force: true });
 });
 
@@ -218,6 +229,52 @@ test("apk dump check fails closed on internet and passes a patched manifest dump
   assert.equal(packageErrors({ ...releaseDump, packageName: `${releaseId}.androidtest`, expectedPackage: releaseId }).length, 1);
 });
 
+test("MainActivity keeps running through every configuration change it can declare", async () => {
+  const patched = patchManifest(SAMPLE_MANIFEST);
+  const [, declared] = patched.match(/android:configChanges="([^"]*)" android:name="\.MainActivity"/);
+  assert.deepEqual(declared.split("|").slice(0, 2), ["orientation", "uiMode"], "what was there stays in front");
+  assert.deepEqual(declared.split("|").sort(), [
+    "assetsPaths", "colorMode", "density", "fontScale", "fontWeightAdjustment", "grammaticalGender", "keyboard",
+    "keyboardHidden", "layoutDirection", "locale", "mcc", "mnc", "navigation", "orientation", "screenLayout",
+    "screenSize", "smallestScreenSize", "touchscreen", "uiMode",
+  ]);
+  assert.equal(patchManifest(patched), patched);
+  const without = SAMPLE_MANIFEST.replace('android:configChanges="orientation|uiMode" ', "");
+  assert.throws(() => patchManifest(without), /no android:configChanges/);
+
+  const dir = await mkdtemp(join(tmpdir(), "ll-android-activity-"));
+  try {
+    await mkdir(join(dir, "app/src/main"), { recursive: true });
+    await writeFile(join(dir, "app/src/main/AndroidManifest.xml"), SAMPLE_MANIFEST.replace(".MainActivity", ".Other"));
+    await assert.rejects(patchProject(dir), /no MainActivity/);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+
+  const tree = (value) => [
+    "      E: activity (line=31)",
+    '        A: http://schemas.android.com/apk/res/android:name(0x01010003)="app.zubinli.lifeledger.MainActivity" (Raw: "x")',
+    `        A: http://schemas.android.com/apk/res/android:configChanges(0x0101001f)=${value}`,
+    "          E: intent-filter (line=37)",
+  ].join("\r\n");
+  assert.deepEqual(evaluateActivityConfigChanges(tree("0xd000ffff")), []);
+  assert.deepEqual(evaluateActivityConfigChanges(tree("(type 0x11)0xd000ffff")), []);
+  assert.equal(evaluateActivityConfigChanges(tree("0x00000fb4")).length, 11); // what the build of 6d2c061 has
+  assert.match(evaluateActivityConfigChanges(tree("0x5000ffff")).join(), /^[^,]*assetsPaths[^,]*$/);
+  assert.equal(evaluateActivityConfigChanges("").length, 1);
+});
+
+test("apk permissions must equal the baseline, one more or one less fails", () => {
+  for (const id of ["app.zubinli.lifeledger.androidtest", "app.zubinli.lifeledger"]) {
+    const lines = BASELINE_PERMISSIONS.map((line) => line.replace("${applicationId}", id));
+    const dump = [`package: ${id}`, ...lines, ""].join("\r\n");
+    assert.deepEqual(evaluatePermissionBaseline(dump, id), []);
+    const added = evaluatePermissionBaseline(`${dump}uses-permission: name='android.permission.VIBRATE'\n`, id);
+    assert.deepEqual(added, ["not in the permission baseline: uses-permission: name='android.permission.VIBRATE'"]);
+    assert.equal(evaluatePermissionBaseline(`package: ${id}\n${lines[0]}\n`, id).length, 1);
+  }
+});
+
 test("android test and release variants have their own ids and share one versionCode", async () => {
   const packageJson = JSON.parse(await readFile(resolve(root, "package.json"), "utf8"));
   const desktop = JSON.parse(await readFile(resolve(root, "src-tauri/tauri.conf.json"), "utf8"));
@@ -253,6 +310,11 @@ test("android test and release variants have their own ids and share one version
     "allow-android-backup-open-read",
     "allow-android-backup-read-chunk",
     "allow-android-backup-close-read",
+    "allow-android-haptic",
+    "allow-android-ringer-mode",
+    "allow-android-insets",
+    "allow-android-system-bars",
+    "allow-android-clipboard-text",
   ]);
   const backupPlugin = await readFile(resolve(root, "src-tauri/android/src/main/java/BackupPlugin.kt"), "utf8");
   assert.match(backupPlugin, /ACTION_CREATE_DOCUMENT/);
@@ -285,4 +347,11 @@ test("android test and release variants have their own ids and share one version
   assert.match(lib, /#\[cfg\(desktop\)\]\s*mod desktop/);
   assert.match(lib, /#\[cfg\(mobile\)\]\s*mod mobile/);
   assert.match(await readFile(resolve(root, "src-tauri/src/mobile/mod.rs"), "utf8"), /pub fn run\(\)/);
+});
+
+test("android cloud build runs for pull requests that change the page sources", async () => {
+  const workflow = await readFile(resolve(root, ".github/workflows/android-cloud-build.yml"), "utf8");
+  for (const path of ["public/**", "ui/**", "core/**", "scripts/build-ui.mjs"]) {
+    assert.ok(workflow.includes(`- "${path}"`), path);
+  }
 });

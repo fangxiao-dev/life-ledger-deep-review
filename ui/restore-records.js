@@ -49,11 +49,30 @@ export const restorePendingImport = () => askedOnce(async () => {
   }));
 });
 
+// The Android welcome screen: there are no records and it has asked already, so no question and no undo copy.
+// commit(records) stores them, and the settings in the file are applied only once that succeeded.
+export async function restoreOnFirstStart({ commit, unsaved }) {
+  const picked = pageState.pendingImport, media = pageState.pendingMediaImport;
+  if (!picked) return;
+  let left;
+  try { left = await restorePhotos(media); } catch (error) {
+    console.warn("Photo restore failed", error);
+    return { ok: false, message: error.saving ? unsaved : error.notice };
+  }
+  const { records, settings } = core().restore.restoredRecords({ ...place(), picked, lang: pageState.currentLang });
+  if (!await commit(records)) return { ok: false, message: "" };
+  try { settings.write(); } catch (error) { console.warn("Settings of the backup", error); }
+  if (left) await window.appAlert(tr("backup.mediaDayFull").replace("{n}", String(left)));
+  return { ok: true };
+}
+
 // Returns how many photos were left out: a day that already holds three must not stop the rest (M2-18).
 async function restorePhotos(media) {
   let skipped = 0, source;
   const restoreOne = async (photo, blob) => {
-    try { await pageState.photoMemories.restorePhoto(photo, blob); } catch (error) {
+    // `saving`: the photo could not be written, which is not the file's fault.
+    const write = () => pageState.photoMemories.restorePhoto(photo, blob).catch(error => { throw Object.assign(error, { saving: true }); });
+    try { await write(); } catch (error) {
       if (error?.code !== "PHOTO_DAY_LIMIT") throw error;
       skipped += 1;
     }

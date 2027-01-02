@@ -286,7 +286,8 @@
     const before = at < 0 ? classic : classic.slice(0, at), after = at < 0 ? [] : classic.slice(at + 1);
     let ui = null;
     return import(new URL(template.dataset.ui, document.baseURI).href)
-      .then(module => { ui = module; ui.mount(); })
+      // The Android app holds the start here when its records cannot be read (ui/android/FirstRun.jsx).
+      .then(module => { ui = module; return ui.mount(); })
       .then(() => Promise.all(before.map(add)))
       .then(() => at >= 0 && ui.runtime())
       .then(() => Promise.all(after.map(add)))

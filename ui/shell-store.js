@@ -4,6 +4,7 @@
 import { createStore, shallowEqual } from "./store.js";
 import { i18nReady } from "./i18n.js";
 import { switchToView } from "./boot.js";
+import { WEB_PHONE_TABS } from "./phone-tabs.js";
 
 const core = () => globalThis.LifeLedgerCore;
 const storage = () => globalThis.localStorage;
@@ -11,7 +12,7 @@ const SIDEBAR_KEY = "life-ledger-sidebar-collapsed";
 
 const FALLBACK = {
   lang: "en", hosted: false, cloudbase: false, name: "Personal Ledger", avatar: "", fx: 50, fy: 50, fz: 1,
-  quoteText: "", quoteSource: "", saveText: "", saveMode: "", order: "today,week,longrange,timeline,ledger,review", tabs: "today,week,timeline,ledger",
+  quoteText: "", quoteSource: "", saveText: "", saveMode: "", order: "today,week,longrange,timeline,ledger,review", tabs: WEB_PHONE_TABS.join(),
 };
 
 // pulse: play the landing/title motion for this switch. The first switch after start-up has none (as before).

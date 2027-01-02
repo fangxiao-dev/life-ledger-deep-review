@@ -5,6 +5,7 @@ import { flushSync } from "react-dom";
 import { updateData } from "./data-store.js";
 import { renderLedger } from "./journal.js";
 import { openImportWizard, ingestImportFiles } from "./money-ui.js";
+import { openCapture } from "./capture-entry.js";
 
 const core = () => globalThis.LifeLedgerLedger;
 let ctx = null;
@@ -34,6 +35,7 @@ function bindLedgerShortcuts() {
     if (document.body.dataset.activeView !== "ledger") return;
     if (document.querySelector(".ledger-edit-popover, .ledger-recurring-popover, .ledger-import-popover")) return;
     // "N" inside an open sheet must not reopen (and reset) it (M4-14).
+    if (__LL_ANDROID__ && document.querySelector(".kit-sheet")) return;
     if (document.querySelector("#moneySheetRoot.money-open, #moneyImportSheetRoot.money-open")) return;
     if (event.metaKey || event.ctrlKey || event.altKey) return;
     const typing = isLedgerTypingTarget(event.target);
@@ -323,6 +325,7 @@ function submitQuickEntry(rawText, anchorDay, options = {}) {
 }
 
 export function focusQuickEntry() {
+  if (__LL_ANDROID__) return openCapture();
   // Money scripts still loading (first seconds after start): open the sheet once the page exists.
   if (moneyLoading) { moneyLoading.then(focusQuickEntry); return; }
   if (globalThis.LifeLedgerMoneyUI?.openSheet && $("#ledgerView .money-page")) {

@@ -26,6 +26,11 @@ const COMMANDS: &[&str] = &[
     "android_backup_open_read",
     "android_backup_read_chunk",
     "android_backup_close_read",
+    "android_haptic",
+    "android_ringer_mode",
+    "android_insets",
+    "android_system_bars",
+    "android_clipboard_text",
 ];
 
 fn main() {

@@ -3,6 +3,7 @@
 // setThemeChoice, setFontChoice, saveQuoteSettings, moveNavPage, saveDeviceProfile, chooseProfilePhoto,
 // restoreLocalRecords, clearLocalRecords, openModeSwitch, openEdition, openBackupDialog.
 // openSettingsDialog / openProfileDialog / openModeSwitch repaint "settingsOpen" / "profileOpen" / "modeOpen".
+/* global __LL_ANDROID__ */
 import React, { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { shell, shellActions } from "../shell-store.js";
 import { dataReady, readData, useViewTick } from "../data-store.js";
@@ -141,10 +142,10 @@ export function SettingsDialog() {
           <h3 id="settingsQuotesTitle"><L zh="名言" en="Quotes" de="Zitate">{"名言"}</L></h3>
           <Quotes s={s} />
         </section>
-        <section className="settings-group">
+        {__LL_ANDROID__ ? null : <section className="settings-group">
           <h3 id="settingsNavTitle"><L zh="页面顺序" en="Page order" de="Seitenreihenfolge">{"页面顺序"}</L></h3>
           <NavOrder s={s} />
-        </section>
+        </section>}
         <section className="settings-group">
           <h3 id="settingsDataTitle"><L zh="数据" en="Data" de="Daten">{"数据"}</L></h3>
           {" "}
@@ -174,10 +175,10 @@ export function SettingsDialog() {
           </button>
           {" "}
           {/* sample entry parked (user 12/01); loadMacSample + showcase URL kept for a future "try it" button */}
-          <button type="button" className="settings-action" id="settingsLoadDemo" hidden onClick={() => loadSampleWorkspace()}>
+          {__LL_ANDROID__ ? null : <button type="button" className="settings-action" id="settingsLoadDemo" hidden onClick={() => loadSampleWorkspace()}>
             <span id="settingsLoadDemoLabel"><L zh="载入示例数据" en="Load sample data" de="Beispieldaten laden">{"载入示例数据"}</L></span>
             <small id="settingsLoadDemoHelp"><L zh="看看用了三个月之后的样子" en="See what three months of use look like" de="So sieht es nach drei Monaten aus">{"看看用了三个月后的样子"}</L></small>
-          </button>
+          </button>}
           {" "}
           <button type="button" className="settings-action" id="settingsRestoreLocal" hidden={!s.canClear || !s.localBackup} onClick={() => restoreLocalRecords()}>
             <span id="settingsRestoreLabel"><L zh="恢复之前的本机记录" en="Restore earlier records" de="Frühere Einträge wiederherstellen">{"恢复之前的本机记录"}</L></span>
